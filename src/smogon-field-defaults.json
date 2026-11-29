@@ -1,0 +1,173 @@
+{
+  "revision": "d7a69cf40616057ef40faf7623df7a628e58b535",
+  "generations": {
+    "0": {
+      "weather": {
+        "Drought": "Sun",
+        "Orichalcum Pulse": "Sun",
+        "Drizzle": "Rain",
+        "Sand Stream": "Sand",
+        "Snow Warning": "Snow",
+        "Desolate Land": "Harsh Sunshine",
+        "Primordial Sea": "Heavy Rain",
+        "Delta Stream": "Strong Winds"
+      },
+      "terrain": {
+        "Electric Surge": "Electric",
+        "Hadron Engine": "Electric",
+        "Grassy Surge": "Grassy",
+        "Misty Surge": "Misty",
+        "Psychic Surge": "Psychic"
+      }
+    },
+    "9": {
+      "weather": {
+        "Drought": "Sun",
+        "Orichalcum Pulse": "Sun",
+        "Drizzle": "Rain",
+        "Sand Stream": "Sand",
+        "Snow Warning": "Snow",
+        "Desolate Land": "Harsh Sunshine",
+        "Primordial Sea": "Heavy Rain",
+        "Delta Stream": "Strong Winds"
+      },
+      "terrain": {
+        "Electric Surge": "Electric",
+        "Hadron Engine": "Electric",
+        "Grassy Surge": "Grassy",
+        "Misty Surge": "Misty",
+        "Psychic Surge": "Psychic"
+      }
+    }
+  },
+  "controls": {
+    "spikes": {
+      "name": "Spikes",
+      "doubles": false
+    },
+    "isSR": {
+      "name": "Stealth Rock",
+      "doubles": false
+    },
+    "steelsurge": {
+      "name": "Steelsurge",
+      "doubles": false
+    },
+    "vinelash": {
+      "name": "Vine Lash",
+      "doubles": false
+    },
+    "wildfire": {
+      "name": "Wildfire",
+      "doubles": false
+    },
+    "cannonade": {
+      "name": "Cannonade",
+      "doubles": false
+    },
+    "volcalith": {
+      "name": "Volcalith",
+      "doubles": false
+    },
+    "isReflect": {
+      "name": "Reflect",
+      "doubles": false
+    },
+    "isLightScreen": {
+      "name": "Light Screen",
+      "doubles": false
+    },
+    "isProtected": {
+      "name": "Protect",
+      "doubles": false
+    },
+    "isSeeded": {
+      "name": "Leech Seed",
+      "doubles": false
+    },
+    "isNightmared": {
+      "name": "Nightmare",
+      "doubles": false
+    },
+    "isSaltCured": {
+      "name": "Salt Cure",
+      "doubles": false
+    },
+    "isForesight": {
+      "name": "Foresight",
+      "doubles": false
+    },
+    "isCharge": {
+      "name": "Charge",
+      "doubles": false
+    },
+    "isTailwind": {
+      "name": "Tailwind",
+      "doubles": false
+    },
+    "isHelpingHand": {
+      "name": "Helping Hand",
+      "doubles": false
+    },
+    "isFlowerGift": {
+      "name": "Flower Gift",
+      "doubles": false
+    },
+    "isPowerTrick": {
+      "name": "Power Trick",
+      "doubles": false
+    },
+    "isSteelySpirit": {
+      "name": "Steely Spirit",
+      "doubles": false
+    },
+    "isFriendGuard": {
+      "name": "Friend Guard",
+      "doubles": false
+    },
+    "isAuroraVeil": {
+      "name": "Aurora Veil",
+      "doubles": false
+    },
+    "isBattery": {
+      "name": "Battery",
+      "doubles": false
+    },
+    "isPowerSpot": {
+      "name": "Power Spot",
+      "doubles": false
+    },
+    "isSwitching": {
+      "name": "Switching Out",
+      "doubles": false
+    },
+    "isBeadsOfRuin": {
+      "name": "Beads",
+      "doubles": true
+    },
+    "isTabletsOfRuin": {
+      "name": "Tablets",
+      "doubles": true
+    },
+    "isSwordOfRuin": {
+      "name": "Sword",
+      "doubles": true
+    },
+    "isVesselOfRuin": {
+      "name": "Vessel of Ruin",
+      "doubles": true
+    },
+    "isMagicRoom": {
+      "name": "Magic Room",
+      "doubles": false
+    },
+    "isWonderRoom": {
+      "name": "Wonder Room",
+      "doubles": false
+    },
+    "isGravity": {
+      "name": "Gravity",
+      "doubles": false
+    }
+  }
+}

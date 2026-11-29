@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/
+/.signing/
+/Reference/*.apk
+.upstream/
+*.tmp

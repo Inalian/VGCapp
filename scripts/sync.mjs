@@ -1,0 +1,25 @@
+import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
+import {dirname, resolve} from 'node:path';
+import {syncUpstream} from '../src/upstream.js';
+
+const path = resolve(process.env.VGC_SNAPSHOT || 'public/snapshot.json');
+const csvRoot = 'https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv';
+function upstreamUrl(request) {
+  if (request === 'showdown-head') return 'https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack';
+  if (request === 'names') return `${csvRoot}/pokemon_species_names.csv`;
+  if (request.startsWith('pokeapi/')) return `${csvRoot}/${request.slice(8)}`;
+  if (request.startsWith('showdown/')) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${request.slice(9)}`;
+  if (request.startsWith('stats/')) return `https://www.smogon.com/${request}`;
+  throw new Error('未知的数据来源');
+}
+
+const previous = await readFile(path,'utf8').then(JSON.parse).catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+});
+const baseline = previous && process.argv.includes('--rebuild') ? {...previous,schema:0} : previous;
+const snapshot = await syncUpstream(request => fetch(upstreamUrl(request),{signal:AbortSignal.timeout(30000)}),baseline,console.log);
+await mkdir(dirname(path),{recursive:true});
+await writeFile(`${path}.tmp`,JSON.stringify(snapshot));
+await rename(`${path}.tmp`,path);
+console.log(`已同步 ${Object.keys(snapshot.species).length} 种形态`);
