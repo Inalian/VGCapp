@@ -1,9 +1,8 @@
-import {calcStat, Field, Generations, Pokemon} from '@smogon/calc';
-import {checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive} from '@smogon/calc/dist/mechanics/util.js';
-import bundledControls from 'virtual:calc-controls';
+import {engine} from './engine.js';
+import {investmentLimits} from './investment.js';
 
 export const speedTiers = {
-  max:{label:'极速',points:32,percent:110,natureLabel:'性格加速'}, neutral:{label:'满速',points:32,percent:100,natureLabel:'性格不变'},
+  max:{label:'极速',percent:110,natureLabel:'性格加速'}, neutral:{label:'满速',percent:100,natureLabel:'性格不变'},
   uninvested:{label:'无修',points:0,percent:100,natureLabel:'性格不变'}, min:{label:'零速',points:0,percent:90,natureLabel:'性格减速'},
   usage:{label:'常用'},
 };
@@ -17,19 +16,18 @@ export const speedModifiers = {
 };
 
 const natureByPercent = {90:'Brave',100:'Serious',110:'Timid'};
-const champions = Generations.get(0);
-const controls = bundledControls[0];
 const idOf=name=>name.toLowerCase().replace(/[^a-z0-9]/g,'');
 
 const withChanges=(pokemon,changes)=>Object.assign(Object.create(pokemon),changes);
 
 export function battleSpeed(pokemon,field,side=field.attackerSide) {
   const active=withChanges(pokemon,{});
-  checkItem(active,field.isMagicRoom);
-  return getFinalSpeed(pokemon.gen,active,field,side);
+  engine.speed.checkItem(active,field.isMagicRoom);
+  return engine.speed.getFinalSpeed(pokemon.gen,active,field,side);
 }
 
 export function speedConfiguration(pokemon,field,config,base) {
+  const {checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive}=engine.speed;
   const stage=pokemon.boosts.spe || 0;
   const value=battleSpeed(pokemon,field);
   // Compare at an exact common speed so rounding a real stat cannot hide a modifier.
@@ -57,14 +55,18 @@ export function speedConfiguration(pokemon,field,config,base) {
   }
   if (probe.status==='par') record('status','麻痹',measure(probe),reference);
   const raw=pokemon.rawStats.spe;
-  return {config,base,stage,raw,modified:getModifiedStat(raw,stage,pokemon.gen),factors,value};
+  const baseSpeed=engine.api.Stats.calcStat(pokemon.gen,'spe',base,31,config.points,pokemon.level,'Serious');
+  return {config,base,baseSpeed,stage,raw,modified:getModifiedStat(raw,stage,pokemon.gen),factors,value};
 }
 
 export const speedSignature=row=>JSON.stringify([row.base,row.config.points,row.config.percent,row.stage,row.factors.map(([kind,name])=>[kind,name])]);
 
 const catalogCache=new WeakMap();
 export function speedEffectCatalog(data) {
-  if (catalogCache.has(data)) return catalogCache.get(data);
+  const cached=catalogCache.get(data);
+  if (cached?.engine===engine) return cached.catalog;
+  const {Generations,Pokemon,Field}=engine.api;
+  const champions=Generations.get(0), controls=engine.controls[0];
   const catalog={ability:{},item:{},field:{},status:{}};
   const neutral=new Pokemon(champions,'Pikachu',{level:50});
   neutral.rawStats.spe=128;
@@ -103,11 +105,12 @@ export function speedEffectCatalog(data) {
   if (tailwind?.available && controls.inputs.Side.isTailwind) measure('field','tailwind',tailwind.zh || tailwind.name,{},
     new Field({attackerSide:{isTailwind:true}}));
   if (pokemonInputs.status?.values.includes('par')) measure('status','par',speedModifiers.paralysis.label,{status:'par'});
-  catalogCache.set(data,catalog);
+  catalogCache.set(data,{engine,catalog});
   return catalog;
 }
 
 function speedScenarios(entry, catalog, modifiers) {
+  const {Field}=engine.api;
   const items=[undefined];
   if (!entry.mega && !entry.requiredItems.length) for (const [key,{id,category}] of Object.entries(speedModifiers)) {
     const item=category==='item' && catalog.item[id];
@@ -128,20 +131,24 @@ function speedScenarios(entry, catalog, modifiers) {
   return result;
 }
 
-function commonSpeeds(stats, data, minUsage) {
+function commonSpeeds(stats, data, minUsage, tiers) {
   const spreads=stats?.speedSpreads || (stats?.presets || []).map(p=>{
     const nature=data.natures[p.nature.toLowerCase()];
     return {points:p.points.spe,percent:nature?.plus==='spe'?110:nature?.minus==='spe'?90:100,rate:p.rate,nature:p.nature};
   });
   return spreads.filter(spread=>spread.rate>0 && spread.rate>=minUsage).map(spread=>{
-    const standard=Object.values(speedTiers).find(tier=>tier.points===spread.points && tier.percent===spread.percent);
+    const standard=Object.values(tiers).find(tier=>tier.points===spread.points && tier.percent===spread.percent);
     return {...spread,label:standard?.label || speedTiers.usage.label,
       natureLabel:standard?.natureLabel || ({110:'性格加速',100:'性格不变',90:'性格减速'})[spread.percent]};
   });
 }
 
 export function speedGroups(data, {scope, mode, tiers, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=80}) {
+  const {Generations,Pokemon,Stats}=engine.api;
+  const champions=Generations.get(0);
   const catalog=speedEffectCatalog(data);
+  const max=investmentLimits(data,'champions').perStat;
+  const presets={...speedTiers,max:{...speedTiers.max,points:max},neutral:{...speedTiers.neutral,points:max}};
   const rankedMode = scope === 'all' ? mode : scope;
   const report = data.usage?.[rankedMode];
   const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
@@ -152,9 +159,9 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
     if (!added && ((entry.group && entry.group !== id) || !entry.champions || onlyAdded || !scope)) continue;
     const rank=ranks.get(id);
     if (!added && scope!=='all' && (!entry.legal[rankedMode] || !(rank<=top))) continue;
-    const entries = Object.entries(speedTiers).filter(([key])=>key !== 'usage' && tiers.has(key)).map(([,tier])=>tier);
+    const entries = Object.entries(presets).filter(([key])=>key !== 'usage' && tiers.has(key)).map(([,tier])=>tier);
     if (tiers.has('usage')) {
-      for (const common of commonSpeeds(report?.data[id],data,minUsage)) {
+      for (const common of commonSpeeds(report?.data[id],data,minUsage,presets)) {
         const index=entries.findIndex(entry=>entry.points===common.points && entry.percent===common.percent);
         if (index<0) entries.push(common);
         else entries[index]={...entries[index],nature:common.nature,rate:common.rate};
@@ -163,7 +170,7 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
     if (!entries.length && added) entries.push(speedTiers.uninvested);
     if (!entries.length) continue;
     const subject = new Pokemon(champions,entry.name,{level:50,overrides:{name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg}});
-    const computed = entries.map(config=>({config,raw:calcStat(champions,'spe',entry.baseStats.spe,31,config.points,50,natureByPercent[config.percent])}));
+    const computed = entries.map(config=>({config,raw:Stats.calcStat(champions,'spe',entry.baseStats.spe,31,config.points,50,natureByPercent[config.percent])}));
     for (const {field,...scenario} of speedScenarios(entry,catalog,modifiers)) {
       Object.assign(subject,scenario);
       for (const stage of stages || [0]) for (const {config,raw} of computed) {

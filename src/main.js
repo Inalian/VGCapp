@@ -1,5 +1,5 @@
 import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
-import {checkAirLock} from '@smogon/calc/dist/mechanics/util.js';
+import {investmentLimits,validInvestment} from './investment.js';
 import {abilityEnvironment, calculationSettings, createBattleField, globalEffects, sideEffects} from './calc-state.js';
 import {legacyEffectField} from './environment-availability.js';
 import {championDetails,championRankings,modes,statsId,statsSources} from './battle-data.js';
@@ -177,8 +177,7 @@ const reportFor = (source,mode) => source==='showdown'?data.usage?.[mode]:champi
 function championSpecies(id) {
   const mon=data?.species[id];
   if (!mon?.mega) return id;
-  const implied=id==='floettemega'?'floetteeternal':id.replace(/mega[xyz]?$/,'');
-  return [mon.preMega,implied,mon.base].find(value=>value && value!==id && data.species[value]?.champions) || id;
+  return [mon.preMega,mon.base].find(value=>value && value!==id && data.species[value]?.champions) || id;
 }
 const statsFor = (source,mode,id) => source==='showdown'?data.usage?.[mode]?.data[id]:championCache[mode].details[championSpecies(id)]?.data;
 const calcStats = side => state.rule==='gen9'?data.nationalUsage?.[state.mode]?.data[side.id]:data.species[side.id]?.legal[state.mode]?statsFor(state.statsSource,state.mode,side.id):null;
@@ -238,17 +237,34 @@ function versionBadge(key) {
   return badge(name,title,`game-${versions[key]?key:'none'}`);
 }
 
+function validSnapshot(next) {
+  return next?.schema===2 && next.natures && next.formats?.doubles?.id && next.formats?.singles?.id &&
+    ['champions','national'].every(key=>['moves','items','abilities'].every(table=>next[key]?.[table])) &&
+    Object.keys(next.species || {}).length>=1000 && Object.values(next.species).every(entry=>
+      typeof entry?.name==='string' && Array.isArray(entry.types) && Array.isArray(entry.pool) && entry.legal &&
+      axes.every(axis=>Number.isFinite(entry.baseStats?.[axis])));
+}
+
 function updateData(next) {
-  if (next?.schema !== 2 || !next.species || !next.champions || !next.national || !next.formats?.doubles || !next.formats?.singles || Object.keys(next.species).length < 1000) throw new Error('数据包格式错误');
-  data = next;
-  refreshEngineContext();
-  ordered = Object.entries(data.species).sort(([,a],[,b]) => a.num - b.num || a.name.localeCompare(b.name));
-  for (const [id,entry] of ordered) entry.zh=normalizeSpeciesName(id,entry,entry.zh);
-  if (!data.species[state.dexId]) state.dexId = data.species.incineroar ? 'incineroar' : ordered[0][0];
-  reconcileSides();
-  render();
-  renderSyncStatus();
-  if (effectPicker.open && effectTarget) renderEffectChoices();
+  if (!validSnapshot(next)) throw new Error('数据包格式错误');
+  const previous={data,ordered,dexId:state.dexId,sides:state.sides};
+  try {
+    data = next;
+    refreshEngineContext();
+    ordered = Object.entries(data.species).sort(([,a],[,b]) => a.num - b.num || a.name.localeCompare(b.name));
+    for (const [id,entry] of ordered) entry.zh=normalizeSpeciesName(id,entry,entry.zh);
+    if (!data.species[state.dexId]) state.dexId = data.species.incineroar ? 'incineroar' : ordered[0][0];
+    reconcileSides();
+    render();
+    renderSyncStatus();
+    if (effectPicker.open && effectTarget) renderEffectChoices();
+  } catch (error) {
+    ({data,ordered}=previous);
+    Object.assign(state,{dexId:previous.dexId,sides:previous.sides});
+    refreshEngineContext();
+    if (data) render();
+    throw error;
+  }
 }
 
 function reconcileSides() {
@@ -259,7 +275,8 @@ function reconcileSides() {
       const picked=canonical(saved.mega && !previous.mega ? megaFormId(saved) || saved.id : saved.id);
       const entry = calcEntry(picked);
       const side={...saved,id:picked,ability:entry.abilities.includes(saved.ability)?saved.ability:entry.abilities[0] || '',
-        item:entry.mega && !entry.requiredItems.includes(saved.item)?entry.requiredItems.find(calcItem) || '':saved.item};
+        item:entry.mega && !entry.requiredItems.includes(saved.item)?entry.requiredItems.find(calcItem) || '':saved.item,
+        points:clampInvestment(saved.points,'champions'),evs:clampInvestment(saved.evs,'gen9')};
       if (side.ability!==saved.ability) resetAbilityState(side);
       delete side.mega;
       if (!side.moveOverrides) {
@@ -278,7 +295,7 @@ function newSide(id, preset = true) {
   const entry = calcEntry(id);
   const stats = calcStats({id});
   const {natures,spreads,joint}=calcPresets(stats);
-  const side={id, ability:stats?.abilities.find(a=>entry.abilities.includes(a)) || entry.abilities[0] || '',
+  const side={id, ability:stats?.abilities?.find(a=>entry.abilities.includes(a)) || entry.abilities[0] || '',
     item:entry.mega ? entry.requiredItems.find(calcItem) || '' : sortedRates(stats?.itemRates).find(([item])=>item==='' || calcItem(item))?.[0] ?? '',
     nature:preset ? joint[0]?.nature || natures[0]?.[0] || 'Hardy' : 'Hardy',
     points:preset && state.rule==='champions' ? {...(joint[0]?.points || (state.statsSource==='champions'?spreads[0]?.points:undefined) || emptyPoints())} : emptyPoints(),
@@ -301,8 +318,23 @@ function refreshMoves(side) {
   const recommended=commonMoves(side);
   const overrides=side.moveOverrides?.[moveContext()] || {};
   const entry=calcEntry(side.id);
-  const moves=Array.from({length:8},(_,i)=>Object.hasOwn(overrides,i) && (overrides[i]==='' || entry.pool.includes(overrides[i]) && generation.moves.get(overrides[i])) ? overrides[i] : recommended[i] || '');
-  side.hits=moves.map((move,i)=>move && move===side.moves?.[i]?side.hits?.[i] || 0:0);
+  const reserved=new Set();
+  const explicit=Array.from({length:8},(_,i)=>{
+    if (!Object.hasOwn(overrides,i)) return;
+    const move=overrides[i];
+    if (move==='') return '';
+    if (!reserved.has(move) && entry.pool.includes(move) && generation.moves.get(move)) {
+      reserved.add(move);
+      return move;
+    }
+  });
+  const moves=explicit.map((move,i)=>{
+    if (move!==undefined) return move;
+    const choice=recommended[i] && !reserved.has(recommended[i])?recommended[i]:recommended.find(id=>!reserved.has(id));
+    if (choice) reserved.add(choice);
+    return choice || '';
+  });
+  side.hits=moves.map(move=>move?side.hits?.[side.moves?.indexOf(move)] || 0:0);
   side.zMoves=moves.map(move=>Boolean(move && side.zMoves?.[side.moves?.indexOf(move)]));
   side.moves=moves;
 }
@@ -415,16 +447,15 @@ function renderDex() {
 function statsRule(source,mode,report) {
   const name=data.formats[mode].name?.replace(/^\[Gen \d+ Champions\]\s*/i,'');
   if (source==='showdown') return name || '';
-  if (report?.regulation) return `规则 ${report.regulation}`;
-  const current=name?.match(/\bM-[A-Z]\b/i)?.[0];
-  return current?`当前规则 ${current}`:'';
+  return report?.regulation?`规则 ${report.regulation}`:'';
 }
 
 function statsContextInfo({source,mode},target) {
   const modern=target==='calc' && state.rule==='gen9';
   const report=modern?data.nationalUsage?.[mode]:reportFor(source,mode);
   const detail=source==='champions' && target==='dex'?championCache[mode].details[championSpecies(state.dexId)]:null;
-  const updated=detail?.updated || report?.updated || (source==='showdown' && report && !report.stale?settings.syncTimes.smogon:0);
+  const updated=detail?.data?.generatedAt || report?.generatedAt || detail?.updated || report?.updated ||
+    (source==='showdown' && report && !report.stale?settings.syncTimes.smogon:0);
   const date=updated?syncTime(updated):source==='showdown' && report?.month || '暂无';
   const rule=modern?formatLabel():statsRule(source,mode,report);
   const weighting=source==='showdown'?' · 1630 加权档':'';
@@ -534,7 +565,19 @@ function renderUsageBoard() {
 }
 
 function renderSettings() {
-  app.innerHTML=`<div class="section-title"><h1>设置</h1></div><section class="panel settings-panel"><h2>主题色</h2><div class="theme-options">${Object.entries(themes).map(([key,label])=>`<button data-theme-option="${key}" aria-pressed="${key===settings.theme}"><span class="swatch swatch-${key}" aria-hidden="true"></span>${label}</button>`).join('')}</div><h2>显示</h2><div class="display-settings"><label class="toggle"><input data-national type="checkbox" ${settings.showNational?'checked':''}>默认显示全国图鉴</label><label class="toggle"><input id="type-icons" type="checkbox" ${settings.typeIcons?'checked':''}>用图标显示属性</label><label class="usage-threshold" for="min-usage">仅展示使用率大于 <input id="min-usage" type="number" aria-label="使用率下限" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}"> % 的统计</label><label class="toggle"><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}>结果隐藏无直接伤害的招式</label></div></section><section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据同步</h2><button data-sync="all">同步全部数据</button></div><div id="sync-diagnostics"></div><p id="sync-detail" class="subtle" role="status"></p></section>`;
+  app.innerHTML=`<div class="section-title"><h1>设置</h1></div><div class="settings-grid">
+    <section class="panel settings-panel"><h2>外观</h2><div class="theme-options" role="group" aria-label="主题色">${Object.entries(themes).map(([key,label])=>
+      `<button data-theme-option="${key}" aria-pressed="${key===settings.theme}"><span class="swatch swatch-${key}" aria-hidden="true"></span>${label}</button>`).join('')}</div>
+      <label class="toggle"><input id="type-icons" type="checkbox" ${settings.typeIcons?'checked':''}>用图标显示属性</label></section>
+    <section class="panel settings-panel"><h2>图鉴与统计</h2><div class="display-settings">
+      <label class="toggle"><input data-national type="checkbox" ${settings.showNational?'checked':''}>默认显示全国图鉴</label>
+      <label class="usage-threshold">使用率下限 <input id="min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}"> %</label></div></section>
+    <section class="panel settings-panel"><h2>伤害计算器</h2><label class="toggle"><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}>隐藏无直接伤害的招式结果</label></section>
+    <section class="panel settings-panel"><h2>冠军速度线</h2><div class="display-settings">
+      <label class="usage-threshold">排名上限 <input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}"></label>
+      <label class="usage-threshold">常用配置使用率下限 <input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage}"> %</label></div></section>
+    <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据同步</h2><button data-sync="all">同步全部数据</button></div><div id="sync-diagnostics"></div><p id="sync-detail" class="subtle" role="status"></p></section>
+  </div>`;
   renderSyncStatus();
 }
 
@@ -621,11 +664,20 @@ function pokemon(i) {
 }
 
 function investment(side) {return generation.num===0?side.points:side.evs ||= emptyPoints();}
-const maxPoint = () => generation.num===0?32:252;
-const pointBudget = () => generation.num===0?66:510;
+const maxPoint = () => investmentLimits(data,state.rule).perStat;
+const pointBudget = () => investmentLimits(data,state.rule).total;
+function clampInvestment(points,rule) {
+  const limits=investmentLimits(data,rule);
+  let remaining=limits.total;
+  return Object.fromEntries(axes.map(axis=>{
+    const value=Math.min(limits.perStat,remaining,Math.max(0,Math.trunc(Number(points?.[axis])||0)));
+    remaining-=value;
+    return [axis,value];
+  }));
+}
 function setInvestment(side,axis,value) {
   const points=investment(side);
-  const limit=generation.num===0?maxPoint():Math.min(maxPoint(),Math.max(0,pointBudget()-total(points)+(points[axis] || 0)));
+  const limit=Math.min(maxPoint(),Math.max(0,pointBudget()-total(points)+(points[axis] || 0)));
   points[axis]=Math.min(limit,Math.max(0,Math.trunc(Number(value)||0)));
   return points[axis];
 }
@@ -662,7 +714,7 @@ function activeForm(side) { return calcEntry(side.id); }
 
 function championItem(id) {
   const item = data.champions.items[id];
-  return item?.available ? item : undefined;
+  return item?.available && generation.items.get(id) ? item : undefined;
 }
 
 function calcItem(id) {
@@ -996,10 +1048,12 @@ function statModifier(side,axis) {
 }
 
 function calcPresets(stats) {
+  const limits=investmentLimits(data,state.rule);
+  const usable=p=>visibleRate(p.rate) && validInvestment(axes.map(axis=>p.points?.[axis]),limits);
   return {
     natures:sortedRates(stats?.natureRates).slice(0,3),
-    spreads:(stats?.spreads || []).filter(p=>visibleRate(p.rate)).slice(0,3),
-    joint:(stats?.presets || []).filter(p=>visibleRate(p.rate)),
+    spreads:(stats?.spreads || []).filter(usable).slice(0,3),
+    joint:(stats?.presets || []).filter(usable),
   };
 }
 
@@ -1111,7 +1165,7 @@ function renderCalc() {
 
 function speedField(mons,i) {
   const field=resolvedBattleField(i);
-  mons.forEach(mon=>checkAirLock(mon,field));
+  mons.forEach(mon=>engine.speed.checkAirLock(mon,field));
   return field;
 }
 
@@ -1313,7 +1367,8 @@ function speedFormula(row) {
   const {config,base,stage,factors}=row;
   const pill=(label,title='')=>`<span class="formula-pill"${title?` title="${escape(title)}"`:''}>${escape(label)}</span>`;
   const multiply='<span aria-hidden="true">×</span>';
-  const capsules=[pill(`${base+20+config.points}`,`速度种族值 ${base} ＋20 ＋能力点数 ${config.points}`)];
+  const baseSpeed=row.baseSpeed ?? base+20+config.points;
+  const capsules=[pill(String(baseSpeed),`速度种族值 ${base}，能力点数 ${config.points}，性格修正前由引擎计算`)];
   if (config.percent!==100) capsules.push(pill(`性格 ${config.percent/100}`,'乘性格后向下取整'));
   for (const [kind,key,multiplier] of orderedSpeedFactors(factors)) {
     const name=speedFactorName(kind,key);
@@ -1491,10 +1546,11 @@ function loadChampion(mode,key='ranking',force=false) {
     try {
       if (ranking) {
         const next=await championRankings(request,mode);
-        if (cache.ranking && next.season!==cache.ranking.season) cache.details={};
+        if (cache.ranking && (next.season!==cache.ranking.season ||
+          next.dataVersion && next.dataVersion!==cache.ranking.dataVersion)) cache.details={};
         cache.ranking=next;
       } else {
-        const details=await championDetails(request,mode,key,data.natures);
+        const details=await championDetails(request,mode,key,data.natures,investmentLimits(data,'champions'));
         cache.details[key]={data:details,updated:Date.now()};
       }
       await stored(cache,`champions/${mode}`).catch(()=>{});
@@ -1840,7 +1896,7 @@ document.addEventListener('change', event => {
   if (e.id==='min-usage') {
     settings.minUsage=e.value.trim()===''?settings.minUsage:usageThreshold(e.value);
     e.value=settings.minUsage;
-    state.sides.forEach(refreshMoves);
+    if (data) state.sides.forEach(refreshMoves);
     applySettings();
     return;
   }
@@ -1851,6 +1907,7 @@ document.addEventListener('change', event => {
     if (e.value!=='') settings[key]=key==='speedTop'?positiveInteger(e.value,Number(e.max)):usageThreshold(e.value);
     e.value=settings[key];
     saveSettings();
+    if (state.page!=='speed') return;
     document.querySelector('[data-speed-scope="doubles"]').textContent=`双打前${settings.speedTop}`;
     document.querySelector('[data-speed-scope="singles"]').textContent=`单打前${settings.speedTop}`;
     document.querySelector('#speed-usage-caption').textContent=`${settings.speedMinUsage}%以上`;
@@ -1959,7 +2016,7 @@ async function syncSource(source) {
       if (!data && source!=='showdown') throw new Error('请先更新 Pokémon Showdown 图鉴');
       let next;
       if (source==='smogon') {
-        const [stats,national]=await Promise.all([usageFor(get,data.formats,data.natures,data.usage),usageFor(get,data.nationalFormats || {},data.natures,data.nationalUsage)]);
+        const [stats,national]=await Promise.all([usageFor(get,data.formats,data.natures,data.usage,data.investmentLimits),usageFor(get,data.nationalFormats || {},data.natures,data.nationalUsage,data.investmentLimits)]);
         if (![...Object.values(stats.usage),...Object.values(national.usage)].some(report=>report && !report.stale)) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
         next={...data,...stats,nationalUsage:national.usage,updated:new Date().toISOString()};
         if (Object.values(stats.usage).some(report=>!report || report.stale)) syncState.results[source]='部分模式暂无最新月报';
@@ -1994,12 +2051,14 @@ try {
     try {activateEngine(await prepareEngine(savedEngine));refreshEngineContext();}
     catch { /* Fall back to the bundled engine. */ }
   }
-  const [cached,bundled]=await Promise.all([
+  let [cached,bundled]=await Promise.all([
     stored().catch(()=>null),request('/snapshot.json').catch(()=>null),
     ...Object.keys(modes).map(async mode=>Object.assign(championCache[mode],await stored(null,`champions/${mode}`).catch(()=>null))),
   ]);
+  if (!validSnapshot(cached)) cached=null;
+  if (!validSnapshot(bundled)) bundled=null;
   const bundledEdition=bundled?.editionData || 0;
-  if (cached?.schema===2 && (cached.editionData || 0)<bundledEdition && cached.commit===bundled.commit) {
+  if (cached && bundled && (cached.editionData || 0)<bundledEdition && cached.commit===bundled.commit) {
     cached.editionData=bundled.editionData;
     cached.species=bundled.species;
     cached.historical=bundled.historical;
@@ -2007,13 +2066,14 @@ try {
     cached.nationalUsage=bundled.nationalUsage;
     cached.fieldRules=bundled.fieldRules;
     cached.legacyMechanics=bundled.legacyMechanics;
+    cached.investmentLimits=bundled.investmentLimits;
     for (const dex of ['champions','national']) for (const table of ['moves','abilities']) {
       for (const [id,row] of Object.entries(bundled[dex][table])) {
         if (row.nonstandard && cached[dex]?.[table]?.[id]) cached[dex][table][id].nonstandard=row.nonstandard;
       }
     }
   }
-  const useCache=cached?.schema===2 && (!bundled || (cached.editionData || 0)>=bundledEdition && cached.updated>bundled.updated);
+  const useCache=Boolean(cached && (!bundled || (cached.editionData || 0)>=bundledEdition && cached.updated>bundled.updated));
   const active=useCache?cached:bundled;
   const baseline=Date.parse((bundled || active)?.updated) || 0;
   if (baseline) {
@@ -2030,7 +2090,11 @@ try {
       }
     }
   }
-  updateData(active);
+  try {updateData(active);}
+  catch (error) {
+    if (!alternate) throw error;
+    updateData(alternate);
+  }
 } catch {
   if (state.page==='settings') renderSettings();
   else app.innerHTML='<p>图鉴数据尚未就绪，请在设置中同步 Pokémon Showdown。</p>';

@@ -1,3 +1,5 @@
+import {investmentLimits,validInvestment} from './investment.js';
+
 export const statsSources = {showdown:'Showdown',champions:'冠军实机'};
 export const modes = {doubles:'双打',singles:'单打'};
 export const statsId = value => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -13,7 +15,7 @@ function rowRate(row) {
   return match && Number(match[1])<=100?Number(match[1]):null;
 }
 
-export function normalizeChampionRows(rows, natures) {
+export function normalizeChampionRows(rows, natures, limits=investmentLimits(null,'champions')) {
   const report={moveRates:{},itemRates:{},abilityRates:{},teammateRates:{},natureRates:{},spreads:[]};
   for (const row of [...rows].sort((a,b)=>a.rank-b.rank)) {
     const rate=rowRate(row);
@@ -26,9 +28,9 @@ export function normalizeChampionRows(rows, natures) {
       report.natureRates[natures[id].name]=rate;
     } else if (rate!==null && row.category==='stat_points') {
       const values=pointFields.map(key=>row[key]);
-      if (values.some(value=>String(value ?? '').trim()==='' || !Number.isInteger(Number(value)) || Number(value)<0 || Number(value)>32)) continue;
+      if (values.some(value=>String(value ?? '').trim()==='')) continue;
       const points=values.map(Number);
-      if (points.reduce((a,b)=>a+b,0)<=66) report.spreads.push({points:Object.fromEntries(axes.map((axis,i)=>[axis,points[i]])),rate});
+      if (validInvestment(points,limits)) report.spreads.push({points:Object.fromEntries(axes.map((axis,i)=>[axis,points[i]])),rate});
     }
   }
   report.spreads.sort((a,b)=>b.rate-a.rate);
@@ -47,11 +49,12 @@ export async function championRankings(request,mode) {
   if (!rankings.length) throw new Error('冠军榜单为空');
   const rule=String(payload.regulation || '').match(/\bM[-‑– ]([A-Z])\b/i);
   const regulation=rule?`M-${rule[1].toUpperCase()}`:null;
-  return {season:String(payload.season || 'Current'),regulation,rankings,updated:Date.now()};
+  return {season:String(payload.season || 'Current'),regulation,rankings,updated:Date.now(),
+    generatedAt:Date.parse(payload.generatedAt) || null,dataVersion:payload.dataVersion?String(payload.dataVersion):null};
 }
 
-export async function championDetails(request,mode,id,natures) {
+export async function championDetails(request,mode,id,natures,limits) {
   const payload=await request(`/upstream/battle-data/battle/${apiMode(mode)}/${id}`);
   if (!Array.isArray(payload.rows) || statsId(payload.showdownId || payload.pokemon)!==id) throw new Error('冠军个体统计格式有误');
-  return normalizeChampionRows(payload.rows,natures);
+  return {...normalizeChampionRows(payload.rows,natures,limits),generatedAt:Date.parse(payload.generatedAt) || null};
 }

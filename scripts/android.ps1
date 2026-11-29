@@ -1,4 +1,5 @@
-param([string]$Sdk = "$env:USERPROFILE\AppData\Local\Android\Sdk", [string]$OutFile = 'build/vgc-companion-debug.apk')
+param([string]$Sdk = "$env:USERPROFILE\AppData\Local\Android\Sdk", [string]$OutFile = 'build/vgc-companion-debug.apk',
+    [string]$Keystore = $env:VGC_SIGNING_KEYSTORE)
 $ErrorActionPreference = 'Stop'
 $Project = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Project
@@ -23,7 +24,8 @@ $D8 = Join-Path $Tools.FullName 'd8.bat'
 $Unsigned = Join-Path $Build 'unsigned.apk'
 $Zip = Join-Path $Build 'aligned.apk'
 $ProjectKey = Join-Path $Project '.signing/debug.keystore'
-$Key = if (Test-Path -LiteralPath $ProjectKey -PathType Leaf) { $ProjectKey } else { Join-Path $Build 'debug.keystore' }
+if ($Keystore -and !(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Keystore file does not exist: $Keystore" }
+$Key = if ($Keystore) { (Resolve-Path -LiteralPath $Keystore).Path } elseif (Test-Path -LiteralPath $ProjectKey -PathType Leaf) { $ProjectKey } else { Join-Path $Build 'debug.keystore' }
 Invoke-Checked 'npm.cmd' @('run','build')
 Invoke-Checked $Javac @('--release','8','-classpath',$Platform,'-d',$Classes,'android/MainActivity.java')
 $Bytecode = @(Get-ChildItem -LiteralPath $Classes -Recurse -Filter '*.class' | ForEach-Object FullName)
@@ -43,5 +45,6 @@ if (!(Test-Path -LiteralPath $Key)) {
     Invoke-Checked $Keytool @('-genkeypair','-keystore',$Key,'-storepass','android','-keypass','android','-alias','androiddebugkey','-keyalg','RSA','-keysize','2048','-validity','10000','-dname','CN=Android Debug,O=Android,C=US')
 }
 $Destination = [System.IO.Path]::GetFullPath($OutFile)
-Invoke-Checked $ApkSigner @('sign','--ks',$Key,'--ks-pass','pass:android','--v4-signing-enabled','false','--out',$Destination,$Zip)
+$StorePass = if ($env:VGC_SIGNING_STOREPASS) { 'env:VGC_SIGNING_STOREPASS' } else { 'pass:android' }
+Invoke-Checked $ApkSigner @('sign','--ks',$Key,'--ks-pass',$StorePass,'--v4-signing-enabled','false','--out',$Destination,$Zip)
 Invoke-Checked $ApkSigner @('verify','--verbose',$Destination)

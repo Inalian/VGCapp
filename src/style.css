@@ -123,6 +123,11 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
 .point-shortcuts{display:flex;gap:.13rem}
 .point-shortcuts button{width:1.6rem;padding:.14rem .06rem;font-size:.63rem;white-space:nowrap}
 .display-settings{display:grid;justify-items:start;gap:.65rem}
+.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;max-width:58rem}
+.settings-grid .settings-panel{max-width:none}
+.settings-grid .sync-panel{grid-column:1/-1;margin:0}
+.settings-grid .toggle{margin:.45rem 0 0}
+@media(max-width:650px){.settings-grid{grid-template-columns:minmax(0,1fr)}}
 .usage-threshold{font-size:.84rem;display:flex;align-items:center;gap:.3rem;flex-wrap:wrap}
 .usage-threshold input{width:4.4rem;padding:.25rem .38rem!important}
 .sync-source>.sync-source-actions{display:grid;justify-items:end;gap:.4rem}

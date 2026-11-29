@@ -1,9 +1,11 @@
 import * as bundled from '@smogon/calc';
+import {checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive} from '@smogon/calc/dist/mechanics/util.js';
 import packageInfo from '@smogon/calc/package.json';
 import bundledControls from 'virtual:calc-controls';
 import bundledDefaults from './smogon-field-defaults.json';
 
-export let engine={api:bundled,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls};
+const bundledSpeed={checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive};
+export let engine={api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls};
 
 const root='/upstream/calc';
 const versionPattern=/^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -82,39 +84,58 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
   const {metadataFiles,readEngineMetadata}=await import('./engine-metadata.js');
   const browserFiles=['package/dist/data/production.min.js','package/dist/production.min.js'];
   const source=file=>`package/src/${file}.ts`;
-  const files=await filesFrom(record,new Set(['package/package.json',...browserFiles,...metadataFiles.map(source)]));
+  const speedFile='package/dist/mechanics/util.js';
+  const files=await filesFrom(record,new Set(['package/package.json',speedFile,...browserFiles,...metadataFiles.map(source)]));
   const info=JSON.parse(files.get('package/package.json'));
   if (info.name!=='@smogon/calc' || info.version!==record.version) throw new Error('引擎包版本不匹配');
   const controls=Object.fromEntries([0,9].map(gen=>[gen,readEngineMetadata(file=>files.get(source(file)),gen)]));
   let defaults=record.defaults || {};
   let environmentControls=record.environmentControls || {};
-  if (refreshEnvironment && /^[0-9a-f]{40}$/.test(record.gitHead ?? '')) {
-    try {
-      const {readEnvironmentDefaults,readEnvironmentControls}=await import('./environment-metadata.js');
-      const shared=await (await download(`${root}/source/${record.gitHead}.js`)).text();
-      try {defaults=readEnvironmentDefaults(shared);} catch {defaults={};}
-      const html=await (await download(`${root}/source/${record.gitHead}.html`)).text();
-      environmentControls=readEnvironmentControls(shared,html);
-    } catch {environmentControls={};}
+  if (refreshEnvironment) {
+    if (!/^[0-9a-f]{40}$/.test(record.gitHead ?? '')) throw new Error('Smogon 发布包缺少对应的源码提交');
+    const {readEnvironmentDefaults,readEnvironmentControls}=await import('./environment-metadata.js');
+    const [shared,html]=await Promise.all(['js','html'].map(async type=>(await download(`${root}/source/${record.gitHead}.${type}`)).text()));
+    defaults=readEnvironmentDefaults(shared);
+    environmentControls=readEnvironmentControls(shared,html);
+  }
+  if (!Object.keys(environmentControls).length || ![0,9].every(gen=>defaults[gen]?.weather && defaults[gen]?.terrain)) {
+    throw new Error('Smogon 环境控件或自动天气／场地定义不完整');
   }
   const previous=window.calc;
   let api;
   try {
     delete window.calc;
     for (const path of browserFiles) await script(files.get(path));
+    const speedNames=Object.keys(bundledSpeed);
+    // This is the official npm module from the same verified archive as the browser build.
+    await script(`(function () {
+      const exports={};
+      const require=name=>{
+        if (name==='../util') return {toID:window.calc.toID};
+        if (name==='../stats') return {Stats:window.calc.Stats};
+        throw new Error('Unsupported speed module dependency');
+      };
+      ${files.get(speedFile)}
+      window.calc.vgcSpeed=Object.fromEntries(${JSON.stringify(speedNames)}.map(name=>[name,exports[name]]));
+    })();`);
     api=window.calc;
+    const speed=api?.vgcSpeed;
+    if (!speedNames.every(name=>typeof speed?.[name]==='function')) throw new Error('Smogon 速度接口不兼容');
     for (const num of [0,9]) {
       const gen=api.Generations.get(num);
       const pikachu=new api.Pokemon(gen,'Pikachu',{level:50});
       const roll=api.calculate(gen,pikachu,pikachu,new api.Move(gen,'Thunderbolt'),new api.Field());
       const range=roll.range();
       if (gen.num!==num || range.length!==2 || !range.every(Number.isFinite) || range[0]<=0 || range[1]<range[0] || !Number.isFinite(roll.attacker.stats.spe)) throw new Error('引擎计算接口不兼容');
+      const field=new api.Field({attackerSide:{isTailwind:true}});
+      const expected=api.calculate(gen,pikachu,pikachu,new api.Move(gen,'Protect'),field).attacker.stats.spe;
+      if (speed.getFinalSpeed(gen,pikachu,field,field.attackerSide)!==expected) throw new Error('Smogon 速度接口与伤害引擎不一致');
     }
   } finally {
     if (previous===undefined) delete window.calc;
     else window.calc=previous;
   }
-  return {api,version:record.version,controls,defaults,environmentControls};
+  return {api,speed:api.vgcSpeed,version:record.version,controls,defaults,environmentControls};
 }
 
 export function activateEngine(candidate) {engine=candidate;}
