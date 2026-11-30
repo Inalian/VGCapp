@@ -53,7 +53,7 @@ function exported(source,name) {
   throw new Error(`无效的 Showdown 数据表：${name}`);
 }
 
-export function readLegacyMechanics(moveSource,itemSource,abilitySource) {
+export function readLegacyMechanics(moveSource,itemSource) {
   const property=(node,key)=>node?.properties?.find(prop=>(prop.key?.name ?? prop.key?.value)===key);
   const members=node=>node?.type==='MemberExpression' && !node.computed
     ? [...members(node.object),node.property.name] : node?.type==='ThisExpression'?['this']:node?.type==='Identifier'?[node.name]:[];
@@ -86,10 +86,8 @@ export function readLegacyMechanics(moveSource,itemSource,abilitySource) {
       entries.set(scope+'/'+condition,{scope,condition,...(hazard?{hazard}:{})});
     };
     const self=property(move,'self')?.value;
-    for (const field of ['weather','terrain','pseudoWeather']) {
-      add(field,property(move,field)?.value?.value);
-      add(field,property(self,field)?.value?.value);
-    }
+    add('pseudoWeather',property(move,'pseudoWeather')?.value?.value);
+    add('pseudoWeather',property(self,'pseudoWeather')?.value?.value);
     const target=property(move,'target')?.value?.value;
     if (target==='allySide' || target==='foeSide') add(target,property(move,'sideCondition')?.value?.value);
     add('allySide',property(self,'sideCondition')?.value?.value);
@@ -110,8 +108,7 @@ export function readLegacyMechanics(moveSource,itemSource,abilitySource) {
         if (foeSide && path===foeSide+'.addSideCondition') add(ownSide==='allySide'?'foeSide':'allySide',call.arguments[0]?.value);
         if (path===pokemon+'.side.addSideCondition') add(ownSide,call.arguments[0]?.value);
         if (path==='this.field.addPseudoWeather') add('pseudoWeather',call.arguments[0]?.value);
-        if (path==='this.field.setWeather') add('weather',call.arguments[0]?.value);
-        if (path==='this.field.setTerrain') add('terrain',call.arguments[0]?.value);
+
       }
       for (const statement of handler.body.body) readStatement(statement);
     }
@@ -119,19 +116,7 @@ export function readLegacyMechanics(moveSource,itemSource,abilitySource) {
   }
   const crystals=Object.fromEntries(Object.entries(exported(itemSource,'Items')).flatMap(([key,item])=>
     item.zMove?[ [key,{type:item.zMoveType,from:item.zMoveFrom,users:item.itemUser,move:item.zMove}] ]:[]));
-  const environmentSetters={weather:{},terrain:{}};
-  for (const {value:row} of exportedNode(abilitySource,'Abilities').properties) {
-    const ability=property(row,'name')?.value?.value;
-    const onStart=property(row,'onStart');
-    for (const {expression} of onStart?.body?.body || []) {
-      if (expression?.type!=='CallExpression') continue;
-      const path=members(expression.callee).join('.');
-      const scope=path==='this.field.setWeather'?'weather':path==='this.field.setTerrain'?'terrain':null;
-      const condition=expression.arguments[0]?.value;
-      if (scope && ability && typeof condition==='string') (environmentSetters[scope][condition] ||= []).push(ability);
-    }
-  }
-  return {effects,crystals,environmentSetters};
+  return {effects,crystals};
 }
 
 function readTierTags(source) {
@@ -540,7 +525,7 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
   const legacySources={};
   const [base,descriptions,chinese,natureNames,supplement,tierTags] = await Promise.all([
     Promise.all(Object.entries(dataFiles).map(async ([key,path]) => {
-      if (!['Moves','Items','Abilities'].includes(key)) return [key,await table(get,root,`data/${path}`,key)];
+      if (!['Moves','Items'].includes(key)) return [key,await table(get,root,`data/${path}`,key)];
       const source=await (await file(get,`${root}/data/${path}.ts`)).text();
       legacySources[key]=source;
       return [key,exported(source,key)];
@@ -599,11 +584,11 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
       abilities.forEach(ability=>keys.abilities.add(ability));
       editionKeys.set(poolSource,keys);
     }
-    species[key] = {name:chosen.name, num:chosen.num, base:parent, types:chosen.types,
+    species[key] = {name:chosen.name, num:chosen.num, base:parent, types:chosen.types, gender:chosen.gender,
       abilities, baseStats:chosen.baseStats, weightkg:chosen.weightkg || 0,
       mega:chosen.mega, preMega:chosen.mega?id(chosen.changesFrom):undefined,
       requiredItems:chosen.requiredItems.map(id), pool, poolMethods, poolSources, poolSource, group, champions:champion, dataSource:poolSource,
-      national:national?{name:national.name,types:national.types,baseStats:national.baseStats,weightkg:national.weightkg || 0,
+      national:national?{name:national.name,types:national.types,baseStats:national.baseStats,weightkg:national.weightkg || 0,gender:national.gender,
         abilities:Object.values(national.abilities || {}).map(id),requiredItems:national.requiredItems.map(id),
         ...learnPool(national,base,'national')}:null,
       legal:{singles:legal(singles.species[key],rules.singles), doubles:legal(doubles.species[key],rules.doubles)},
@@ -627,7 +612,7 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
     return [version,dex];
   }));
   const nationalReports=scope==='showdown'?nationalUsage():(await usageFor(get,nationalFormats,natures,previous?.nationalUsage)).usage;
-  const next={...previous,schema:snapshotSchema,editionData:6,historical,investmentLimits:limits,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items,legacySources.Abilities),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
+  const next={...previous,schema:snapshotSchema,editionData:6,historical,investmentLimits:limits,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
     updated:new Date().toISOString(),commit,formats,nationalFormats,fieldRules,nationalUsage:nationalReports,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(doubles,descriptions,chinese,termNames,gameText,true),natures,...stats};
   if (supplement) {

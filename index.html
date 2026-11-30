@@ -7,7 +7,7 @@
   <title>冠军对战助手</title>
 </head>
 <body>
-  <header class="app-header"><div class="app-topline"><div class="brand">对战助手</div><small id="sync-summary" class="sync-summary" role="status">正在读取数据</small><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">冠军速度线</button></nav></header>
+  <header class="app-header"><div class="app-topline"><div class="brand">对战助手</div><small id="sync-summary" class="sync-summary" role="status">正在读取数据</small><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button" data-page="resources" aria-label="招式、道具和特性图鉴" title="图鉴"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C9 4 6 4 3.5 5v13c2.5-1 5.5-1 8.5 1.5 3-2.5 6-2.5 8.5-1.5V5c-2.5-1-5.5-1-8.5 1.5Zm0 0v13"/></svg></button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">冠军速度线</button></nav></header>
   <main id="app"><p>正在读取图鉴……</p></main>
   <dialog id="calc-editor" aria-labelledby="calc-editor-title">
     <div class="editor-bar">
@@ -21,7 +21,7 @@
     <form method="dialog"><button aria-label="关闭">关闭</button></form>
     <h2 id="picker-title">选择宝可梦</h2>
     <label class="search-label">搜索<input type="search" id="picker-search" placeholder="中文名或图鉴编号"></label>
-    <label class="toggle picker-filter"><input id="show-national" data-national type="checkbox">显示全国图鉴</label>
+    <label class="toggle picker-filter" hidden><input id="show-national" data-national type="checkbox">显示全国图鉴</label>
     <div id="picker-results"></div>
   </dialog>
   <dialog id="effect-picker" aria-labelledby="effect-picker-title">
@@ -29,7 +29,6 @@
       <div class="effect-dialog-actions"><button id="zero-stage" data-stage-choice="0" hidden>置零</button><form method="dialog"><button aria-label="关闭选项">关闭</button></form></div>
       <h2 id="effect-picker-title">选择选项</h2>
       <label id="effect-search-row" class="search-label"><span id="effect-search-label">搜索道具</span><input id="effect-search" type="search" placeholder="名称"></label>
-      <label id="outside-item-row" class="toggle"><input id="outside-items" type="checkbox">显示冠军外道具（仅查看）</label>
     </div>
     <div id="effect-choices"></div>
   </dialog>

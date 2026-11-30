@@ -1,5 +1,7 @@
 const id = value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 
+const implicitAuraEffects = new Set(['isFairyAura','isDarkAura','isAuraBreak']);
+
 export function legacyEffectField(effect,controls,ui,generation) {
   const target=effect.scope==='pseudoWeather'?'Field':effect.scope==='allySide' || effect.scope==='foeSide'?'Side':null;
   const move=generation.moves.get(effect.condition)?.name;
@@ -68,7 +70,7 @@ export function environmentAvailability(controls, ui, generation, snapshot, scop
     }
     return false;
   }
-  const field=new Set(controls.field.filter(key=>controls.inputs.Field[key] && !['weather','terrain','gameType'].includes(key) && accepts(key)));
+  const field=new Set(controls.field.filter(key=>controls.inputs.Field[key] && !implicitAuraEffects.has(key) && !['weather','terrain','gameType'].includes(key) && accepts(key)));
   const side=new Set(controls.side.filter(key=>controls.inputs.Side[key] && (key==='isSwitching' || accepts(key))));
   for (const [key,requires] of Object.entries(controls.effectPrerequisites || {})) {
     if (field.has(key) && requires.every(effect=>!field.has(effect) || disabled.has(effect))) disabled.set(key,'当前规则缺少前置效果');

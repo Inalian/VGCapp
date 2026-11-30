@@ -16,7 +16,6 @@ export const {abilityControls,speedAbilities}=calculationSettings(0);
 
 export const globalEffects = {
   isGravity:'重力', isMagicRoom:'魔法空间', isWonderRoom:'奇妙空间',
-  isFairyAura:'妖精气场', isDarkAura:'暗黑气场', isAuraBreak:'气场破坏',
   isBeadsOfRuin:'灾祸之玉', isTabletsOfRuin:'灾祸之简', isSwordOfRuin:'灾祸之剑', isVesselOfRuin:'灾祸之鼎',
 };
 

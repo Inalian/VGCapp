@@ -1,10 +1,11 @@
 import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
 import {investmentLimits,validInvestment} from './investment.js';
 import {abilityEnvironment, calculationSettings, createBattleField, globalEffects, sideEffects} from './calc-state.js';
-import {legacyEffectField} from './environment-availability.js';
 import {championDetails,championRankings,modes,statsId,statsSources} from './battle-data.js';
-import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTiers} from './speed.js';
+import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
+import maleIcon from './gender-icons/m.png?inline';
+import femaleIcon from './gender-icons/f.png?inline';
 import './style.css';
 
 const app = document.querySelector('#app');
@@ -14,10 +15,10 @@ const syncSources={showdown:['Pokémon Showdown','规则与图鉴'],smogon:['Smo
   champions:['Pokémon Champions Battle Data','实机排位统计'],pokeapi:['PokéAPI','补充译名与游戏说明'],engine:['Smogon 伤害引擎','计算机制与环境控件']};
 const axes = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 const labels = ['HP', '攻击', '防御', '特攻', '特防', '速度'];
-const typeNames = {Normal:'一般',Fire:'火',Water:'水',Electric:'电',Grass:'草',Ice:'冰',Fighting:'格斗',Poison:'毒',Ground:'地面',Flying:'飞行',Psychic:'超能力',Bug:'虫',Rock:'岩石',Ghost:'幽灵',Dragon:'龙',Dark:'恶',Steel:'钢',Fairy:'妖精'};
-const typeShort = {Normal:'普',Fire:'火',Water:'水',Electric:'电',Grass:'草',Ice:'冰',Fighting:'斗',Poison:'毒',Ground:'地',Flying:'飞',Psychic:'超',Bug:'虫',Rock:'岩',Ghost:'幽',Dragon:'龙',Dark:'恶',Steel:'钢',Fairy:'妖'};
-const typeIds = {Normal:1,Fighting:2,Flying:3,Poison:4,Ground:5,Rock:6,Bug:7,Ghost:8,Steel:9,Fire:10,Water:11,Grass:12,Electric:13,Psychic:14,Ice:15,Dragon:16,Dark:17,Fairy:18};
-const typeImages=import.meta.glob('./type-icons/*.png',{eager:true,import:'default',query:'?inline'});
+const typeNames = {Normal:'一般',Fire:'火',Water:'水',Electric:'电',Grass:'草',Ice:'冰',Fighting:'格斗',Poison:'毒',Ground:'地面',Flying:'飞行',Psychic:'超能力',Bug:'虫',Rock:'岩石',Ghost:'幽灵',Dragon:'龙',Dark:'恶',Steel:'钢',Fairy:'妖精',Stellar:'星晶'};
+const typeShort = {Normal:'普',Fire:'火',Water:'水',Electric:'电',Grass:'草',Ice:'冰',Fighting:'斗',Poison:'毒',Ground:'地',Flying:'飞',Psychic:'超',Bug:'虫',Rock:'岩',Ghost:'幽',Dragon:'龙',Dark:'恶',Steel:'钢',Fairy:'妖',Stellar:'星'};
+const typeIds = {Normal:1,Fighting:2,Flying:3,Poison:4,Ground:5,Rock:6,Bug:7,Ghost:8,Steel:9,Fire:10,Water:11,Grass:12,Electric:13,Psychic:14,Ice:15,Dragon:16,Dark:17,Fairy:18,Stellar:19};
+const typeImages=import.meta.glob('./type-icons/**/*.png',{eager:true,import:'default',query:'?inline'});
 const categories = {Physical:'物理', Special:'特殊', Status:'变化'};
 const emptyPoints = () => Object.fromEntries(axes.map(axis => [axis, 0]));
 let generation = engine.api.Generations.get(0);
@@ -26,6 +27,9 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&
 const state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', statsSource:'champions', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:'',dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'showdown',mode:'doubles'},board:{source:'showdown',mode:'doubles'}};
 const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
 const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
+const resourceKinds={move:{label:'招式',table:'moves'},item:{label:'道具',table:'items'},ability:{label:'特性',table:'abilities'}};
+const resourceState={kind:'move',scope:'champions'};
+const cycleIcon='<span class="cycle-icon" aria-hidden="true">↻</span>';
 const isChampionCalculator=()=>state.rule==='champions' && state.scope==='champions';
 function refreshEngineContext() {
   const num=state.rule==='gen9'?9:0;
@@ -38,7 +42,7 @@ const championPending=new Map();
 const championErrors=new Map();
 const cacheAge=12*60*60*1000;
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
-const settings = {theme:'green',showNational:false,minUsage:1,typeIcons:false,hideStatusMoves:true,speedTop:50,speedMinUsage:80,daily:{},syncTimes:{},syncAttempts:{}};
+const settings = {theme:'green',showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:true,speedTop:50,speedMinUsage:80,daily:{},syncTimes:{},syncAttempts:{}};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
 try {
@@ -46,6 +50,7 @@ try {
   if (Object.hasOwn(themes,saved?.theme)) settings.theme=saved.theme;
   settings.showNational=saved?.showNational===true;
   settings.typeIcons=saved?.typeIcons===true;
+  settings.stellarIcons=saved?.stellarIcons!==false;
   settings.hideStatusMoves=saved?.hideStatusMoves!==false;
   if (Number.isFinite(saved?.speedTop)) settings.speedTop=positiveInteger(saved.speedTop,2000);
   if (Number.isFinite(saved?.speedMinUsage)) settings.speedMinUsage=usageThreshold(saved.speedMinUsage);
@@ -62,18 +67,16 @@ const editorContent = document.querySelector('#editor-content');
 const effectPicker = document.querySelector('#effect-picker');
 const effectSearch = document.querySelector('#effect-search');
 const effectChoices = document.querySelector('#effect-choices');
-const outsideItems = document.querySelector('#outside-items');
 const dexResourceDetail=document.querySelector('#dex-resource-detail');
 dexResourceDetail.addEventListener('click',event=>{
   if (event.target!==dexResourceDetail) return;
   const {left,right,top,bottom}=dexResourceDetail.getBoundingClientRect();
   if (event.clientX<left || event.clientX>right || event.clientY<top || event.clientY>bottom) dexResourceDetail.close();
 });
-const effectLabels = {ability:'特性',item:'道具',nature:'性格',condition:'状态',weather:'天气',terrain:'场地',rooms:'空间',auras:'气场',ruin:'灾祸'};
+const effectLabels = {ability:'特性',item:'道具',nature:'性格',condition:'状态',weather:'天气',terrain:'场地',rooms:'空间',ruin:'灾祸'};
 // These groups control presentation. Each option retains its own field flag.
 const fieldEffectGroups = {
   rooms:{isMagicRoom:'场上宝可梦的道具失效。',isWonderRoom:'交换场上宝可梦的防御和特防。'},
-  auras:{isFairyAura:'提高妖精属性招式的威力。',isDarkAura:'提高恶属性招式的威力。',isAuraBreak:'反转当前生效的妖精气场和暗黑气场。没有气场时无效。'},
   ruin:{isBeadsOfRuin:'降低其他宝可梦的特防。',isTabletsOfRuin:'降低其他宝可梦的攻击。',isSwordOfRuin:'降低其他宝可梦的防御。',isVesselOfRuin:'降低其他宝可梦的特攻。'},
 };
 const englishSettingName = key => key.replace(/^is(?=[A-Z])/,'').replace(/([a-z])([A-Z])/g,'$1 $2');
@@ -115,7 +118,7 @@ function resolvedBattleField(i) {
 }
 const environments = {
   weather:{
-    '':{name:'无天气',desc:'清除天气设置。'},
+    '':{name:'无天气'},
     Sun:{name:'晴天',desc:'通常强化火属性、削弱水属性招式。'},
     Rain:{name:'雨天',desc:'通常强化水属性、削弱火属性招式。'},
     Sand:{name:'沙暴',desc:'提高岩石属性的特防，并可能造成回合伤害。'},
@@ -126,7 +129,7 @@ const environments = {
     'Strong Winds':{name:'德尔塔气流',short:'乱流',desc:'消除飞行属性本身的弱点。'},
   },
   terrain:{
-    '':{name:'无场地',desc:'清除场地设置。'},
+    '':{name:'无场地'},
     Electric:{name:'电气场地',desc:'接地时防止睡眠，强化电属性招式。'},
     Grassy:{name:'青草场地',desc:'接地时回复 HP、强化草属性招式，并减轻地震等伤害。'},
     Misty:{name:'薄雾场地',desc:'接地时防止异常和混乱，减轻龙属性招式伤害。'},
@@ -134,7 +137,7 @@ const environments = {
   },
 };
 const conditions = {
-  '':{name:'无',desc:'未处于异常状态。'},
+  '':{name:'无'},
   brn:{name:'灼伤',desc:'通常会降低物理招式造成的伤害，每回合结束时损失最大 HP 的 1/16。'},
   par:{name:'麻痹',desc:'通常速度减半，行动时有 1/8 的概率无法使出招式。'},
   psn:{name:'中毒',desc:'每回合结束时损失最大 HP 的 1/8。'},
@@ -154,6 +157,8 @@ try {
     state.critical = saved.critical === true;
     state.sides = saved.sides.map(({crit,...side})=>side);
     state.field = saved.field;
+    delete state.field.moveEffects;
+    for (const key of ['isFairyAura','isDarkAura','isAuraBreak']) delete state.field[key];
     for (const side of state.field.sides) if (!sideInputs.isSwitching.values.includes(side.isSwitching)) delete side.isSwitching;
   }
 } catch { /* A fresh session can start without local storage. */ }
@@ -165,9 +170,10 @@ const name = entry => entry.zh || entry.name || `图鉴编号 ${entry.num}`;
 const term = (row, fallback = '名称待补充') => row?.zh || row?.name || fallback;
 const natureName = value => term(data.natures[value.toLowerCase()],value);
 const fold = value => value.normalize('NFKC').trim().toLowerCase();
-const types = entry => entry.types.map(type => {
+const types = (entry,tera=false) => entry.types.map(type => {
   const label=typeNames[type] || type;
-  const icon=settings.typeIcons && typeImages[`./type-icons/${typeIds[type]}.png`];
+  const folder=tera && type!=='Stellar'?'tera/':'';
+  const icon=(type==='Stellar'?settings.stellarIcons:settings.typeIcons) && typeImages[`./type-icons/${folder}${typeIds[type]}.png`];
   return `<span class="type type-icon${icon?' type-symbol':''}" data-type="${escape(type)}" title="${label}" role="img" aria-label="${label}">${icon?`<img src="${icon}" alt="" draggable="false">`:typeShort[type] || '？'}</span>`;
 }).join('');
 const typeColumn = entry => `<span class="aligned-types">${entry?types(entry):''}</span>`;
@@ -196,6 +202,17 @@ const calcEntry = id => {
   const abilities=Array.isArray(result.abilities)?result.abilities:Object.values(result.abilities || {}).map(statsId);
   return {...result,abilities:abilities.filter(ability=>generation.abilities.get(ability))};
 };
+const genderLabels={M:[maleIcon,'雄性'],F:[femaleIcon,'雌性'],N:[null,'无性别']};
+function lockedGender(entry) {
+  const modern=engine.api.Generations.get(9);
+  const id=statsId(entry.name);
+  const exact=entry.gender || generation.species.get(id)?.gender || modern.species.get(id)?.gender;
+  const base=data.species[entry.base];
+  const inherited=base?.gender || generation.species.get(entry.base)?.gender || modern.species.get(entry.base)?.gender;
+  const gender=exact || inherited;
+  return Object.hasOwn(genderLabels,gender)?gender:undefined;
+}
+const pokemonGender=(entry,gender)=>lockedGender(entry) || (gender==='F'?'F':'M');
 const calcMoveData = (entry,id) => {
   const move=generation.moves.get(id);
   const localized=calcDex(entry).moves[id] || data.national.moves[id];
@@ -274,7 +291,12 @@ function reconcileSides() {
       const previous=data.species[saved.id];
       const picked=canonical(saved.mega && !previous.mega ? megaFormId(saved) || saved.id : saved.id);
       const entry = calcEntry(picked);
-      const side={...saved,id:picked,ability:entry.abilities.includes(saved.ability)?saved.ability:entry.abilities[0] || '',
+      const {hits,zMoves,...stored}=saved;
+      const maxOn=stored.maxOn ?? Boolean(stored.maxMode && !data.legacyMechanics?.crystals?.[stored.item]);
+      const side={...stored,id:picked,ability:entry.abilities.includes(saved.ability)?saved.ability:entry.abilities[0] || '',
+        gender:pokemonGender(entry,saved.gender),
+        maxOn,teraOn:stored.teraOn ?? Boolean(stored.teraType && !maxOn),zOn:stored.zOn ?? Boolean(zMoves?.some(Boolean)),
+        hitCount:stored.hitCount ?? hits?.find(count=>Number.isInteger(count) && count>0) ?? 0,
         item:entry.mega && !entry.requiredItems.includes(saved.item)?entry.requiredItems.find(calcItem) || '':saved.item,
         points:clampInvestment(saved.points,'champions'),evs:clampInvestment(saved.evs,'gen9')};
       if (side.ability!==saved.ability) resetAbilityState(side);
@@ -296,11 +318,12 @@ function newSide(id, preset = true) {
   const stats = calcStats({id});
   const {natures,spreads,joint}=calcPresets(stats);
   const side={id, ability:stats?.abilities?.find(a=>entry.abilities.includes(a)) || entry.abilities[0] || '',
+    gender:pokemonGender(entry),
     item:entry.mega ? entry.requiredItems.find(calcItem) || '' : sortedRates(stats?.itemRates).find(([item])=>item==='' || calcItem(item))?.[0] ?? '',
     nature:preset ? joint[0]?.nature || natures[0]?.[0] || 'Hardy' : 'Hardy',
     points:preset && state.rule==='champions' ? {...(joint[0]?.points || (state.statsSource==='champions'?spreads[0]?.points:undefined) || emptyPoints())} : emptyPoints(),
     evs:preset && state.rule==='gen9'?{...(joint[0]?.points || emptyPoints())}:emptyPoints(),
-    moves:[],moveOverrides:{},hits:[],boosts:{},hp:100,condition:''};
+    moves:[],moveOverrides:{},hitCount:0,teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:''};
   refreshMoves(side);
   return side;
 }
@@ -334,8 +357,6 @@ function refreshMoves(side) {
     if (choice) reserved.add(choice);
     return choice || '';
   });
-  side.hits=moves.map(move=>move?side.hits?.[side.moves?.indexOf(move)] || 0:0);
-  side.zMoves=moves.map(move=>Boolean(move && side.zMoves?.[side.moves?.indexOf(move)]));
   side.moves=moves;
 }
 
@@ -368,7 +389,7 @@ function dexDetail() {
   return head+`
     <h3>种族值 <small>${total(entry.baseStats)}</small></h3>
     <div class="bars">${axes.map((axis,i) => `<div><span>${labels[i]}</span><meter min="0" max="255" value="${entry.baseStats[axis]}"></meter><strong>${entry.baseStats[axis]}</strong></div>`).join('')}</div>
-    <h3>特性</h3><ul class="abilities">${entry.abilities.map(id => `<li><strong>${escape(term(source.abilities[id]))}</strong>${effectDetail(description(source.abilities[id]))}</li>`).join('') || '<li><small>该版本无特性数据。</small></li>'}</ul>
+    <h3>特性</h3><ul class="abilities">${entry.abilities.map(id => `<li>${dexResourceLink('ability',id,term(source.abilities[id]))}${effectDetail(description(source.abilities[id]))}</li>`).join('') || '<li><small>该版本无特性数据。</small></li>'}</ul>
     <div class="pool-heading"><div class="source-heading"><h3>招式池 <small data-pool-count>${pool.length}</small></h3><div class="pool-switch" role="group" aria-label="招式池版本">${[['version',entry.poolSource],['national','national']].map(([choice,key])=>{
       const [label,title]=versions[key] || ['正作','正作'];
       return `<button class="game-badge" data-dex-pool="${choice}" title="${title}" aria-pressed="${state.dexNationalMoves===(choice==='national')}">${label}</button>`;
@@ -440,8 +461,21 @@ function moveTable(entry, query) {
 }
 
 function renderDex() {
-  app.innerHTML = `<section class="panel dex-lookup" aria-label="宝可梦图鉴"><div class="dex-lookup-bar"><input id="dex-search" type="search" aria-label="搜索宝可梦" aria-controls="dex-search-results" placeholder="搜索宝可梦" value="${escape(state.dexQuery)}"><button data-dex-national aria-pressed="${settings.showNational}">全国图鉴</button></div><div id="dex-search-results" ${state.dexSearching?'':'hidden'}></div></section><section class="panel detail" id="dex-detail">${dexDetail()}</section>`;
+  app.innerHTML = `<section class="panel dex-lookup" aria-label="宝可梦图鉴"><div class="dex-lookup-bar"><input id="dex-search" type="search" aria-label="搜索宝可梦" aria-controls="dex-search-results" placeholder="搜索宝可梦" value="${escape(state.dexQuery)}"><button data-dex-national>${dexScopeLabel()}</button></div><div id="dex-search-results" ${state.dexSearching?'':'hidden'}></div></section><section class="panel detail" id="dex-detail">${dexDetail()}</section>`;
   renderDexSearch();
+}
+
+const dexScopeLabel=()=>calcChoices.scope[settings.showNational?'national':'champions'];
+
+function renderResourceDex() {
+  const {kind,scope}=resourceState;
+  const {label,table}=resourceKinds[kind];
+  const rows=Object.entries(data[scope][table]).filter(([,row])=>scope==='national' || row.available)
+    .sort(([,a],[,b])=>term(a).localeCompare(term(b),'zh-CN'));
+  app.innerHTML=`<section class="panel resource-dex" aria-label="招式、道具和特性图鉴"><div class="resource-toolbar" role="group" aria-label="图鉴类别与范围">${Object.entries(resourceKinds).map(([key,{label}])=>
+    `<button data-resource-kind="${key}" aria-pressed="${kind===key}">${label}</button>`).join('')}<button data-resource-scope aria-label="图鉴范围 ${calcChoices.scope[scope]}">${calcChoices.scope[scope]}</button></div>
+    <div class="resource-list" aria-label="${label}列表">${rows.map(([id,row])=>
+      `<button class="effect-option" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${kind==='move'?moveSummary(row):`<strong>${escape(term(row))}</strong>`}</button>`).join('') || '<p>暂无图鉴数据。</p>'}</div></section>`;
 }
 
 function statsRule(source,mode,report) {
@@ -535,11 +569,11 @@ function dexStatistics() {
   const entry=data.species[state.dexId];
   const dex=dexFor(entry);
   const sections=[
-    statSection('特性',Object.entries(stats.abilityRates || {}).sort((a,b)=>(b[1]??-1)-(a[1]??-1)).map(([id,rate])=>statRow(escape(term(dex.abilities[id],id)),rate,true))),
+    statSection('特性',Object.entries(stats.abilityRates || {}).sort((a,b)=>(b[1]??-1)-(a[1]??-1)).map(([id,rate])=>statRow(dexResourceLink('ability',id,term(dex.abilities[id] || data.national.abilities[id],id)),rate,true))),
     ...(source==='champions'?[statSection('性格',sortedRates(stats.natureRates).map(([value,rate])=>statRow(natureStat(value),rate)))]:[]),
     statSection(source==='champions'?'能力点数':'性格与能力点数',statSpreadTable(stats,source==='showdown')),
     statSection('招式',statMoveTable(stats,dex)),
-    statSection('道具',sortedRates(stats.itemRates).map(([id,rate])=>statRow(`<button class="dex-item-link" data-dex-item="${escape(id)}" aria-haspopup="dialog">${escape(id?term(dex.items[id] || data.national.items[id],id):'无道具')}</button>`,rate))),
+    statSection('道具',sortedRates(stats.itemRates).map(([id,rate])=>statRow(dexResourceLink('item',id,id?term(dex.items[id] || data.national.items[id],id):'无道具'),rate))),
     statSection('同行宝可梦',sortedRates(stats.teammateRates,source==='champions').slice(0,10).map(([id,rate],i)=>{
       const mon=data.species[id];
       const cells=`<small class="stat-rank">${i+1}</small><span class="picker-name">${mon?dexName(mon):escape(id)}</span>${typeColumn(mon)}<span class="teammate-rate">${showRate(rate)}</span>`;
@@ -568,7 +602,8 @@ function renderSettings() {
   app.innerHTML=`<div class="section-title"><h1>设置</h1></div><div class="settings-grid">
     <section class="panel settings-panel"><h2>外观</h2><div class="theme-options" role="group" aria-label="主题色">${Object.entries(themes).map(([key,label])=>
       `<button data-theme-option="${key}" aria-pressed="${key===settings.theme}"><span class="swatch swatch-${key}" aria-hidden="true"></span>${label}</button>`).join('')}</div>
-      <label class="toggle"><input id="type-icons" type="checkbox" ${settings.typeIcons?'checked':''}>用图标显示属性</label></section>
+      <label class="toggle"><input id="type-icons" type="checkbox" ${settings.typeIcons?'checked':''}>用图标显示属性</label>
+      <label class="toggle"><input id="stellar-icons" type="checkbox" ${settings.stellarIcons?'checked':''}>用图标显示星晶</label></section>
     <section class="panel settings-panel"><h2>图鉴与统计</h2><div class="display-settings">
       <label class="toggle"><input data-national type="checkbox" ${settings.showNational?'checked':''}>默认显示全国图鉴</label>
       <label class="usage-threshold">使用率下限 <input id="min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}"> %</label></div></section>
@@ -633,7 +668,7 @@ function applySettings() {
   document.querySelectorAll('[data-national]').forEach(input=>{input.checked=settings.showNational;});
   const dexToggle=document.querySelector('[data-dex-national]');
   if (dexToggle) {
-    dexToggle.setAttribute('aria-pressed',String(settings.showNational));
+    dexToggle.textContent=dexScopeLabel();
     renderDexSearch();
   }
   if (picker.open) pickerList(pickerSearch.value);
@@ -655,10 +690,10 @@ function pokemon(i) {
   const max=dynamaxMode(side,entry);
   const args = {overrides:{name:entry.name, types:entry.types, baseStats:entry.baseStats, weightkg:entry.weightkg,
     abilities:{0:dex.abilities[entry.abilities[0]]?.name}, baseSpecies:data.species[entry.base]?.name},
-    level:generation.num===0?50:side.level || 50, nature:side.nature, ability, ...pokemonAbilityState(side),
+    level:generation.num===0?50:side.level || 50, nature:side.nature, gender:pokemonGender(entry,side.gender), ability, ...pokemonAbilityState(side),
     item:calcItem(side.item)?.name, evs:investment(side), ivs:generation.num===0?undefined:side.ivs,
     isDynamaxed:max || undefined,
-    teraType:generation.num===9 && !max?side.teraType || undefined:undefined, boosts:side.boosts, status:side.condition};
+    teraType:generation.num===9 && side.teraOn && !max?side.teraType || undefined:undefined, boosts:side.boosts, status:side.condition};
   const full = new engine.api.Pokemon(generation, entry.name, args);
   return new engine.api.Pokemon(generation, entry.name, {...args, curHP:Math.max(1, Math.round(full.maxHP(true) * side.hp / 100))});
 }
@@ -682,6 +717,10 @@ function setInvestment(side,axis,value) {
   return points[axis];
 }
 
+function setIV(side,axis,value) {
+  return (side.ivs ||= {})[axis]=Math.min(31,Math.max(0,Math.trunc(Number(value)||0)));
+}
+
 function resetAbilityState(side) {
   for (const key of Object.keys(abilityControls)) delete side[key];
 }
@@ -698,10 +737,10 @@ function abilityInputs(side,i) {
   const values = pokemonAbilityState(side);
   const attribute = key=>`data-ability-state="${key}" data-side="${i}"`;
   const inputs = [];
-  if ('abilityOn' in values) inputs.push(`<label class="toggle"><input type="checkbox" ${attribute('abilityOn')} ${values.abilityOn?'checked':''}>${escape(selectedEffect(side,'ability'))}</label>`);
+  if ('abilityOn' in values) inputs.push(fieldCheckbox(selectedEffect(side,'ability'),attribute('abilityOn'),values.abilityOn));
   if ('alliesFainted' in values) inputs.push(calcChoiceButton('ability','alliesFainted',{i,compact:true}));
   if ('boostedStat' in values) inputs.push(calcChoiceButton('ability','boostedStat',{i,compact:true}));
-  return inputs.length?`<div class="ability-state-controls">${inputs.join('')}</div>`:'';
+  return inputs.join('');
 }
 
 function megaFormId(side) {
@@ -725,34 +764,42 @@ function calcItem(id) {
 
 const legacyMechanicsEnabled=()=>generation.num===9 && state.scope==='national';
 const maxNames={max:'极巨化',gmax:'超极巨化'};
-const canUseMax=(side,entry)=>legacyMechanicsEnabled() && !entry.mega && !data.legacyMechanics?.crystals?.[side.item];
+const canUseMax=entry=>legacyMechanicsEnabled() && !entry.mega;
 
 function gigantamaxMove(entry) {
   const name=generation.species.get(statsId(entry.name))?.canGigantamax;
   return name && generation.moves.get(statsId(name))?name:undefined;
 }
 
-function dynamaxMode(side,entry) {
-  if (!canUseMax(side,entry)) return false;
-  if (side.maxMode==='gmax') return gigantamaxMove(entry)?'gmax':false;
-  return side.maxMode==='max';
+function configuredMax(side,entry) {
+  if (!canUseMax(entry)) return '';
+  if (side.maxMode==='gmax') return gigantamaxMove(entry)?'gmax':'';
+  return side.maxMode==='max'?'max':'';
 }
 
-function configuredMove(side,entry,slot,attacker) {
+function dynamaxMode(side,entry) {
+  if (!side.maxOn || side.zOn || side.teraOn) return false;
+  const mode=configuredMax(side,entry);
+  return mode==='gmax'?'gmax':mode==='max';
+}
+
+function configuredMove(side,entry,slot) {
   const id=side.moves[slot];
   const base=generation.moves.get(id);
   if (!base) return {};
   const useMax=dynamaxMode(side,entry);
-  const item=attacker?.item || calcItem(side.item)?.name;
-  const ability=attacker?.ability || generation.abilities.get(side.ability)?.name;
-  const args={item,ability,isCrit:state.critical,hits:side.hits[slot] || undefined};
+  const item=calcItem(side.item)?.name;
+  const ability=calcDex(entry).abilities[side.ability]?.name || generation.abilities.get(side.ability)?.name;
+  const range=moveHitRange(base);
+  const hits=side.hitCount && range?Math.min(range[1],Math.max(range[0],side.hitCount)):undefined;
+  const args={item,ability,isCrit:state.critical,hits};
   const make=conversion=>new engine.api.Move(generation,base.name,{...args,...conversion});
   let active,z;
   if (useMax && base.maxMove) {
     try {active=make({useMax,overrideMove:useMax==='gmax'?gigantamaxMove(entry):undefined});}
     catch { /* A release may be missing the converted move. */ }
   }
-  const crystal=legacyMechanicsEnabled() && !useMax && data.legacyMechanics?.crystals?.[side.item];
+  const crystal=legacyMechanicsEnabled() && data.legacyMechanics?.crystals?.[side.item];
   if (item && base.zMove?.basePower && crystal &&
     (crystal.type===base.type || crystal.from===base.name && (!crystal.users?.length || crystal.users.includes(entry.name)))) {
     try {
@@ -760,54 +807,43 @@ function configuredMove(side,entry,slot,attacker) {
       if (converted.name!==base.name && (typeof crystal.move!=='string' || crystal.move===converted.name)) z=converted;
     } catch { /* A release may be missing the converted move. */ }
   }
-  active ||= (side.zMoves?.[slot]?z:undefined) || make({});
+  active ||= (side.zOn?z:undefined) || make({});
   const local=calcMoveData(entry,id);
   const summary=active.name===base.name?local:{...data.national.moves[statsId(active.name)],name:active.name,
     type:active.type,category:active.category,basePower:active.bp};
-  return {summary,active,z};
+  return {summary,active,z,hits:active.name===base.name?range:null};
 }
 
-function maxAftermath(move) {
-  if (!legacyMechanicsEnabled() || !move?.useMax) return [];
-  const controls=engine.controls[generation.num];
-  return (data.legacyMechanics?.effects?.[statsId(move.name)] || []).map(effect=>{
-    if (effect.scope==='weather' || effect.scope==='terrain') {
-      const allowed=fieldInputs[effect.scope].values;
-      const setters=data.legacyMechanics.environmentSetters?.[effect.scope]?.[effect.condition] || [];
-      const candidates=new Set([...allowed.filter(value=>statsId(value)===effect.condition),
-        ...setters.map(ability=>abilityEnvironment(effect.scope,ability,generation.num)).filter(Boolean)]);
-      const value=candidates.size===1?[...candidates][0]:undefined;
-      return {...effect,value,supported:Boolean(value),label:environments[effect.scope][value]?.name || term(data.national.moves[effect.condition],effect.condition)};
-    }
-    const key=legacyEffectField(effect,controls,engine.environmentControls || {},generation);
-    return {...effect,key,label:term(data.national.moves[effect.condition],effect.condition),
-      supported:Boolean((supportedSide.has(key) || supportedField.has(key)) && !disabledEnvironment.has(key))};
+function resultMoveOptions(side) {
+  const entry=activeForm(side);
+  return side.moves.map((id,slot)=>{
+    try {return configuredMove(side,entry,slot);}
+    catch {return {summary:calcMoveData(entry,id),failed:true};}
   });
 }
 
-function aftermathActive({scope,key,value},i) {
-  if (value) return resolvedEnvironment(scope)===value;
-  if (scope==='pseudoWeather') return state.field[key];
-  return state.field.sides[scope==='allySide'?i:1-i][key];
-}
-
-function aftermathControl(move,i,slot) {
-  const effects=maxAftermath(move);
-  if (!effects.length) return '';
-  const label=effects.map(effect=>effect.label).join('、');
-  const pending=effects.some(effect=>effect.supported && !aftermathActive(effect,i));
-  return `<div class="move-aftermath"><small>${escape(label)}</small>${pending?
-    `<button data-apply-aftermath="${slot}" data-side="${i}" aria-label="应用${escape(label)}">应用到环境</button>`:''}</div>`;
+function resultControls(side,entry,moves,i) {
+  const controls=[];
+  const pill=(key,label,pressed)=>`<button type="button" class="mechanic-pill" data-use-mechanic="${key}" data-side="${i}" aria-pressed="${Boolean(pressed)}">${escape(label)}</button>`;
+  if (generation.num===9 && side.teraType) controls.push(pill('tera',`太晶 · ${typeNames[side.teraType] || side.teraType}`,side.teraOn));
+  const max=configuredMax(side,entry);
+  if (max) controls.push(pill('max',maxNames[max],dynamaxMode(side,entry)));
+  controls.push(abilityInputs(side,i));
+  if (moves.some(move=>move.z)) controls.push(fieldCheckbox('Z 招式',`data-use-mechanic="z" data-side="${i}"`,side.zOn && !dynamaxMode(side,entry)));
+  if (moves.some(move=>move.hits)) controls.push(calcChoiceButton('hits','hits',{i,compact:true}));
+  const content=controls.join('');
+  return content?`<div class="actions compact field-effects result-controls">${content}</div>`:'';
 }
 
 function description(row={}) {
   const chinese=row.gameDesc?.zh || row.zhDesc;
   if (chinese) return {text:chinese};
   const english=row.gameDesc?.en || row.desc;
-  return english ? {text:english,english:true} : {text:'暂无效果说明。'};
+  return english ? {text:english,english:true} : null;
 }
 
 function effectDetail(info) {
+  if (!info?.text) return '';
   return `<small class="effect-detail"${info.english?' lang="en"':''}>${escape(info.text)}</small>`;
 }
 
@@ -848,9 +884,8 @@ function effectOptions(side,key) {
   const entry=activeForm(side);
   const valid=(generation.num===0?Object.entries(data.champions.items):[...generation.items].map(item=>[item.id,calcItem(item.id)]))
     .filter(([id])=>calcItem(id) && (!entry.mega || entry.requiredItems.includes(id)));
-  const outside=entry.mega || generation.num!==0?[]:Object.entries(data.national.items).filter(([id])=>!calcItem(id) && (outsideItems.checked || id===side.item));
   const toOption=([value,row],disabled=false)=>({value,label:term(row),englishName:row.name,info:description(row),disabled,rate:stats?.itemRates?.[value]});
-  const rows=[...(entry.mega?[]:[{value:'',label:'无道具',info:{text:'不携带道具。'},rate:stats?.itemRates?.['']}]),...valid.map(row=>toOption(row)),...outside.map(row=>toOption(row,true))];
+  const rows=[...(entry.mega?[]:[{value:'',label:'无道具',rate:stats?.itemRates?.['']}]),...valid.map(row=>toOption(row))];
   if (!entry.mega && side.item && !calcItem(side.item) && !rows.some(row=>row.value===side.item)) rows.push(toOption([side.item,data.national.items[side.item] || {name:side.item}],true));
   const order=option=>visibleRate(option.rate)?option.rate:-1;
   rows.sort((a,b)=>order(b)-order(a) || Number(b.value==='')-Number(a.value==='') || Number(Boolean(a.disabled))-Number(Boolean(b.disabled)) || a.label.localeCompare(b.label,'zh-CN'));
@@ -878,7 +913,7 @@ function moveHitRange(move) {
   return Array.isArray(move?.multihit)?move.multihit:move?.multiaccuracy && move.multihit?[1,move.multihit]:null;
 }
 
-function calcChoice(group,key,i,slot) {
+function calcChoice(group,key,i) {
   const side=state.sides[i];
   if (group==='dex-stats' || group==='board-stats') {
     const context=group==='dex-stats'?state.dexContext:state.board;
@@ -910,38 +945,41 @@ function calcChoice(group,key,i,slot) {
       apply:value=>{side.boostedStat=value;}};
   }
   if (group==='hits') {
-    const range=moveHitRange(generation.moves.get(side.moves[slot]));
-    return {label:'连击次数',value:side.hits[slot] || 0,
-      choices:[[0,'默认'],...Array.from({length:range?range[1]-range[0]+1:0},(_,k)=>[k+range[0],k+range[0]])],
-      disabled:!range,apply:value=>{side.hits[slot]=value;}};
+    const counts=[...new Set(resultMoveOptions(side).flatMap(({hits})=>hits?
+      Array.from({length:hits[1]-hits[0]+1},(_,j)=>hits[0]+j):[]))].sort((a,b)=>a-b);
+    const value=side.hitCount && counts.length?Math.min(counts.at(-1),Math.max(counts[0],side.hitCount)):0;
+    return {label:'连击次数',value,choices:[[0,'默认'],...counts.map(count=>[count,count])],
+      disabled:!counts.length,apply:value=>{side.hitCount=value;}};
   }
   const entry=activeForm(side);
-  const max=dynamaxMode(side,entry);
-  if (key==='teraType') return {label:'太晶属性',value:max?'':side.teraType || '',
-    choices:[['','无'],...[...generation.types].filter(type=>type.name!=='???').map(type=>[type.name,typeNames[type.name] || type.name,undefined,type.name])],
-    disabled:Boolean(max),apply:value=>{side.teraType=value;}};
+  if (key==='teraType') return {label:'太晶属性',value:side.teraType || '',
+    choices:[['','不可用'],...[...generation.types].filter(type=>type.name!=='???').map(type=>[type.name,typeNames[type.name] || type.name,undefined,type.name])],
+    apply:value=>{side.teraType=value;if (!value) side.teraOn=false;}};
   const gmax=gigantamaxMove(entry);
   const dataRow=gmax && data.national.moves[statsId(gmax)];
-  return {label:'极巨化',value:max==='gmax'?'gmax':max?'max':'',
-    choices:[['','关闭'],['max',maxNames.max],...(gmax?[['gmax',maxNames.gmax,dataRow?description(dataRow):undefined]]:[])],
-    apply:value=>{side.maxMode=value;}};
+  return {label:'极巨化',value:configuredMax(side,entry),
+    choices:[['','不可用'],['max',maxNames.max],...(gmax?[['gmax',maxNames.gmax,dataRow?description(dataRow):undefined]]:[])],
+    apply:value=>{side.maxMode=value;if (!value) side.maxOn=false;}};
 }
 
-function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
-  const choice=calcChoice(group,key,i,slot);
-  const value=choice.choices.find(([value])=>value===choice.value)?.[1] ?? choice.choices[0][1];
-  const fieldBox=group==='side-field' && (key==='spikes' || key==='isSwitching');
-  const content=fieldBox?`<strong class="field-choice-value">${escape(key==='spikes'?(choice.value ?? 0):value)}</strong><span>${escape(choice.label)}</span>`:
-    `<small>${escape(choice.label)}</small><strong>${escape(value)}</strong>`;
-  return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${slot===undefined?'':`data-choice-slot="${slot}"`} aria-haspopup="dialog" ${choice.disabled?'disabled':''}${fieldBox?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
+function calcChoiceButton(group,key,{i,compact=false}={}) {
+  const choice=calcChoice(group,key,i);
+  const selected=choice.choices.find(([value])=>value===choice.value) || choice.choices[0];
+  const [,value,,type]=selected;
+  const numberBox=key==='spikes' || key==='hits' || key==='alliesFainted';
+  const fieldBox=numberBox || key==='isSwitching';
+  const cycle=group==='config' || group==='dex-stats' || group==='board-stats';
+  const content=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong><span>${escape(choice.label)}</span>`:
+    `<small>${escape(choice.label)}${cycle?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
+  return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${cycle?'data-cycle-choice':'aria-haspopup="dialog"'} ${choice.disabled?'disabled':''}${fieldBox?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
 }
 
 function renderEffectChoices() {
   const {i,key,slot,axis}=effectTarget;
   if (effectTarget.group) {
-    const choice=calcChoice(effectTarget.group,key,i,slot);
+    const choice=calcChoice(effectTarget.group,key,i);
     effectChoices.innerHTML=choice.choices.map(([value,label,info,type])=>
-      `<button class="effect-option" data-calc-choice="${escape(value)}" aria-pressed="${value===choice.value}" ${choice.disabled?'disabled':''}><span class="effect-name">${type?types({types:[type]}):''}<strong>${escape(label)}</strong></span>${info?.text && info.text!=='暂无效果说明。'?effectDetail(info):''}</button>`).join('');
+      `<button class="effect-option" data-calc-choice="${escape(value)}" aria-pressed="${value===choice.value}" ${choice.disabled?'disabled':''}><span class="effect-name">${type?types({types:[type]},key==='teraType'):''}<strong>${escape(label)}</strong></span>${effectDetail(info)}</button>`).join('');
     return;
   }
   if (key==='move') {renderMoveChoices(i,slot);return;}
@@ -966,20 +1004,27 @@ function renderEffectChoices() {
   const query=fold(effectSearch.value);
   const options=effectOptions(side,key).filter(row=>!query || fold(`${row.label} ${row.englishName || ''}`).includes(query));
   effectChoices.innerHTML=options.map(({value,label,info,nature,disabled,rate})=>{
-    const detail=nature?`<span class="nature-mod">${natureModifiers(nature,true)}</span>`:info.text?effectDetail(info):'';
+    const detail=nature?`<span class="nature-mod">${natureModifiers(nature,true)}</span>`:effectDetail(info);
     return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name"><strong>${escape(label)}</strong>${showRate(rate)}${disabled?badge('禁用','冠军不可用，仅查看','warn'):''}</span>${detail}</button>`;
   }).join('') || '<p class="effect-empty">没有匹配的选项。</p>';
 }
 
+function dexResourceLink(kind,id,label) {
+  return `<button class="dex-resource-link" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${escape(label)}</button>`;
+}
+
 function openDexResource(kind,id) {
+  const {label,table}=resourceKinds[kind];
+  const fromCatalog=state.page==='resources';
   const entry=data.species[state.dexId];
-  const dex=dexFor(entry);
-  const national=!state.dexStats && state.dexNationalMoves;
-  const row=kind==='move'?(national?data.national:dex).moves[id]:id?dex.items[id] || data.national.items[id]:{zh:'无道具',zhDesc:'不携带道具。'};
-  const title=kind==='move'?'招式详情':'道具详情';
+  const national=kind==='move' && !state.dexStats && state.dexNationalMoves;
+  const dex=fromCatalog?data[resourceState.scope]:national?data.national:dexFor(entry);
+  const row=kind==='item' && !id?{zh:'无道具'}:
+    dex[table][id] || (!fromCatalog && kind!=='move'?data.national[table][id]:undefined);
+  const title=`${label}详情`;
   const content=kind==='move' && row?moveSummary(row):`<strong>${escape(term(row,title))}</strong>`;
-  document.querySelector('#dex-resource-content').innerHTML=content+(row?effectDetail(description(row)):'<small>暂无说明。</small>')+
-    (kind==='move'?moveLearningSources(entry,id,national):'');
+  document.querySelector('#dex-resource-content').innerHTML=content+effectDetail(description(row))+
+    (!fromCatalog && kind==='move'?moveLearningSources(entry,id,national):'');
   dexResourceDetail.setAttribute('aria-label',title);
   dexResourceDetail.showModal();
 }
@@ -992,9 +1037,7 @@ function openEffectPicker(target,title) {
   document.querySelector('#zero-stage').hidden=target.key!=='boost';
   document.querySelector('#effect-search-label').textContent=item?'搜索道具':'搜索招式';
   document.querySelector('#effect-search-row').hidden=!search;
-  document.querySelector('#outside-item-row').hidden=!item || generation.num!==0;
   effectSearch.value='';
-  outsideItems.checked=false;
   renderEffectChoices();
   effectChoices.scrollTop=0;
   effectPicker.showModal();
@@ -1006,23 +1049,27 @@ function sidePanel(i) {
   const points = investment(side);
   const pointLabel=generation.num===0?'能力点数':'努力值';
   const modern=generation.num===9;
-  const showMax=canUseMax(side,entry);
+  const showMax=canUseMax(entry);
   const natureMods=natureModifiers(data.natures[statsId(side.nature)],true);
-  return `<section class="panel side side-${i}"><div class="side-head"><button data-picker="${i}" aria-haspopup="dialog">${escape(name(entry))}</button></div>
-    <div class="tokens">${types(entry)}${modern?versionBadge('national'):sourceBadge(entry,true)}${!modern && !entry.legal[state.mode]?'<small>假设计算</small>':''}</div>
-    <div class="form-grid effect-controls">${['ability','item','nature','condition'].map(key=>`<button data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens"><strong>${escape(selectedEffect(side,key))}</strong>${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`).join('')}</div>
-    ${abilityInputs(side,i)}
-    ${modern?`<div class="form-grid calc-form-mechanics${showMax?' has-max':''}"><label class="calc-choice calc-level"><small>等级</small><input type="number" inputmode="numeric" min="1" max="100" data-side="${i}" data-level value="${side.level || 50}"></label>${calcChoiceButton('mechanic','teraType',{i})}${showMax?calcChoiceButton('mechanic','maxMode',{i}):''}</div>`:''}
+  const locked=lockedGender(entry);
+  const gender=pokemonGender(entry,side.gender);
+  const [genderImage,genderLabel]=genderLabels[gender];
+  const genderContent=genderImage?`<img src="${genderImage}" alt="" draggable="false">`:'–';
+  const genderBadge=locked?`<span class="gender-icon gender-${gender}" role="img" aria-label="${genderLabel}" title="${genderLabel}">${genderContent}</span>`:
+    `<button type="button" class="gender-icon gender-${gender}" data-gender-side="${i}" aria-label="${genderLabel}，点击切换性别" title="${genderLabel}，点击切换性别">${genderContent}</button>`;
+  const weight=Number.isFinite(entry.weightkg) && entry.weightkg>0?`${entry.weightkg} kg`:'—';
+  const speciesName=escape(name(entry));
+  const scopeBadge=versionBadge(modern || !entry.champions?'national':'champions');
+  const legalityBadge=!modern && entry.champions && !entry.legal[state.mode]?sourceBadge(entry,true):'';
+  return `<section class="panel side side-${i}"><div class="side-head"><button class="species-picker-button" data-picker="${i}" aria-haspopup="dialog" title="${speciesName}">${speciesName}</button>${genderBadge}</div>
+    <div class="tokens side-tokens">${types(entry)}<small class="species-weight" aria-label="体重 ${weight}">${weight}</small><label class="side-level"${modern?'':' title="冠军规则固定为 50 级"'}>等级<input type="number" inputmode="numeric" min="1" max="100" data-side="${i}" data-level value="${modern?side.level || 50:50}" ${modern?'':'readonly'}></label>${legalityBadge}<span class="side-source">${scopeBadge}</span></div>
+    <div class="form-grid effect-controls">${['ability','item','nature','condition'].map(key=>`<button data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens"><strong>${escape(selectedEffect(side,key))}</strong>${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`).join('')}${modern?calcChoiceButton('mechanic','teraType',{i}):''}${showMax?calcChoiceButton('mechanic','maxMode',{i}):''}</div>
+    <label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>
     <h3>${pointLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>
     <div class="presets">${renderPresets(side,i)}</div>
     ${statEditor(side,i,points,pointLabel,modern)}
-    <label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>
-    <h3 class="source-heading">招式 ${versionBadge(entry.poolSource)}</h3><div class="move-controls">${side.moves.map((id,j) => {
-      const {summary,active,z}=configuredMove(side,entry,j);
-      const base=generation.moves.get(id);
-      const hits=active?.name===base?.name && moveHitRange(base);
-      return `<div class="move-editor-row">${moveButton(i,j,summary)}${hits || z?`<div class="move-flags">${z?`<button type="button" data-z-move="${j}" data-side="${i}" aria-pressed="${active===z}">Z 招式</button>`:''}${hits?calcChoiceButton('hits','hits',{i,slot:j,compact:true}):''}</div>`:''}${aftermathControl(active,i,j)}</div>`;
-    }).join('')}</div></section>`;
+    <h3 class="source-heading">招式 ${versionBadge(entry.poolSource)}</h3><div class="move-controls">${side.moves.map((_,j) =>
+      `<div class="move-editor-row">${moveButton(i,j,configuredMove(side,entry,j).summary)}</div>`).join('')}</div></section>`;
 }
 
 function statEditor(side,i,points,pointLabel,modern) {
@@ -1030,11 +1077,11 @@ function statEditor(side,i,points,pointLabel,modern) {
   const rows=axes.map((axis,j)=>{
     const label=labels[j];
     const stage=stageLabel(side.boosts[axis] || 0);
-    const shortcuts=[[0,'置零'],[maxPoint(),'置满']].map(([value,text])=>
-      `<button class="max-point" data-side="${i}" data-set-point="${axis}" data-point-value="${value}" aria-label="${label}${text}">${text}</button>`).join('');
+    const shortcuts=(kind,limit,label)=>[[limit,'置满'],[0,'置零']].map(([value,text])=>
+      `<button class="max-point" data-side="${i}" data-set-${kind}="${axis}" data-point-value="${value}" aria-label="${label}${text}">${text}</button>`).join('');
     return `<div class="stat-control"><label class="${statModifier(side,axis)}" for="point-${i}-${axis}">${label}</label>
-      ${modern?`<input aria-label="${label}个体值" type="number" inputmode="numeric" min="0" max="31" data-side="${i}" data-iv="${axis}" value="${side.ivs?.[axis] ?? 31}">`:''}
-      <div class="point-editor"><input id="point-${i}-${axis}" aria-label="${label}${pointLabel}" data-side="${i}" data-point="${axis}" type="number" inputmode="numeric" min="0" max="${maxPoint()}" value="${points[axis] || 0}"><span class="point-shortcuts">${shortcuts}</span></div>
+      ${modern?`<div class="point-editor"><input id="iv-${i}-${axis}" aria-label="${label}个体值" type="number" inputmode="numeric" min="0" max="31" data-side="${i}" data-iv="${axis}" value="${side.ivs?.[axis] ?? 31}">${shortcuts('iv',31,`${label}个体值`)}</div>`:''}
+      <div class="point-editor"><input id="point-${i}-${axis}" aria-label="${label}${pointLabel}" data-side="${i}" data-point="${axis}" type="number" inputmode="numeric" min="0" max="${maxPoint()}" value="${points[axis] || 0}">${shortcuts('point',maxPoint(),label)}</div>
       <b id="stat-${i}-${axis}">—</b>
       ${j?`<button class="stage-button" aria-label="${label}能力等级 ${stage}" aria-haspopup="dialog" data-side="${i}" data-boost-picker="${axis}">${stage}</button>`:'<span></span>'}</div>`;
   });
@@ -1071,7 +1118,7 @@ function renderPresets(side,i) {
   }
   if (joint.length) return joint.map((p,j)=>button('joint',j,matchesPreset(side,p),`<b>${escape(natureName(p.nature))}</b>${spreadRow(p)}`)).join('');
   if (!stats && state.statsSource==='champions' && data.species[side.id].legal[state.mode]) return showStatsStatus(state.mode,championSpecies(side.id));
-  return '<small>暂无对应预设。</small>';
+  return '';
 }
 
 function matchesPreset(side,preset) {
@@ -1093,17 +1140,22 @@ function sideEffectName(key) {
     term(dex[source.kind==='move'?'moves':'abilities'][statsId(source.name)],source.name):englishSettingName(key));
 }
 
+function fieldCheckbox(label,attribute,value,disabled) {
+  const title=disabled?` title="${escape(disabled)}"`:'';
+  return `<label class="toggle${disabled?' unavailable-effect':''}"${title}><input type="checkbox" ${attribute}${value?' checked':''}${disabled?' disabled':''}>${escape(label)}</label>`;
+}
+
 function fieldPanel() {
   const f = state.field;
   const control = (label,attribute,value,spec,disabled)=>{
-    const title=disabled?' title="仅双打"':'';
-    if (spec.kind==='boolean') return `<label class="toggle${disabled?' unavailable-effect':''}"${title}><input type="checkbox" ${attribute} ${disabled?'disabled':value?'checked':''}>${escape(label)}</label>`;
+    const title=disabled?` title="${escape(disabled)}"`:'';
+    if (spec.kind==='boolean') return fieldCheckbox(label,attribute,!disabled && value,disabled);
     return `<label class="battle-select"${title}>${escape(label)}<input type="number" step="1" ${attribute} value="${escape(value ?? 0)}" ${disabled?'disabled':''}></label>`;
   };
   const groupedKeys=new Set(Object.values(fieldEffectGroups).flatMap(group=>Object.keys(group)));
   const global = Object.entries(fieldInputs).filter(([key])=>supportedField.has(key) && !groupedKeys.has(key) && !['weather','terrain','gameType'].includes(key)).map(([key,spec])=>
     spec.kind==='choice'?calcChoiceButton('global-field',key,{compact:true}):
-      control(fieldEffectName(key),`data-field="${key}"`,f[key] ?? (key==='isGravity'?f.gravity:undefined),spec,disabledEnvironment.has(key)));
+      control(fieldEffectName(key),`data-field="${key}"`,f[key] ?? (key==='isGravity'?f.gravity:undefined),spec,disabledEnvironment.get(key)));
   const groups=Object.keys(fieldEffectGroups).filter(key=>Object.keys(fieldEffectGroups[key]).some(value=>fieldInputs[value] && supportedField.has(value)));
   const pickers = [...Object.keys(environments),...groups].map(key=>{
     const active=environments[key]?resolvedEnvironment(key):null;
@@ -1117,7 +1169,7 @@ function fieldPanel() {
       const attr=`data-effect="${key}" data-side="${i}"`;
       const input=spec.kind==='choice' || key==='spikes' && spikeLayers.length>1
         ? calcChoiceButton('side-field',key,{i,compact:true})
-        : control(sideEffectName(key),attr,values[key],spec,disabledEnvironment.has(key));
+        : control(sideEffectName(key),attr,values[key],spec,disabledEnvironment.get(key));
       groups[sideEffectCategory(key)].push(input);
     }
     const sections=Object.entries(groups).filter(([,controls])=>controls.length).map(([label,controls])=>
@@ -1157,10 +1209,11 @@ function renderEditor(reset=false) {
 }
 
 function renderCalc() {
+  const moves=state.sides.map(resultMoveOptions);
   const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
   app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div><section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(formatLabel())} · Smogon ${escape(engine.version)}</small></footer>`;
   if (editor.open) renderEditor();
-  renderResults();
+  renderResults(moves);
 }
 
 function speedField(mons,i) {
@@ -1169,29 +1222,27 @@ function speedField(mons,i) {
   return field;
 }
 
-function resultRow(attacker, defender, i, j, id) {
-  const side=state.sides[i];
-  const entry=calcEntry(side.id);
+function resultRow(attacker, defender, j, move) {
+  const {summary,active:m,failed}=move;
+  const select=moveButton(0,j,summary);
   try {
-    const {summary,active:m}=configuredMove(side,entry,j,attacker);
-    const select=moveButton(i,j,summary);
+    if (failed) throw new Error('招式转换失败');
     if (!m) return `<li class="result-move">${select}</li>`;
     if (m.category==='Status') return settings.hideStatusMoves?'':`<li class="result-move">${select}<small>无直接伤害</small></li>`;
-    const result = engine.api.calculate(generation,attacker,defender,m,resolvedBattleField(i));
+    const result = engine.api.calculate(generation,attacker,defender,m,resolvedBattleField(0));
     const [low, high] = result.range();
     const hp = defender.maxHP();
     const ko = high > 0 ? result.kochance() : null;
     const koLabel = ko?.chance > 0 ? `${ko.n} 次攻击击倒概率 ${(ko.chance*100).toFixed(1)}%` : ko?.n > 0 ? `预计 ${ko.n} 次攻击击倒` : '';
     const notes=[high && result.rawDesc.isCritical?'击中要害':'',koLabel || (high?'':'无伤害')].filter(Boolean).join(' · ');
-    return `<li class="result-move">${select}<div class="damage-summary"><b>${low}–${high} <small>(${(100*low/hp).toFixed(1)}–${(100*high/hp).toFixed(1)}%)</small></b><small>${escape(notes)}</small><meter min="0" max="100" value="${Math.min(100, 100*high/hp)}"></meter></div>${aftermathControl(m,i,j)}</li>`;
+    return `<li class="result-move">${select}<div class="damage-summary"><b>${low}–${high} <small>(${(100*low/hp).toFixed(1)}–${(100*high/hp).toFixed(1)}%)</small></b><small>${escape(notes)}</small><meter min="0" max="100" value="${Math.min(100, 100*high/hp)}"></meter></div></li>`;
   } catch (err) {
-    console.warn(id, err);
-    const select=moveButton(i,j,calcMoveData(entry,id));
+    console.warn(state.sides[0].moves[j], err);
     return `<li class="result-move">${select}<small>引擎暂不能计算此组合</small></li>`;
   }
 }
 
-function renderResults() {
+function renderResults(moves=state.sides.map(resultMoveOptions)) {
   const sides = state.sides;
   document.querySelectorAll('[data-editor="environment"] strong').forEach(summary=>{summary.textContent=environmentSummary();});
   const contextInfo=app.querySelector('.stats-context-info');
@@ -1217,10 +1268,21 @@ function renderResults() {
   const participants=sides.map((side,i)=>{
     const entry=activeForm(side);
     const speciesName=escape(name(entry));
-    return `<div class="result-speed"><span class="result-combatant"><span>${i?'对手':'我方'}</span><strong title="${speciesName}">${speciesName}</strong></span><span class="result-speed-value">速度 ${speeds[i]}</span></div>${abilityInputs(side,i)}`;
+    return `<div class="result-combatant-group" data-result-side="${i}"><div class="result-speed"><span class="result-combatant"><span>${i?'对手':'我方'}</span><strong title="${speciesName}">${speciesName}</strong></span><span class="result-speed-value">速度 ${speeds[i]}</span></div>${resultControls(side,entry,moves[i],i)}</div>`;
   }).join('');
-  const results=sides[0].moves.map((id,j)=>resultRow(mons[0],mons[1],0,j,id)).join('');
+  const results=moves[0].map((move,j)=>resultRow(mons[0],mons[1],j,move)).join('');
   target.innerHTML = `<div class="results-head"><h2>伤害结果</h2><div class="results-actions"><label class="toggle" title="关闭时按招式和特性自动判定"><input id="critical-switch" type="checkbox" ${state.critical?'checked':''}>击中要害</label><button data-swap>交换双方</button></div></div>${participants}${results?`<ul class="results">${results}</ul>`:'<p class="subtle">当前招式均无直接伤害。</p>'}`;
+}
+
+function setResultMechanic(i,key,value) {
+  const side=state.sides[i];
+  side[`${key}On`]=value;
+  if (value) {
+    if (key==='max') {side.teraOn=false;side.zOn=false;}
+    else side.maxOn=false;
+  }
+  renderResults();
+  app.querySelector(`[data-use-mechanic="${key}"][data-side="${i}"]`)?.focus({preventScroll:true});
 }
 
 function renderSpeed() {
@@ -1231,7 +1293,7 @@ function renderSpeed() {
     return name?chip('modifier',key,name,speedState.modifiers.has(key)):'';
   }).join('');
   const scopes = {all:'全冠军图鉴',doubles:`双打前${settings.speedTop}`,singles:`单打前${settings.speedTop}`};
-  const tiers=Object.entries(speedTiers).map(([key,tier])=>`<button data-speed-tier="${key}" aria-pressed="${speedState.tiers.has(key)}"><strong>${tier.label}</strong><small>${key==='usage'?'Showdown':tier.natureLabel}<br><span id="${key==='usage'?'speed-usage-caption':`speed-${key}-caption`}">${key==='usage'?`${settings.speedMinUsage}%以上`:`${tier.points}速度`}</span></small></button>`).join('');
+  const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>`<button data-speed-tier="${key}" aria-pressed="${speedState.tiers.has(key)}"><strong>${tier.label}</strong><small>${key==='usage'?'Showdown':tier.natureLabel}<br><span id="${key==='usage'?'speed-usage-caption':`speed-${key}-caption`}">${key==='usage'?`${settings.speedMinUsage}%以上`:`${tier.points}速度`}</span></small></button>`).join('');
   app.innerHTML=`<section class="panel speed-controls"><div class="speed-filter"><h3>宝可梦范围</h3><div class="speed-chips speed-scope-options">${Object.entries(scopes).map(([key,label])=>chip('scope',key,label,speedState.scope===key)).join('')}<input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="单双打排名上限" value="${settings.speedTop}"></div></div>
     <div class="speed-filter"><h3>性格与能力点数</h3><div class="speed-tier-options">${tiers}<input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="Showdown 常用配置使用率下限" value="${settings.speedMinUsage}"></div></div>
     <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
@@ -1455,6 +1517,7 @@ function render() {
   else if (state.page === 'calc') renderCalc();
   else if (state.page === 'speed') renderSpeed();
   else if (state.page === 'usage') renderUsageBoard();
+  else if (state.page === 'resources') renderResourceDex();
   else renderSettings();
 }
 
@@ -1473,12 +1536,13 @@ function speciesRows(query, target) {
   if (!inDex) result.sort(([,a],[,b]) => Number(b.champions)-Number(a.champions));
   const selected = inDex ? state.dexId : state.sides[target]?.id;
   const pickAttribute = inDex ? 'data-dex-pick' : 'data-picked';
-  const summary = result.length > 75 ? `<p class="subtle">共 ${result.length} 项，显示前 75 项。可输入名称或编号缩小范围。</p>` : '';
-  return summary + (result.slice(0,75).map(([id,entry]) => `<button class="dex-row picker-row" ${pickAttribute}="${escape(id)}" aria-pressed="${target==='speed'?speedState.added.has(id):selected===id}"><small>${String(entry.num).padStart(4,'0')}</small><span class="picker-name">${inDex ? dexName(entry) : escape(name(entry))}</span>${typeColumn(entry)}${sourceBadge(entry,!inDex)}</button>`).join('') || '<p>没有匹配的宝可梦。</p>');
+  return result.map(([id,entry]) => `<button class="dex-row picker-row" ${pickAttribute}="${escape(id)}" aria-pressed="${target==='speed'?speedState.added.has(id):selected===id}"><small>${String(entry.num).padStart(4,'0')}</small><span class="picker-name">${inDex ? dexName(entry) : escape(name(entry))}</span>${typeColumn(entry)}${sourceBadge(entry,!inDex)}</button>`).join('') || '<p>没有匹配的宝可梦。</p>';
 }
 
 function pickerList(query) {
-  document.querySelector('#picker-results').innerHTML = speciesRows(query, pickerTarget);
+  const results=document.querySelector('#picker-results');
+  results.innerHTML=speciesRows(query,pickerTarget);
+  results.scrollTop=0;
 }
 
 function renderDexSearch() {
@@ -1598,27 +1662,45 @@ document.addEventListener('click', event => {
   }
   if (d.sync) {void syncData(d.sync==='all'?Object.keys(syncSources):[d.sync]);return;}
   if (!data) return;
+  if (d.useMechanic) {
+    setResultMechanic(d.side,d.useMechanic,button.getAttribute('aria-pressed')!=='true');
+    return;
+  }
+  if (d.resourceKind || d.resourceScope!==undefined) {
+    if (d.resourceKind) resourceState.kind=d.resourceKind;
+    else resourceState.scope=resourceState.scope==='champions'?'national':'champions';
+    renderResourceDex();
+    app.querySelector(d.resourceKind?`[data-resource-kind="${d.resourceKind}"]`:'[data-resource-scope]').focus({preventScroll:true});
+    return;
+  }
   if (d.choiceGroup && !button.disabled) {
-    const target={group:d.choiceGroup,key:d.choiceKey,i:d.side===undefined?undefined:Number(d.side),
-      slot:d.choiceSlot===undefined?undefined:Number(d.choiceSlot),fromResults:Boolean(button.closest('#results'))};
-    const {label}=calcChoice(target.group,target.key,target.i,target.slot);
+    const {choiceGroup:group,choiceKey:key}=d;
+    if (d.cycleChoice!==undefined) {
+      const {choices,value,apply}=calcChoice(group,key);
+      const index=choices.findIndex(([current])=>current===value);
+      apply(choices[(index+1)%choices.length][0]);
+      if (group==='dex-stats') document.querySelector('#dex-statistics').innerHTML=dexStatistics();
+      else if (group==='board-stats') renderUsageBoard();
+      else renderCalc();
+      loadVisibleStats();
+      app.querySelector(`[data-choice-group="${group}"][data-choice-key="${key}"]`)?.focus({preventScroll:true});
+      return;
+    }
+    const target={group,key,i:d.side===undefined?undefined:Number(d.side),fromResults:Boolean(button.closest('#results'))};
+    const {label}=calcChoice(target.group,target.key,target.i);
     openEffectPicker(target,`选择${label}`);
     return;
   }
   if (d.calcChoice!==undefined && effectTarget?.group) {
-    const {group,key,i,slot,fromResults}=effectTarget;
-    const choice=calcChoice(group,key,i,slot);
+    const {group,key,i,fromResults}=effectTarget;
+    const choice=calcChoice(group,key,i);
     const selected=choice.choices.find(([value])=>String(value)===d.calcChoice);
     if (!selected || choice.disabled) return;
     choice.apply(selected[0]);
     effectPicker.close();
-    if (group==='dex-stats') document.querySelector('#dex-statistics').innerHTML=dexStatistics();
-    else if (group==='board-stats') renderUsageBoard();
-    else renderCalc();
-    const topLevel=group==='config' || group==='dex-stats' || group==='board-stats';
-    if (topLevel) loadVisibleStats();
-    const root=topLevel?app:fromResults?document.querySelector('#results'):editorContent;
-    const selector=`[data-choice-group="${group}"][data-choice-key="${key}"]${i===undefined?'':`[data-side="${i}"]`}${slot===undefined?'':`[data-choice-slot="${slot}"]`}`;
+    renderCalc();
+    const root=fromResults?document.querySelector('#results'):editorContent;
+    const selector=`[data-choice-group="${group}"][data-choice-key="${key}"]${i===undefined?'':`[data-side="${i}"]`}`;
     root?.querySelector(selector)?.focus({preventScroll:true});
     return;
   }
@@ -1688,6 +1770,17 @@ document.addEventListener('click', event => {
   }
   if (d.dexMove) openDexResource('move',d.dexMove);
   if (d.dexItem!==undefined) openDexResource('item',d.dexItem);
+  if (d.dexAbility) openDexResource('ability',d.dexAbility);
+  if (d.genderSide!==undefined) {
+    const side=state.sides[d.genderSide];
+    const entry=activeForm(side);
+    if (lockedGender(entry)) return;
+    side.gender=pokemonGender(entry,side.gender)==='M'?'F':'M';
+    renderEditor();
+    renderResults();
+    editorContent.querySelector(`[data-gender-side="${d.genderSide}"]`)?.focus({preventScroll:true});
+    return;
+  }
   if (d.calcMove!==undefined) openEffectPicker({key:'move',i:Number(d.side),slot:Number(d.calcMove),fromResults:Boolean(button.closest('#results'))},'选择招式');
   if (d.boostPicker) openEffectPicker({key:'boost',i:Number(d.side),axis:d.boostPicker},`${labels[axes.indexOf(d.boostPicker)]}能力等级`);
   if (d.envPicker) openEffectPicker({key:d.envPicker},`选择${effectLabels[d.envPicker]}`);
@@ -1720,32 +1813,6 @@ document.addEventListener('click', event => {
     renderCalc();
     document.querySelector(`${fromResults?'#results':'#editor-content'} [data-side="${i}"][data-calc-move="${slot}"]`)?.focus({preventScroll:true});
   }
-  if (d.zMove!==undefined) {
-    const i=Number(d.side), slot=Number(d.zMove);
-    const side=state.sides[i], entry=calcEntry(side.id);
-    if (configuredMove(side,entry,slot).z) {
-      side.zMoves[slot]=!side.zMoves[slot];
-      renderCalc();
-      editor.querySelector(`[data-z-move="${slot}"][data-side="${i}"]`)?.focus({preventScroll:true});
-    }
-    return;
-  }
-  if (d.applyAftermath!==undefined) {
-    const i=Number(d.side), slot=Number(d.applyAftermath);
-    const side=state.sides[i];
-    for (const {scope,key,value,supported} of maxAftermath(configuredMove(side,calcEntry(side.id),slot).active)) {
-      if (!supported) continue;
-      if (value) {
-        state.field[scope]=value;
-        (state.field.manualEnvironment ||= {})[scope]=true;
-        continue;
-      }
-      const fields=scope==='pseudoWeather'?state.field:state.field.sides[scope==='allySide'?i:1-i];
-      fields[key]=true;
-    }
-    renderCalc();
-    return;
-  }
   if (d.stageChoice!==undefined && effectTarget?.key==='boost') {
     const {i,axis}=effectTarget;
     state.sides[i].boosts[axis]=Number(d.stageChoice);
@@ -1759,6 +1826,7 @@ document.addEventListener('click', event => {
     const side=state.sides[i];
     const abilityChanged=key==='ability' && side.ability!==d.effectChoice;
     if (abilityChanged) resetAbilityState(side);
+    if (key==='item' && side.item!==d.effectChoice) side.zOn=false;
     side[key]=d.effectChoice;
     if (abilityChanged) updateAutomaticEnvironment(i);
     effectPicker.close();
@@ -1798,6 +1866,11 @@ document.addEventListener('click', event => {
   if (d.setPoint) {
     const value=setInvestment(state.sides[d.side],d.setPoint,d.pointValue);
     document.querySelector(`#point-${d.side}-${d.setPoint}`).value=value;
+    renderResults();
+  }
+  if (d.setIv) {
+    const value=setIV(state.sides[d.side],d.setIv,d.pointValue);
+    document.querySelector(`#iv-${d.side}-${d.setIv}`).value=value;
     renderResults();
   }
   if (d.speedScope) {
@@ -1901,6 +1974,7 @@ document.addEventListener('change', event => {
     return;
   }
   if (e.id==='type-icons') {settings.typeIcons=e.checked;applySettings();return;}
+  if (e.id==='stellar-icons') {settings.stellarIcons=e.checked;applySettings();return;}
   if (e.id==='hide-status-moves') {settings.hideStatusMoves=e.checked;saveSettings();return;}
   if (e.id==='speed-top' || e.id==='speed-min-usage') {
     const key=e.id==='speed-top'?'speedTop':'speedMinUsage';
@@ -1918,7 +1992,6 @@ document.addEventListener('change', event => {
   if (e.dataset.daily) {settings.daily[e.dataset.daily]=e.checked;saveSettings();return;}
   if (e.hasAttribute('data-national')) {settings.showNational=e.checked;applySettings();return;}
   if (!data) return;
-  if (e===outsideItems) {renderEffectChoices();effectChoices.scrollTop=0;return;}
   if (e.id==='speed-only-added') {speedState.onlyAdded=e.checked;speedState.expanded=false;renderSpeedList();return;}
   if (e.id==='critical-switch') {state.critical=e.checked;renderResults();document.querySelector('#critical-switch')?.focus({preventScroll:true});return;}
   const d=e.dataset;
@@ -1926,17 +1999,22 @@ document.addEventListener('change', event => {
   const value=e.type==='checkbox' ? e.checked : e.value;
   if (d.abilityState && abilityControls[d.abilityState]?.has(side?.ability)) {
     side[d.abilityState]=value;
-    const inEditor=editor.contains(e);
-    if (editor.open && !inEditor) renderEditor();
     renderResults();
-    if (!inEditor) app.querySelector(`[data-ability-state="${d.abilityState}"][data-side="${d.side}"]`)?.focus({preventScroll:true});
+    app.querySelector(`[data-ability-state="${d.abilityState}"][data-side="${d.side}"]`)?.focus({preventScroll:true});
     return;
   }
-  if (d.effect && sideInputs[d.effect]) state.field.sides[d.side][d.effect]=sideInputs[d.effect].kind==='number'?Number(value):value;
-  else if (d.field && fieldInputs[d.field]) state.field[d.field]=fieldInputs[d.field].kind==='number'?Number(value):value;
+  if (d.useMechanic) {
+    setResultMechanic(d.side,d.useMechanic,value);
+    return;
+  }
+  if (d.effect && sideInputs[d.effect]) {
+    state.field.sides[d.side][d.effect]=sideInputs[d.effect].kind==='number'?Number(value):value;
+  } else if (d.field && fieldInputs[d.field]) {
+    state.field[d.field]=fieldInputs[d.field].kind==='number'?Number(value):value;
+  }
   else if (d.point) e.value=investment(side)[d.point];
-  else if (d.level!==undefined) e.value=side.level=positiveInteger(value,100);
-  else if (d.iv) e.value=(side.ivs ||= {})[d.iv]=Math.min(31,Math.max(0,Math.trunc(Number(value)||0)));
+  else if (d.level!==undefined && generation.num===9) e.value=side.level=value.trim()?positiveInteger(value,100):50;
+  else if (d.iv) e.value=setIV(side,d.iv,value);
   else return;
   renderResults();
 });

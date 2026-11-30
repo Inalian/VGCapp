@@ -7,6 +7,11 @@ export const speedTiers = {
   usage:{label:'常用'},
 };
 
+export function speedTierPresets(data) {
+  const points=investmentLimits(data,'champions').perStat;
+  return {...speedTiers,max:{...speedTiers.max,points},neutral:{...speedTiers.neutral,points}};
+}
+
 export const speedModifiers = {
   ability:{label:'特性'},
   tailwind:{category:'field',id:'tailwind'},
@@ -147,8 +152,7 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
   const {Generations,Pokemon,Stats}=engine.api;
   const champions=Generations.get(0);
   const catalog=speedEffectCatalog(data);
-  const max=investmentLimits(data,'champions').perStat;
-  const presets={...speedTiers,max:{...speedTiers.max,points:max},neutral:{...speedTiers.neutral,points:max}};
+  const presets=speedTierPresets(data);
   const rankedMode = scope === 'all' ? mode : scope;
   const report = data.usage?.[rankedMode];
   const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
