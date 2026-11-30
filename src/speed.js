@@ -1,5 +1,6 @@
 import {engine} from './engine.js';
 import {investmentLimits} from './investment.js';
+import {usageForFormat} from './usage-cache.js';
 
 export const speedTiers = {
   max:{label:'极速',percent:110,natureLabel:'性格加速'}, neutral:{label:'满速',percent:100,natureLabel:'性格不变'},
@@ -154,7 +155,7 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
   const catalog=speedEffectCatalog(data);
   const presets=speedTierPresets(data);
   const rankedMode = scope === 'all' ? mode : scope;
-  const report = data.usage?.[rankedMode];
+  const report = usageForFormat(data.usage?.[rankedMode],data.formats?.[rankedMode]);
   const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
   const ranks = new Map(ranked.map(([id],i)=>[id,i+1]));
   const groups = new Map();

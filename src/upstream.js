@@ -1,6 +1,7 @@
 import {parse} from '@babel/parser';
 import {investmentLimits,validInvestment} from './investment.js';
 import {csvRows, effectTranslation, formName, gameDescriptions, normalizeSpeciesName, translatedForms, translatedNames} from './localization.js';
+import {usageForFormat,validUsage} from './usage-cache.js';
 
 export const snapshotSchema = 2;
 
@@ -421,30 +422,33 @@ export function rankUsage(raw, natures, pointsMode=true, limits=investmentLimits
 
 export async function usageFor(get, formats, natures, previous, limits) {
   const playlists=Object.entries(formats);
-  if (!playlists.length) return {usage:{},warnings:[]};
+  if (!playlists.length) return {usage:previous || {},warnings:[]};
   const warnings = [];
   const months = file(get, 'stats/').then(async result => [...new Set((await result.text()).match(/\b20\d{2}-(?:0[1-9]|1[0-2])\b/g))].sort().reverse().slice(0, 5));
   const usage = Object.fromEntries(await Promise.all(playlists.map(async ([mode,format]) => {
+    const previousReport=previous?.[mode];
+    const cached=validUsage(previousReport)?{...previousReport,stale:true}:null;
+    const matchingCache=usageForFormat(cached,format);
     try {
       for (const month of await months) {
+        if (matchingCache && month<matchingCache.month) break;
         const path = `stats/${month}/chaos/${format.id}-1630.json`;
         const response = await file(get, path, true);
         if (response) {
           const raw=await response.json();
-          if (raw.info && (raw.info.metagame!==format.id || raw.info.cutoff!==1630)) throw new Error('Smogon 报告规则与请求不一致');
+          if (raw.info?.metagame!==format.id || raw.info.cutoff!==1630) throw new Error('Smogon 报告规则与请求不一致');
           const pointsMode=format.mod?.startsWith('champions') ?? !format.id.startsWith('gen9nationaldex');
-          return [mode,{month, format:format.id, speedDistribution:2, updated:Date.now(), url:`https://www.smogon.com/${path}`,data:rankUsage(raw,natures,pointsMode,limits?.[pointsMode?'champions':'gen9'])}];
+          const data=rankUsage(raw,natures,pointsMode,limits?.[pointsMode?'champions':'gen9']);
+          if (!Object.values(data).some(row=>Number.isFinite(row.usage) && row.usage>0)) throw new Error('Smogon 使用率数据为空');
+          return [mode,{month, format:format.id, speedDistribution:2, updated:Date.now(), url:`https://www.smogon.com/${path}`,data}];
         }
       }
-      const old=previous?.[mode];
-      return [mode, old?.format === format.id ? {...old,stale:true} : null];
     } catch {
       warnings.push(`${mode === 'singles' ? '单打' : '双打'}统计暂未更新`);
-      const old = previous?.[mode];
-      return [mode, old?.format === format.id ? {...old,stale:true} : null];
     }
+    return [mode,cached];
   })));
-  return {usage, warnings};
+  return {usage:{...previous,...usage}, warnings};
 }
 
 async function loadPokeSupplement(get) {
@@ -523,10 +527,8 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
   }));
   const nationalFormats=findNationalFormats('Gen 9','gen9');
   const championNationalFormats=findNationalFormats('Gen 9 Champions','champions');
-  const retainedUsage=(formats,reports)=>Object.fromEntries(Object.entries(formats).map(([mode,format])=>
-    [mode,reports?.[mode]?.format===format.id?reports[mode]:null]));
   const nationalStats=async natures=>scope==='showdown'
-    ? [retainedUsage(nationalFormats,previous?.nationalUsage),retainedUsage(championNationalFormats,previous?.championNationalUsage)]
+    ? [previous?.nationalUsage || {},previous?.championNationalUsage || {}]
     : Promise.all([[nationalFormats,previous?.nationalUsage],[championNationalFormats,previous?.championNationalUsage]]
       .map(async ([entries,old])=>(await usageFor(get,entries,natures,old,limits)).usage));
   const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.battleOptions?.evTotal;
@@ -623,7 +625,7 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
   if (Object.keys(species).length<1000 || roster<100 || invalid) throw new Error(`图鉴数据校验未通过（${invalid?.name || roster}）`);
   const natures = Object.fromEntries(Object.entries(doubles.Natures).map(([key,row]) => [key,{name:row.name,zh:natureNames[row.name] || termNames.Natures?.[key] || previous?.natures?.[key]?.zh,plus:row.plus,minus:row.minus}]));
   const stats = scope==='showdown'
-    ? {usage:Object.fromEntries(Object.entries(formats).map(([mode,format])=>[mode,previous?.usage?.[mode]?.format===format.id ? previous.usage[mode] : null])),warnings:[]}
+    ? {usage:previous?.usage || {},warnings:[]}
     : await usageFor(get,formats,natures,previous?.usage,limits);
   const historical=Object.fromEntries(editions.filter(([version])=>editionKeys.has(version)).map(([version,tables])=>{
     const keys=editionKeys.get(version);

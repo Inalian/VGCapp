@@ -6,6 +6,7 @@ import {abilityEnvironment, calculationSettings, createBattleField, environmentV
 import {championDetails,championRankings,modes,statsId,statsSources} from './battle-data.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
+import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import './launcher-icon.js';
 import './style.css';
 
@@ -221,23 +222,27 @@ function calcFormat() {
 function calcReport() {
   const format=calcFormat();
   const reports=state.scope==='champions'?data?.usage:state.rule==='gen9'?data?.nationalUsage:data?.championNationalUsage;
-  const report=reports?.[state.mode];
-  return report?.format===format?.id?report:undefined;
+  return usageForFormat(reports?.[state.mode],format);
 }
-const reportFor = (source,mode) => source==='showdown'?data.usage?.[mode]:championCache[mode].ranking;
+const reportFor = (source,mode) => source==='showdown'?usageForFormat(data.usage?.[mode],data.formats?.[mode]):championCache[mode].ranking;
 function championSpecies(id) {
   const mon=data?.species[id];
   if (!mon?.mega) return id;
   return [mon.preMega,mon.base].find(value=>value && value!==id && data.species[value]?.champions) || id;
 }
-const statsFor = (source,mode,id) => source==='showdown'?data.usage?.[mode]?.data[id]:championCache[mode].details[championSpecies(id)]?.data;
+function championStatsEntry(mode,id) {
+  const {details,ranking}=championCache[mode];
+  const entry=details[championSpecies(id)];
+  if (entry?.regulation && ranking?.regulation && entry.regulation!==ranking.regulation) return undefined;
+  return entry;
+}
+const statsFor = (source,mode,id) => source==='showdown'?reportFor(source,mode)?.data[id]:championStatsEntry(mode,id)?.data;
 function calcStatsSelection(side) {
   if (state.statsSource==='none') return {};
   if (state.statsSource==='champions' && data.species[side.id]?.legal[state.mode]) {
     const cache=championCache[state.mode];
-    const entry=cache.details[championSpecies(side.id)];
-    const compatible=!entry?.regulation || !cache.ranking?.regulation || entry.regulation===cache.ranking.regulation;
-    if (entry && compatible) {
+    const entry=championStatsEntry(state.mode,side.id);
+    if (entry) {
       const {natures,spreads}=calcPresets(entry.data);
       if (natures.length || spreads.length) return {source:'champions',stats:entry.data,
         cached:Date.now()-entry.updated>=cacheAge || !sameChampionReport(entry,cache.ranking)};
@@ -573,15 +578,16 @@ function statsRule(source,mode,report) {
 function statsContextInfo({source,mode},target) {
   const calcShowdown=target==='calc' && source==='showdown';
   const report=calcShowdown?calcReport():reportFor(source,mode);
-  const detail=source==='champions' && target==='dex'?championCache[mode].details[championSpecies(state.dexId)]:null;
-  const updated=detail?.data?.generatedAt || report?.generatedAt || detail?.updated || report?.updated ||
+  const detail=source==='champions' && target==='dex'?championStatsEntry(mode,state.dexId):null;
+  const updated=detail?.data?.generatedAt || detail?.updated || report?.generatedAt || report?.updated ||
     (source==='showdown' && report && !report.stale?settings.syncTimes.smogon:0);
   const date=updated?syncTime(updated):source==='showdown' && report?.month || '暂无';
   const rule=calcShowdown?calcFormat()?.name:statsRule(source,mode,report);
   const weighting=source==='showdown'?' · 1630 加权档':'';
   const [sourceLabel,modeLabel,dateLabel]=target==='calc'?['数据源','游戏模式','更新时间']:['来源','模式','更新'];
+  const cached=report?.stale || (detail && (!sameChampionReport(detail,report) || Date.now()-detail.updated>=cacheAge));
   const lines=[`${sourceLabel}：${statsSources[source]}${weighting}`,`${modeLabel}：${modes[mode]}${rule?` · ${rule}`:''}`,
-    `${dateLabel}：${date}${report?.stale?'（缓存）':''}`];
+    `${dateLabel}：${date}${cached?'（缓存）':''}`];
   return lines.map((line,i)=>`<span${i===0?' class="stats-source-line"':''} title="${escape(line)}">${escape(line)}</span>`).join('');
 }
 
@@ -732,9 +738,9 @@ function renderSyncStatus() {
   if (!diagnostics) return;
   const focused=document.activeElement?.dataset;
   document.querySelector('[data-sync="all"]').disabled=syncState.running;
-  const ladder=(label,table)=>{
+  const ladder=(label,table,formats)=>{
     const rows=['singles','doubles'].flatMap(mode=>{
-      const report=data?.[table]?.[mode];
+      const report=usageForFormat(data?.[table]?.[mode],data?.[formats]?.[mode]);
       return report?.month?[`${modes[mode]} ${report.month}${report.stale?'（缓存）':''}`]:[];
     });
     return rows.length?[`${label} · ${rows.join(' · ')}`]:[];
@@ -745,7 +751,7 @@ function renderSyncStatus() {
   };
   const statusLines={
     showdown:[data?.commit?.slice(0,7) || '暂无数据'],
-    smogon:[...ladder('冠军','usage'),...ladder('Gen9 全国','nationalUsage'),...ladder('冠军全国','championNationalUsage')],
+    smogon:[...ladder('冠军','usage','formats'),...ladder('Gen9 全国','nationalUsage','nationalFormats'),...ladder('冠军全国','championNationalUsage','championNationalFormats')],
     champions:[`单打 ${championStatus('singles')}`,`双打 ${championStatus('doubles')}`],
     pokeapi:[],engine:[`v${engine.version}`],
   };
@@ -2296,12 +2302,13 @@ async function stored(snapshot,key='active') {
       const req=snapshot?store.put(snapshot,key):store.get(key);
       transaction.oncomplete=()=>resolve(req.result);
       transaction.onerror=()=>reject(transaction.error);
+      transaction.onabort=()=>reject(transaction.error || new Error('本地缓存事务已取消'));
     });
   } finally {db.close();}
 }
 
 async function request(url, options) {
-  const response=await fetch(url,{cache:'no-store',...options});
+  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(30000),...options});
   if (!response.ok) {
     const problem=await response.json().catch(()=>null);
     throw new Error(problem?.error || `HTTP ${response.status}`);
@@ -2327,6 +2334,7 @@ async function syncSource(source) {
       if (record) {
         const candidate=await prepareEngine(record,{refreshEnvironment:true});
         const previous=engine;
+        const previousSides=state.sides;
         try {
           activateEngine(candidate);
           refreshEngineContext();
@@ -2334,8 +2342,9 @@ async function syncSource(source) {
           await stored({...record,defaults:candidate.defaults,environmentControls:candidate.environmentControls,counters:candidate.counters,options:candidate.options},'calc-engine');
         } catch (failure) {
           activateEngine(previous);
+          state.sides=previousSides;
           refreshEngineContext();
-          if (data) {reconcileSides();render();}
+          if (data) render();
           throw failure;
         }
       }
@@ -2349,7 +2358,7 @@ async function syncSource(source) {
         syncState.results[source]='部分榜单或配置未能更新';
       }
     } else {
-      const get=path=>fetch(`/upstream/${path}`,{cache:'no-store'});
+      const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:AbortSignal.timeout(30000)});
       const {syncUpstream,usageFor,syncPokeApi}=await import('./upstream.js');
       if (!data && source!=='showdown') throw new Error('请先更新 Pokémon Showdown 图鉴');
       let next;
@@ -2358,13 +2367,22 @@ async function syncSource(source) {
           usageFor(get,data.formats,data.natures,data.usage,data.investmentLimits),
           usageFor(get,data.nationalFormats || {},data.natures,data.nationalUsage,data.investmentLimits),
           usageFor(get,data.championNationalFormats || {},data.natures,data.championNationalUsage,data.investmentLimits)]);
-        if (![stats,national,championNational].some(result=>Object.values(result.usage).some(report=>report && !report.stale))) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
+        const matchingReports=[[data.formats,stats],[data.nationalFormats,national],[data.championNationalFormats,championNational]]
+          .flatMap(([formats,result])=>Object.entries(formats || {}).map(([mode,format])=>usageForFormat(result.usage[mode],format)).filter(Boolean));
+        if (!matchingReports.some(report=>!report.stale)) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
         next={...data,...stats,nationalUsage:national.usage,championNationalUsage:championNational.usage,updated:new Date().toISOString()};
-        if (Object.values(stats.usage).some(report=>!report || report.stale)) syncState.results[source]='部分模式暂无最新月报';
+        if (matchingReports.some(report=>report.stale)) {
+          syncState.results[source]='部分赛制沿用本地月报';
+        }
       } else if (source==='pokeapi') next=await syncPokeApi(get,data);
       else next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();},'showdown');
       updateData(next);
-      await stored(next).catch(()=>{syncState.results[source]='离线缓存失败';});
+      try {await stored(next);}
+      catch {
+        syncState.failed=true;
+        syncState.results[source]='离线缓存写入失败 · 本次更新仅在当前会话有效';
+        return;
+      }
     }
     settings.syncTimes[source]=checked;
   } catch (err) {
@@ -2390,7 +2408,7 @@ const syncWeek=7*24*60*60*1000;
 let weeklySyncTimer;
 function scheduleWeeklySync() {
   clearTimeout(weeklySyncTimer);
-  if (!settings.weeklySync || syncState.running || document.hidden) return;
+  if (!settings.weeklySync || syncState.running || document.hidden || !navigator.onLine) return;
   const now=Date.now();
   const due=source=>(settings.syncChecks[source] || 0)+syncWeek;
   const sources=Object.keys(syncSources);
@@ -2400,19 +2418,23 @@ function scheduleWeeklySync() {
 }
 
 try {
+  const bundledEngine=engine;
   const savedEngine=await stored(null,'calc-engine').catch(()=>null);
   if (savedEngine && newerEngine(savedEngine.version) &&
       [0,9].every(gen=>savedEngine.environmentControls?.[gen] && savedEngine.options?.[gen])) {
     try {
       const candidate=await prepareEngine(savedEngine);
       activateEngine(candidate);
-      refreshEngineContext();
     }
     catch { /* Fall back to the bundled engine. */ }
   }
   let [cached,bundled]=await Promise.all([
     stored().catch(()=>null),request('/snapshot.json').catch(()=>null),
-    ...Object.keys(modes).map(async mode=>Object.assign(championCache[mode],await stored(null,`champions/${mode}`).catch(()=>null))),
+    ...Object.keys(modes).map(async mode=>{
+      const saved=await stored(null,`champions/${mode}`).catch(()=>null);
+      if (Array.isArray(saved?.ranking?.rankings)) championCache[mode].ranking=saved.ranking;
+      if (saved?.details && typeof saved.details==='object') championCache[mode].details=saved.details;
+    }),
   ]);
   if (!validSnapshot(cached)) cached=null;
   if (!validSnapshot(bundled)) bundled=null;
@@ -2422,7 +2444,6 @@ try {
     cached.species=bundled.species;
     cached.historical=bundled.historical;
     cached.nationalFormats=bundled.nationalFormats;
-    cached.nationalUsage=bundled.nationalUsage;
     cached.fieldRules=bundled.fieldRules;
     cached.legacyMechanics=bundled.legacyMechanics;
     cached.investmentLimits=bundled.investmentLimits;
@@ -2437,22 +2458,26 @@ try {
   const baseline=Date.parse((bundled || active)?.updated) || 0;
   if (baseline) {
     if (active?.commit) settings.syncTimes.showdown ||= baseline;
-    if (Object.values(active?.usage || {}).some(Boolean)) settings.syncTimes.smogon ||= baseline;
+    if (['usage','nationalUsage','championNationalUsage'].some(key=>Object.values(active?.[key] || {}).some(Boolean))) settings.syncTimes.smogon ||= baseline;
     if (active?.sources?.pokeapi?.loaded) settings.syncTimes.pokeapi ||= baseline;
   }
   const alternate=useCache?bundled:cached;
-  if (active && alternate) {
-    for (const [mode,report] of Object.entries(alternate.usage || {})) {
-      const current=active.usage?.[mode];
-      if (report?.format===active.formats?.[mode]?.id && (!current || report.month>current.month || (report.month===current.month && (current.speedDistribution || 0)<(report.speedDistribution || 0)))) {
-        (active.usage ||= {})[mode]=report;
-      }
-    }
-  }
+  if (active) mergeSavedUsage(active,alternate);
   try {updateData(active);}
   catch (error) {
-    if (!alternate) throw error;
-    updateData(alternate);
+    if (engine!==bundledEngine) {
+      activateEngine(bundledEngine);
+      try {updateData(active);}
+      catch {
+        if (!alternate) throw error;
+        mergeSavedUsage(alternate,active);
+        updateData(alternate);
+      }
+    } else {
+      if (!alternate) throw error;
+      mergeSavedUsage(alternate,active);
+      updateData(alternate);
+    }
   }
 } catch {
   if (state.page==='settings') renderSettings();
@@ -2465,4 +2490,5 @@ if (!settings.initialized) {
   void syncData(Object.keys(syncSources));
 }
 document.addEventListener('visibilitychange',scheduleWeeklySync);
+window.addEventListener('online',scheduleWeeklySync);
 scheduleWeeklySync();
