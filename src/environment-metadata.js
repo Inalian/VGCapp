@@ -9,8 +9,7 @@ function walk(node, visit) {
   }
 }
 
-export function readEnvironmentControls(source, html) {
-  const labels=new Map();
+function readMarkup(html,visit) {
   const ancestors=[];
   for (const tag of html.matchAll(/<(\/?)([a-z][\w-]*)([^<>]*)>/gi)) {
     const [,closing,name,attributes]=tag;
@@ -19,14 +18,46 @@ export function readEnvironmentControls(source, html) {
       if (index>=0) ancestors.length=index;
       continue;
     }
-    const classes=(attributes.match(/\bclass="([^"]*)"/)?.[1] || '').split(/\s+/);
-    const doubles=classes.includes('format-specific') && classes.includes('doubles');
-    if (name==='label') {
-      const id=attributes.match(/\bfor="([\w-]+)"/)?.[1];
-      const label=/^([^<]+)<\/label>/i.exec(html.slice(tag.index+tag[0].length,tag.index+tag[0].length+160))?.[1]?.trim();
-      if (id && label) labels.set(id,{label,doubles:doubles || ancestors.some(entry=>entry.doubles)});
+    const attrs=Object.fromEntries([...attributes.matchAll(/(?:^|\s)([\w-]+)\s*=\s*"([^"]*)"/g)].map(([,key,value])=>[key,value]));
+    const classes=(attrs.class || '').split(/\s+/);
+    const entry={name,attrs,index:tag.index,end:tag.index+tag[0].length,classes,
+      doubles:classes.includes('format-specific') && classes.includes('doubles'),
+      generations:classes.includes('gen-specific')?classes.filter(value=>/^g\d+$/.test(value)).map(value=>Number(value.slice(1))):undefined};
+    visit(entry,ancestors);
+    if (!['area','base','br','col','embed','hr','iframe','img','input','link','meta','param','source','track','wbr'].includes(name)) ancestors.push(entry);
+  }
+}
+
+function visibility(entry,ancestors) {
+  const gates=[entry,...ancestors].map(row=>row.generations).filter(Boolean);
+  return {doubles:entry.doubles || ancestors.some(row=>row.doubles),
+    generations:gates[0]?.filter(gen=>gates.every(gate=>gate.includes(gen)))};
+}
+
+export function readEnvironmentControls(source, html) {
+  const labels=new Map(), radios=new Map(), inputs=new Map();
+  readMarkup(html,(entry,ancestors)=>{
+    const {name,attrs,end}=entry;
+    if (name==='input') {
+      const {id,name:group,type}=attrs;
+      if (id) inputs.set(id,{group,parent:ancestors.at(-1)?.index,
+        ally:ancestors.some(row=>/\b(?:an |its )?ally(?:'|&apos;|&#39;)s\b/i.test(row.attrs.title || ''))});
+      if (type==='radio' && group && id) {
+        if (!radios.has(group)) radios.set(group,[]);
+        radios.get(group).push(id);
+      }
     }
-    if (!['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'].includes(name)) ancestors.push({name,doubles});
+    if (name==='label') {
+      const label=/^([^<]+)<\/label>/i.exec(html.slice(end,end+160))?.[1]?.trim();
+      if (attrs.for && label) labels.set(attrs.for,{label,...visibility(entry,ancestors)});
+    }
+  });
+  const roomContainer=inputs.get('magicroom')?.parent;
+  for (const [id,label] of labels) {
+    const input=inputs.get(id);
+    if (input?.group==='ruin') label.group='ruin';
+    if (roomContainer!==undefined && input?.parent===roomContainer) label.group='rooms';
+    label.ally=Boolean(input?.ally);
   }
   const {body}=parse(source,{sourceType:'script'}).program;
   const createField=body.find(node=>node.type==='FunctionDeclaration' && node.id.name==='createField');
@@ -38,10 +69,17 @@ export function readEnvironmentControls(source, html) {
     if (binding?.type!=='Identifier') return;
     walk(node.init || node.right,child=>{
       if (child.type!=='CallExpression' || child.callee.name!=='$') return;
-      const label=labels.get(/^#([\w-]+)$/.exec(child.arguments[0]?.value ?? '')?.[1]);
-      if (!label) return;
+      const selector=child.arguments[0]?.value ?? '';
+      const label=labels.get(/^#([\w-]+)$/.exec(selector)?.[1]);
+      const radioName=/^input:radio\[name=['"]([\w-]+)['"]\]:checked$/.exec(selector)?.[1];
+      const radioLabels=(radios.get(radioName) || []).flatMap(id=>{
+        const row=labels.get(id);
+        const text=row?.label.replace(/^\d+\s*/, '');
+        return text?[{...row,label:text}]:[];
+      });
+      if (!label && !radioLabels.length) return;
       const matches=selectors.get(binding.name) || [];
-      matches.push(label);
+      matches.push(...(label?[label]:radioLabels));
       selectors.set(binding.name,matches);
     });
   });
@@ -52,7 +90,13 @@ export function readEnvironmentControls(source, html) {
       const binding=value?.type==='MemberExpression'?value.object.name:value?.name;
       const matches=selectors.get(binding);
       const names=[...new Set(matches?.map(entry=>entry.label))];
-      if (names.length===1 && prop.key?.name) controls[prop.key.name]={name:names[0],doubles:matches.every(entry=>entry.doubles)};
+      if (names.length===1 && prop.key?.name) {
+        const gates=matches.map(entry=>entry.generations);
+        controls[prop.key.name]={name:names[0],doubles:matches.every(entry=>entry.doubles),
+          group:matches.every(entry=>entry.group===matches[0].group)?matches[0].group:undefined,
+          ally:matches.every(entry=>entry.ally) || undefined,
+          generations:gates.every(Boolean)?[...new Set(gates.flat())].sort((a,b)=>a-b):undefined};
+      }
     }
   });
   if (!Object.keys(controls).length) throw new Error('Missing Smogon environment controls');
@@ -104,4 +148,90 @@ function readDefaults(body,label,gen) {
 export function readEnvironmentDefaults(source) {
   const {body}=parse(source,{sourceType:'script'}).program;
   return Object.fromEntries([0,9].map(gen=>[gen,{weather:readDefaults(body,'Weather',gen),terrain:readDefaults(body,'Terrain',gen)}]));
+}
+
+export function readOptionMetadata(source,html,gen) {
+  const {body}=parse(source,{sourceType:'script'}).program;
+  const variables=body.flatMap(node=>node.declarations || []);
+  const status=Object.fromEntries((variables.find(node=>node.id.name==='CALC_STATUS')?.init?.properties || [])
+    .map(row=>[row.key.value ?? row.key.name,row.value.value]));
+  const bounds=Object.fromEntries((variables.find(node=>node.id.name==='bounds')?.init?.properties || []).flatMap(row=>
+    row.value.type==='ArrayExpression' && row.value.elements.length===2 && row.value.elements.every(value=>value?.type==='NumericLiteral')
+      ? [[row.key.value ?? row.key.name,row.value.elements.map(value=>value.value)]]:[]));
+  const options={weather:[],terrain:[],status:[],alliesFainted:[],boostedStat:[],bounds};
+  readMarkup(html,(entry,ancestors)=>{
+    const {name,attrs}=entry;
+    const {generations,doubles}=visibility(entry,ancestors);
+    if (generations && !generations.includes(gen)) return;
+    if (name==='input' && ['weather','terrain'].includes(attrs.name) && typeof attrs.value==='string') {
+      const values=options[attrs.name];
+      if (!values.some(row=>row.value===attrs.value)) values.push({value:attrs.value,doubles});
+    }
+    if (name!=='option' || typeof attrs.value!=='string') return;
+    const select=ancestors.findLast(row=>row.name==='select');
+    const key=['status','alliesFainted','boostedStat'].find(key=>select?.classes.includes(key));
+    if (!key) return;
+    const value=key==='status'?status[attrs.value]:key==='alliesFainted'?Number(attrs.value):attrs.value;
+    if (value===undefined || typeof value==='number' && !Number.isInteger(value)) return;
+    if (!options[key].some(row=>row.value===value)) options[key].push(key==='status'?{value,label:attrs.value}:{value});
+  });
+  if (!options.weather.length || !options.terrain.length || !options.status.length ||
+      !['level','ivs','evs'].every(key=>bounds[key]?.[0]<=bounds[key]?.[1])) throw new Error('Missing Smogon option values');
+  return options;
+}
+
+function numericOptions(html,selector,gen) {
+  const values=new Set();
+  for (const [,attributes,options] of html.matchAll(/<select\b([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    if (!attributes.match(/\bclass="([^"]*)"/)?.[1].split(/\s+/).includes(selector.slice(1))) continue;
+    for (const [,option] of options.matchAll(/<option\b([^>]*)>/gi)) {
+      const classes=option.match(/\bclass="([^"]*)"/)?.[1].split(/\s+/) || [];
+      const value=option.match(/\bvalue="(\d+)"/)?.[1];
+      if (value!==undefined && (!classes.includes('gen-specific') || classes.includes(`g${gen}`))) values.add(Number(value));
+    }
+  }
+  return [...values].sort((a,b)=>a-b);
+}
+
+function valueSelector(node) {
+  let selector;
+  walk(node,child=>{
+    const find=child.callee?.object;
+    const value=find?.arguments?.[0]?.value;
+    if (child.type==='CallExpression' && child.callee.property?.name==='val' &&
+        find?.callee?.property?.name==='find' && /^\.[\w-]+$/.test(value)) selector=value;
+  });
+  return selector;
+}
+
+export function readCounterControls(source,html,gen) {
+  const {body}=parse(source,{sourceType:'script'}).program;
+  const status=body.flatMap(node=>node.declarations || []).find(node=>node.id.name==='CALC_STATUS')?.init?.properties || [];
+  const controls={Pokemon:{},Move:{}};
+  for (const [kind,fn] of [['Pokemon','createPokemon'],['Move','getMoveDetails']]) {
+    const root=body.find(node=>node.type==='FunctionDeclaration' && node.id.name===fn);
+    const bindings=new Map();
+    walk(root,node=>{if (node.type==='VariableDeclarator' && node.id.type==='Identifier') bindings.set(node.id.name,node.init);});
+    walk(root,node=>{
+      if (node.type!=='NewExpression' || node.callee.object?.name!=='calc' || node.callee.property?.name!==kind) return;
+      for (const prop of node.arguments.at(-1)?.properties || []) {
+        const value=prop.value?.type==='Identifier'?bindings.get(prop.value.name):prop.value;
+        if (value?.type!=='ConditionalExpression') continue;
+        const selector=valueSelector(value.consequent);
+        if (!selector) continue;
+        const values=numericOptions(html,selector,gen);
+        if (!values.length) continue;
+        const test=value.test;
+        if (kind==='Pokemon') {
+          if (test.operator!=='===' || valueSelector(test.left)!=='.status') continue;
+          const statusId=status.find(row=>(row.key?.value ?? row.key?.name)===test.right.value)?.value?.value;
+          if (statusId) controls.Pokemon[prop.key.name]={status:statusId,values};
+        } else {
+          if (test.callee?.property?.name!=='is' || test.arguments?.[0]?.value!==':visible') continue;
+          controls.Move[prop.key.name]={values};
+        }
+      }
+    });
+  }
+  return controls;
 }

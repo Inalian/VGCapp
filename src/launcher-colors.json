@@ -1,0 +1,41 @@
+{
+  "light": [
+    {"id":"porcelain","name":"瓷灰","hex":"#e1e7ec"},
+    {"id":"snow_white","name":"雪白","hex":"#f7f7f3"},
+    {"id":"rose_mist","name":"玫瑰雾","hex":"#f6dfe1"},
+    {"id":"apricot_frost","name":"杏霜","hex":"#f1e4da"},
+    {"id":"malt","name":"麦芽","hex":"#f3e4ca"},
+    {"id":"olive_mist","name":"橄榄雾","hex":"#e6e9ce"},
+    {"id":"green_shoot","name":"青芽","hex":"#dbebda"},
+    {"id":"water_blue","name":"水蓝","hex":"#c5e6f3"},
+    {"id":"cloud_blue","name":"云蓝","hex":"#d8e8f9"},
+    {"id":"iris_mist","name":"鸢尾雾","hex":"#e9e2f4"}
+  ],
+  "medium": [
+    {"id":"stone_gray","name":"石灰","hex":"#a2a6ad"},
+    {"id":"dusty_rose","name":"玫瑰粉","hex":"#d98994"},
+    {"id":"warm_peach","name":"蜜桃","hex":"#d69676"},
+    {"id":"wheat_gold","name":"麦金","hex":"#d6ab62"},
+    {"id":"olive_green","name":"橄榄绿","hex":"#b0b378"},
+    {"id":"leaf_green","name":"叶绿","hex":"#86b88c"},
+    {"id":"sea_teal","name":"海青","hex":"#70b6af"},
+    {"id":"clear_blue","name":"晴蓝","hex":"#79add0"},
+    {"id":"periwinkle","name":"长春蓝","hex":"#969cd3"},
+    {"id":"plum_purple","name":"梅紫","hex":"#bd91bc"}
+  ],
+  "dark": [
+    {"id":"graphite","name":"墨灰","hex":"#666a70"},
+    {"id":"berry_wine","name":"莓酒","hex":"#914d62"},
+    {"id":"terracotta","name":"赤陶","hex":"#9b573c"},
+    {"id":"bronze","name":"古铜","hex":"#896b38"},
+    {"id":"deep_olive","name":"深橄榄","hex":"#727837"},
+    {"id":"pine","name":"松绿","hex":"#41764d"},
+    {"id":"deep_teal","name":"深青","hex":"#2f777d"},
+    {"id":"indigo","name":"靛蓝","hex":"#4c63a0"},
+    {"id":"dusk_violet","name":"暮紫","hex":"#6d5796"},
+    {"id":"dusk_orchid","name":"暮兰","hex":"#88547e"}
+  ],
+  "other": [
+    {"id":"transparent","name":"透明","hex":"transparent"}
+  ]
+}

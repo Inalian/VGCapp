@@ -23,6 +23,7 @@ $ApkSigner = Join-Path $Tools.FullName 'apksigner.bat'
 $D8 = Join-Path $Tools.FullName 'd8.bat'
 $Unsigned = Join-Path $Build 'unsigned.apk'
 $Zip = Join-Path $Build 'aligned.apk'
+$Launcher = Join-Path $Build 'launcher-resources'
 $ProjectKey = Join-Path $Project '.signing/debug.keystore'
 if ($Keystore -and !(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Keystore file does not exist: $Keystore" }
 $Key = if ($Keystore) { (Resolve-Path -LiteralPath $Keystore).Path } elseif (Test-Path -LiteralPath $ProjectKey -PathType Leaf) { $ProjectKey } else { Join-Path $Build 'debug.keystore' }
@@ -32,7 +33,9 @@ $Bytecode = @(Get-ChildItem -LiteralPath $Classes -Recurse -Filter '*.class' | F
 Invoke-Checked $D8 (@('--min-api','26','--lib',$Platform,'--output',$Dex) + $Bytecode)
 Copy-Item -LiteralPath 'dist/index.html','dist/snapshot.json' -Destination $Assets -Force
 Copy-Item -LiteralPath 'dist/assets' -Destination $Assets -Recurse -Force
-Invoke-Checked $Aapt @('link','-o',$Unsigned,'-I',$Platform,'--manifest','android/AndroidManifest.xml')
+Invoke-Checked 'python' @('scripts/build-launcher-icons.py',$Launcher)
+Invoke-Checked $Aapt @('compile','--dir',"$Launcher/res",'-o',"$Launcher/resources.zip")
+Invoke-Checked $Aapt @('link','-o',$Unsigned,'-I',$Platform,'--manifest',"$Launcher/AndroidManifest.xml","$Launcher/resources.zip")
 $ArchiveArgs = @('uf',$Unsigned,'-C',$Dex,'classes.dex','-C',$Build,'assets/index.html','-C',$Build,'assets/snapshot.json')
 foreach ($Asset in Get-ChildItem -LiteralPath 'dist/assets' -File) {
     $ArchiveArgs += @('-C',$Build,"assets/assets/$($Asset.Name)")

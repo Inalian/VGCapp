@@ -1,8 +1,16 @@
 package app.vgc.companion;
 
 import android.app.Activity;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebChromeClient;
+import android.webkit.WebMessage;
+import android.webkit.WebMessagePort;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -13,11 +21,77 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import javax.net.ssl.HttpsURLConnection;
 
 public class MainActivity extends Activity {
     private static final String HOST = "vgc-app.invalid";
+    private WebMessagePort iconPort;
+
+    private String applyLauncherPreset(String preset) {
+        if (!preset.matches("[0-9]{1,2}:[a-z0-9_]{1,24}")) return "failed";
+        String prefix = getPackageName() + ".Launcher";
+        ComponentName target = new ComponentName(getPackageName(), prefix + "Icon" + preset.replace(':', '_'));
+        PackageManager manager = getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setPackage(getPackageName());
+        List<ComponentName> others = new ArrayList<>();
+        try {
+            manager.getActivityInfo(target, PackageManager.MATCH_DISABLED_COMPONENTS);
+            for (ResolveInfo entry : manager.queryIntentActivities(launcher, 0)) {
+                String name = entry.activityInfo.name;
+                if (name.startsWith(prefix) && !name.equals(target.getClassName())) {
+                    others.add(new ComponentName(getPackageName(), name));
+                }
+            }
+            int flags = PackageManager.DONT_KILL_APP;
+            if (Build.VERSION.SDK_INT >= 33) {
+                List<PackageManager.ComponentEnabledSetting> changes = new ArrayList<>();
+                changes.add(new PackageManager.ComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags));
+                for (ComponentName old : others) {
+                    changes.add(new PackageManager.ComponentEnabledSetting(old, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags));
+                }
+                manager.setComponentEnabledSettings(changes);
+            } else {
+                manager.setComponentEnabledSetting(target, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags);
+                for (ComponentName old : others) {
+                    manager.setComponentEnabledSetting(old, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags);
+                }
+            }
+            return "presetApplied";
+        } catch (PackageManager.NameNotFoundException | RuntimeException failure) {
+            return "failed";
+        }
+    }
+
+    private void connectLauncherIcon(WebView web, String address) {
+        Uri origin = Uri.parse("https://" + HOST);
+        if (!(origin + "/").equals(address) && !(origin + "/index.html").equals(address)) return;
+        if (iconPort != null) iconPort.close();
+        WebMessagePort[] ports = web.createWebMessageChannel();
+        iconPort = ports[0];
+        iconPort.setWebMessageCallback(new WebMessagePort.WebMessageCallback() {
+            @Override public void onMessage(WebMessagePort port, WebMessage message) {
+                if (iconPort == port && !isFinishing()) {
+                    String request = message.getData();
+                    String result = request != null && request.startsWith("preset:")
+                            ? applyLauncherPreset(request.substring("preset:".length())) : "failed";
+                    port.postMessage(new WebMessage(result));
+                }
+            }
+        });
+        web.postWebMessage(new WebMessage("vgc-launcher-icon", new WebMessagePort[]{ports[1]}), origin);
+    }
+
+    @Override protected void onDestroy() {
+        if (iconPort != null) {
+            iconPort.close();
+            iconPort = null;
+        }
+        super.onDestroy();
+    }
 
     private static String upstreamUrl(String path) {
         if (path.equals("/upstream/calc/latest")) return "https://registry.npmjs.org/@smogon%2fcalc/latest";
@@ -29,6 +103,9 @@ public class MainActivity extends Activity {
         }
         if (path.matches("/upstream/calc/source/[0-9a-f]{40}\\.html")) {
             return "https://raw.githubusercontent.com/smogon/damage-calc/" + path.substring("/upstream/calc/source/".length(),path.length()-5) + "/src/index.html";
+        }
+        if (path.matches("/upstream/calc/source/[0-9a-f]{40}\\.champions\\.html")) {
+            return "https://raw.githubusercontent.com/smogon/damage-calc/" + path.substring("/upstream/calc/source/".length(),path.length()-".champions.html".length()) + "/src/champions.html";
         }
         if (path.equals("/upstream/showdown-head")) {
             return "https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack";
@@ -107,8 +184,18 @@ public class MainActivity extends Activity {
         web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " VGCCompanion/0.3");
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                connectLauncherIcon(view, url);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !HOST.equals(request.getUrl().getHost());
+                Uri url = request.getUrl();
+                if (HOST.equals(url.getHost())) return false;
+                if (request.isForMainFrame() && request.hasGesture() && "https".equals(url.getScheme())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, url));
+                    } catch (android.content.ActivityNotFoundException ignored) { }
+                }
+                return true;
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (!HOST.equals(request.getUrl().getHost())) return null;
@@ -119,8 +206,8 @@ public class MainActivity extends Activity {
                     return upstream(path);
                 }
                 if (!path.matches("/(index\\.html|snapshot\\.json|assets/[A-Za-z0-9_.-]+)")) return null;
-                String mime = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : "text/html";
-                try { return new WebResourceResponse(mime, "UTF-8", getAssets().open(path.substring(1))); }
+                String mime = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : path.endsWith(".webp") ? "image/webp" : "text/html";
+                try { return new WebResourceResponse(mime, "image/webp".equals(mime) ? null : "UTF-8", getAssets().open(path.substring(1))); }
                 catch (IOException ignored) { return null; }
             }
         });

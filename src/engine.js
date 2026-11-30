@@ -5,7 +5,7 @@ import bundledControls from 'virtual:calc-controls';
 import bundledDefaults from './smogon-field-defaults.json';
 
 const bundledSpeed={checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive};
-export let engine={api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls};
+export let engine={api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls,counters:bundledDefaults.counters,options:bundledDefaults.options};
 
 const root='/upstream/calc';
 const versionPattern=/^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -28,7 +28,8 @@ async function download(url) {
 export async function latestEngine() {
   const {version,dist,gitHead}=await (await download(`${root}/latest`)).json();
   if (!versionPattern.test(version) || !integrityPattern.test(dist?.integrity)) throw new Error('Smogon 发布信息格式不兼容');
-  const needsControlRefresh=version===engine.version && newerEngine(version,packageInfo.version) && !Object.keys(engine.environmentControls || {}).length;
+  const needsControlRefresh=version===engine.version && newerEngine(version,packageInfo.version) &&
+    (!Object.keys(engine.environmentControls || {}).length || !Object.keys(engine.counters || {}).length || !Object.keys(engine.options || {}).length);
   if (!newerEngine(version) && !needsControlRefresh) return null;
   const archive=await (await download(`${root}/${version}.tgz`)).blob();
   return {version,integrity:dist.integrity,gitHead,archive};
@@ -91,14 +92,18 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
   const controls=Object.fromEntries([0,9].map(gen=>[gen,readEngineMetadata(file=>files.get(source(file)),gen)]));
   let defaults=record.defaults || {};
   let environmentControls=record.environmentControls || {};
+  let counters=record.counters || {};
+  let options=record.options || {};
   if (refreshEnvironment) {
     if (!/^[0-9a-f]{40}$/.test(record.gitHead ?? '')) throw new Error('Smogon 发布包缺少对应的源码提交');
-    const {readEnvironmentDefaults,readEnvironmentControls}=await import('./environment-metadata.js');
-    const [shared,html]=await Promise.all(['js','html'].map(async type=>(await download(`${root}/source/${record.gitHead}.${type}`)).text()));
+    const {readCounterControls,readEnvironmentDefaults,readEnvironmentControls,readOptionMetadata}=await import('./environment-metadata.js');
+    const [shared,html,champions]=await Promise.all(['js','html','champions.html'].map(async type=>(await download(`${root}/source/${record.gitHead}.${type}`)).text()));
     defaults=readEnvironmentDefaults(shared);
-    environmentControls=readEnvironmentControls(shared,html);
+    environmentControls={0:readEnvironmentControls(shared,champions),9:readEnvironmentControls(shared,html)};
+    counters={0:readCounterControls(shared,champions,0),9:readCounterControls(shared,html,9)};
+    options={0:readOptionMetadata(shared,champions,0),9:readOptionMetadata(shared,html,9)};
   }
-  if (!Object.keys(environmentControls).length || ![0,9].every(gen=>defaults[gen]?.weather && defaults[gen]?.terrain)) {
+  if (![0,9].every(gen=>Object.keys(environmentControls[gen] || {}).length && defaults[gen]?.weather && defaults[gen]?.terrain)) {
     throw new Error('Smogon 环境控件或自动天气／场地定义不完整');
   }
   const previous=window.calc;
@@ -135,7 +140,7 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
     if (previous===undefined) delete window.calc;
     else window.calc=previous;
   }
-  return {api,speed:api.vgcSpeed,version:record.version,controls,defaults,environmentControls};
+  return {api,speed:api.vgcSpeed,version:record.version,controls,defaults,environmentControls,counters,options};
 }
 
 export function activateEngine(candidate) {engine=candidate;}

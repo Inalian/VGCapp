@@ -32,7 +32,64 @@
     </div>
     <div id="effect-choices"></div>
   </dialog>
-  <dialog id="dex-resource-detail" aria-label="图鉴详情" closedby="any"><div id="dex-resource-content"></div></dialog>
+  <dialog id="dex-resource-detail" aria-label="图鉴详情"><div id="dex-resource-content"></div></dialog>
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <div class="editor-bar">
+      <form method="dialog"><button aria-label="关闭关于">关闭</button></form>
+      <h2 id="about-title">关于</h2>
+    </div>
+    <div class="about-body">
+      <section>
+        <h3>冠军对战助手</h3>
+        <dl class="about-project">
+          <dt>开发者</dt><dd>艾娜莲</dd>
+          <dt>项目 GitHub</dt><dd>暂不公开</dd>
+        </dl>
+      </section>
+      <section>
+        <h3>数据同步</h3>
+        <p>应用内置基础图鉴和计算引擎，安装后即可离线使用。在设置中可分别同步图鉴、统计和计算引擎。数据来自各上游公开渠道，下载后保存在设备上。</p>
+        <p>只要上游接口和数据格式仍然兼容，图鉴、统计和计算引擎都可通过同步更新，无需重新安装 APK。同步失败时，应用继续使用已有数据。上游变更超出当前版本的支持范围时，需要更新应用。</p>
+      </section>
+      <section>
+        <h3>数据来源与致谢</h3>
+        <dl class="about-credits">
+          <dt><a href="https://github.com/smogon/pokemon-showdown">Pokémon Showdown</a></dt><dd>对战规则、图鉴、招式学习记录及简体中文资料</dd>
+          <dt><a href="https://github.com/smogon/damage-calc">Smogon Damage Calculator</a></dt><dd>伤害与速度计算引擎</dd>
+          <dt><a href="https://www.smogon.com/stats/">Smogon 月度统计</a></dt><dd>Showdown 天梯使用率与配置统计</dd>
+          <dt><a href="https://championsbattledata.com/">Pokémon Champions Battle Data</a></dt><dd>冠军实机排位榜与配置统计</dd>
+          <dt><a href="https://pokeapi.co/">PokéAPI</a></dt><dd>补充译名和游戏内说明</dd>
+          <dt><a href="https://github.com/PokeAPI/sprites#types">PokéAPI Sprites</a></dt><dd>属性图标素材来源</dd>
+          <dt><a href="https://www.deviantart.com/tamarinfrog/art/All-Poke-Balls-Free-Icons-368996730">TamarinFrog</a></dt><dd>精灵球图案原作者，应用图标采用由原图裁切整理的素材</dd>
+        </dl>
+        <p class="about-note">本应用为非官方社区工具。</p>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="launcher-icon-editor" aria-labelledby="launcher-icon-title">
+    <div class="editor-bar">
+      <form method="dialog"><button aria-label="关闭图标设置">关闭</button></form>
+      <h2 id="launcher-icon-title">应用图标</h2>
+    </div>
+    <div class="launcher-icon-body">
+      <div class="launcher-icon-controls">
+        <canvas width="256" height="256" role="img" aria-label="图标预览"></canvas>
+        <button type="button" class="launcher-icon-color" data-icon-color aria-haspopup="dialog"><span aria-hidden="true"></span>背景色</button>
+      </div>
+      <div class="launcher-icon-palette" data-icon-palette role="group" aria-label="精灵球图案"></div>
+      <p class="subtle launcher-icon-credit">精灵球图案 · TamarinFrog</p>
+    </div>
+    <div class="launcher-icon-footer"><small data-icon-status role="status"></small><button type="button" data-icon-apply disabled>应用图标</button></div>
+  </dialog>
+  <dialog id="launcher-color-editor" aria-labelledby="launcher-color-title">
+    <div class="editor-bar">
+      <form method="dialog"><button aria-label="关闭背景色设置">关闭</button></form>
+      <h2 id="launcher-color-title">背景色</h2>
+    </div>
+    <div class="launcher-color-body">
+      <div class="launcher-color-presets" data-color-swatches></div>
+    </div>
+  </dialog>
   <dialog id="speed-clear-dialog" aria-labelledby="speed-clear-title">
     <h2 id="speed-clear-title">确认清空全部已添加宝可梦？</h2>
     <form method="dialog" class="speed-clear-actions"><button>取消</button><button type="button" data-speed-confirm-clear>确认</button></form>

@@ -10,6 +10,18 @@ export function readChampionLimits(formats,validator) {
   return Number.isInteger(perStat) && perStat>0 && total>=perStat && total<=6*perStat?{perStat,total}:null;
 }
 
+export function readBattleOptions(pokedex,formats) {
+  const teraTypes=Object.fromEntries(Object.entries(pokedex).flatMap(([key,row])=>
+    typeof row.requiredTeraType==='string'?[[key,row.requiredTeraType]]:[]));
+  const cannotDynamax=Object.keys(pokedex).filter(key=>pokedex[key].cannotDynamax===true);
+  const evTotal=Number(/this\.evLimit\s*=\s*dex\.gen\s*>\s*2\s*\?\s*(\d+)\s*:\s*null/.exec(formats)?.[1]);
+  return {teraTypes,cannotDynamax,evTotal:Number.isInteger(evTotal) && evTotal>0?evTotal:undefined};
+}
+
+export function readBaseBattleOptions(pokedexSource,formatsSource) {
+  return readBattleOptions(exported(pokedexSource,'Pokedex'),formatsSource);
+}
+
 const axes = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 const dataFiles = {Pokedex:'pokedex', FormatsData:'formats-data', Learnsets:'learnsets', Moves:'moves', Abilities:'abilities', Items:'items', Natures:'natures', Rulesets:'rulesets'};
 const omit = Symbol('non-data expression');
@@ -408,9 +420,11 @@ export function rankUsage(raw, natures, pointsMode=true, limits=investmentLimits
 }
 
 export async function usageFor(get, formats, natures, previous, limits) {
+  const playlists=Object.entries(formats);
+  if (!playlists.length) return {usage:{},warnings:[]};
   const warnings = [];
   const months = file(get, 'stats/').then(async result => [...new Set((await result.text()).match(/\b20\d{2}-(?:0[1-9]|1[0-2])\b/g))].sort().reverse().slice(0, 5));
-  const usage = Object.fromEntries(await Promise.all(Object.entries(formats).map(async ([mode,format]) => {
+  const usage = Object.fromEntries(await Promise.all(playlists.map(async ([mode,format]) => {
     try {
       for (const month of await months) {
         const path = `stats/${month}/chaos/${format.id}-1630.json`;
@@ -502,21 +516,31 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
     if (!format?.mod?.startsWith('champions') || format.searchShow === false) throw new Error(`无法识别 Showdown 的 ${alias.toUpperCase()} 冠军排位规则`);
     return [mode, {id:id(format.name), name:format.name, mod:format.mod}];
   }));
-  const nationalFormats=Object.fromEntries(Object.entries({singles:'[Gen 9] National Dex',doubles:'[Gen 9] National Dex Doubles'}).map(([key,name])=>{
-    const format=list.find(entry=>entry.name===name);
-    return [key,format?{id:id(format.name),name:format.name}:null];
-  }).filter(([,value])=>value));
-  const nationalUsage=()=>scope==='showdown'
-    ? Object.fromEntries(Object.entries(nationalFormats).map(([mode,format])=>[mode,previous?.nationalUsage?.[mode]?.format===format.id?previous.nationalUsage[mode]:null]))
-    : usageFor(get,nationalFormats,previous?.natures || {},previous?.nationalUsage).then(result=>result.usage);
-  const detectedLimits=previous?.commit===commit && previous?.investmentLimits?.champions || await Promise.all(['dex-formats','team-validator']
-    .map(async name=>(await file(get,`${root}/sim/${name}.ts`)).text())).then(([formats,validator])=>readChampionLimits(formats,validator)).catch(()=>null);
+  const findNationalFormats=(label,mod)=>Object.fromEntries(['singles','doubles'].flatMap(mode=>{
+    const name=`[${label}] National Dex${mode==='doubles'?' Doubles':''}`;
+    const format=list.find(entry=>entry.name===name && entry.mod===mod && (entry.gameType || 'singles')===mode);
+    return format?[[mode,{id:id(format.name),name:format.name,mod}]]:[];
+  }));
+  const nationalFormats=findNationalFormats('Gen 9','gen9');
+  const championNationalFormats=findNationalFormats('Gen 9 Champions','champions');
+  const retainedUsage=(formats,reports)=>Object.fromEntries(Object.entries(formats).map(([mode,format])=>
+    [mode,reports?.[mode]?.format===format.id?reports[mode]:null]));
+  const nationalStats=async natures=>scope==='showdown'
+    ? [retainedUsage(nationalFormats,previous?.nationalUsage),retainedUsage(championNationalFormats,previous?.championNationalUsage)]
+    : Promise.all([[nationalFormats,previous?.nationalUsage],[championNationalFormats,previous?.championNationalUsage]]
+      .map(async ([entries,old])=>(await usageFor(get,entries,natures,old,limits)).usage));
+  const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.battleOptions?.evTotal;
+  const [formatSource='',validatorSource='']=hasRuleData?[]:await Promise.all(['dex-formats','team-validator']
+    .map(async name=>file(get,`${root}/sim/${name}.ts`).then(response=>response.text()).catch(()=>'')));
+  const detectedLimits=previous?.commit===commit && previous?.investmentLimits?.champions || readChampionLimits(formatSource,validatorSource);
   const limits=detectedLimits?{champions:detectedLimits}:previous?.investmentLimits;
-  if (previous?.schema === snapshotSchema && previous.commit === commit && previous.editionData===6 && (scope==='showdown' || previous.sources?.pokeapi?.ready)) {
-    if (scope==='showdown') return {...previous,formats,investmentLimits:limits,nationalFormats,nationalUsage:nationalUsage(),updated:new Date().toISOString(),warnings:[]};
-    progress('正在刷新 Smogon 单打和双打预设……');
-    const [stats,nationalReports] = await Promise.all([usageFor(get,formats,previous.natures,previous.usage,limits),nationalUsage()]);
-    return {...previous,...stats,formats,investmentLimits:limits,nationalFormats,nationalUsage:nationalReports,updated:new Date().toISOString()};
+  if (previous?.schema === snapshotSchema && previous.commit === commit && previous.editionData===6 &&
+      previous.battleOptions?.cannotDynamax && (scope==='showdown' || previous.sources?.pokeapi?.ready)) {
+    const battleOptions={...previous.battleOptions,evTotal:readBattleOptions({},formatSource).evTotal ?? previous.battleOptions.evTotal};
+    if (scope!=='showdown') progress('正在刷新 Smogon 单打和双打预设……');
+    const [stats,[nationalUsage,championNationalUsage]]=await Promise.all([
+      scope==='showdown'?{warnings:[]}:usageFor(get,formats,previous.natures,previous.usage,limits),nationalStats(previous.natures)]);
+    return {...previous,...stats,formats,investmentLimits:limits,battleOptions,nationalFormats,nationalUsage,championNationalFormats,championNationalUsage,updated:new Date().toISOString()};
   }
   progress('正在合并 Champions 与全国图鉴……');
   const textFiles = {Moves:'moves',Abilities:'abilities',Items:'items',Pokedex:'pokedex'};
@@ -611,9 +635,9 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
     }
     return [version,dex];
   }));
-  const nationalReports=scope==='showdown'?nationalUsage():(await usageFor(get,nationalFormats,natures,previous?.nationalUsage)).usage;
-  const next={...previous,schema:snapshotSchema,editionData:6,historical,investmentLimits:limits,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
-    updated:new Date().toISOString(),commit,formats,nationalFormats,fieldRules,nationalUsage:nationalReports,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
+  const [nationalUsage,championNationalUsage]=await nationalStats(natures);
+  const next={...previous,schema:snapshotSchema,editionData:6,historical,investmentLimits:limits,battleOptions:readBattleOptions(base.species,formatSource),legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
+    updated:new Date().toISOString(),commit,formats,nationalFormats,championNationalFormats,fieldRules,nationalUsage,championNationalUsage,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(doubles,descriptions,chinese,termNames,gameText,true),natures,...stats};
   if (supplement) {
     next.pokeSupplement=supplement;

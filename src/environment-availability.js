@@ -1,7 +1,5 @@
 const id = value=>value.toLowerCase().replace(/[^a-z0-9]/g,'');
 
-const implicitAuraEffects = new Set(['isFairyAura','isDarkAura','isAuraBreak']);
-
 export function legacyEffectField(effect,controls,ui,generation) {
   const target=effect.scope==='pseudoWeather'?'Field':effect.scope==='allySide' || effect.scope==='foeSide'?'Side':null;
   const move=generation.moves.get(effect.condition)?.name;
@@ -21,12 +19,17 @@ export function environmentAvailability(controls, ui, generation, snapshot, scop
   const rules=freeNational?undefined:snapshot?.fieldRules?.[rule]?.[mode];
   const moves=new Set(), abilities=new Set();
   const maxSources=new Map();
-  if (freeNational) for (const species of generation.species) {
+  if (rule==='gen9') for (const species of generation.species) {
     const name=species.canGigantamax;
-    if (!name || !snapshot?.species?.[species.id]) continue;
-    for (const effect of snapshot.legacyMechanics?.effects?.[id(name)] || []) {
+    const entry=snapshot?.species?.[species.id];
+    if (!name || !entry || scope==='champions' && !entry.champions) continue;
+    const move=generation.moves.get(id(name));
+    if (!move) continue;
+    for (const effect of snapshot.legacyMechanics?.effects?.[move.id] || []) {
+      // Conditions shared with a regular move keep their standard control and group.
+      if (!['allySide','foeSide'].includes(effect.scope) || !generation.moves.get(effect.condition)?.isMax) continue;
       const key=legacyEffectField(effect,controls,ui,generation);
-      if (key) maxSources.set(key,generation.moves.get(effect.condition).name);
+      if (key) maxSources.set(key,move.name);
     }
   }
   for (const [key,entry] of Object.entries(snapshot?.species || {})) {
@@ -47,13 +50,17 @@ export function environmentAvailability(controls, ui, generation, snapshot, scop
   };
   const sources={};
   const disabled=new Map();
+  const hasControl=key=>ui[key] && (generation.num===0 || !ui[key].generations || ui[key].generations.includes(generation.num));
   function accepts(key) {
     const link=ui[key];
     if (maxSources.has(key)) {
-      sources[key]={name:maxSources.get(key),kind:'move'};
+      sources[key]={name:maxSources.get(key),kind:'move',gigantamax:true};
       if (link?.doubles && mode!=='doubles') disabled.set(key,'仅双打');
       return true;
     }
+    const existingAura=controls.auraFields?.includes(key);
+    // Doubles can contain an aura source outside the two combatants passed to the engine.
+    if (existingAura ? mode!=='doubles' : !hasControl(key)) return false;
     const candidates=[...(link?[link.name]:[]),...(controls.effectSources?.[key] || [])];
     for (const name of candidates) {
       const keyId=id(name);
@@ -64,14 +71,18 @@ export function environmentAvailability(controls, ui, generation, snapshot, scop
         sources[key]={name,kind:'move'};
       }
       if (sources[key]) {
-        if (link?.doubles && mode!=='doubles') disabled.set(key,'仅双打');
+        if (existingAura) sources[key].group='auras';
+        else if (link?.group) sources[key].group=link.group;
+        const teammate=link?.ally && !controls.screens.includes(key) && !controls.hazards.includes(key);
+        if ((link?.doubles || teammate) && mode!=='doubles') disabled.set(key,'仅双打');
         return true;
       }
     }
     return false;
   }
-  const field=new Set(controls.field.filter(key=>controls.inputs.Field[key] && !implicitAuraEffects.has(key) && !['weather','terrain','gameType'].includes(key) && accepts(key)));
-  const side=new Set(controls.side.filter(key=>controls.inputs.Side[key] && (key==='isSwitching' || accepts(key))));
+  const field=new Set(controls.field.filter(key=>controls.inputs.Field[key] && !['weather','terrain','gameType'].includes(key) && accepts(key)));
+  const side=new Set(controls.side.filter(key=>controls.inputs.Side[key] &&
+    (key==='isSwitching'?hasControl(key) && controls.switchingValues.length:accepts(key))));
   for (const [key,requires] of Object.entries(controls.effectPrerequisites || {})) {
     if (field.has(key) && requires.every(effect=>!field.has(effect) || disabled.has(effect))) disabled.set(key,'当前规则缺少前置效果');
   }

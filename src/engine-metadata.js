@@ -53,6 +53,22 @@ function sideFields(fn) {
   return [...fields];
 }
 
+function boostStages(fn) {
+  const arrays=new Map();
+  let stages=[];
+  walk(fn?.body,node=>{
+    if (node.type==='VariableDeclarator' && node.init?.type==='ArrayExpression') {
+      arrays.set(node.id.name,node.init.elements);
+    }
+    const position=node.property;
+    if (node.type!=='MemberExpression' || !node.computed || position.type!=='BinaryExpression' ||
+        position.operator!=='+' || position.left.type!=='NumericLiteral' || position.right.name!==fn.params[1]?.name) return;
+    const rows=arrays.get(node.object.name);
+    if (rows?.every(row=>row?.type==='ArrayExpression')) stages=rows.map((_,i)=>i-position.left.value);
+  });
+  return stages;
+}
+
 function typedHazards(fn) {
   const side=new Set(fn?.params.filter(param=>param.typeAnnotation?.typeAnnotation?.typeName?.name==='Side').map(param=>param.name));
   return (fn?.body.body || []).flatMap(branch=>{
@@ -96,7 +112,7 @@ function inputTypes(state, data) {
   }
   const inputs={};
   walk(state,node=>{
-    if (node.type!=='TSInterfaceDeclaration' || !['Field','Side','Pokemon'].includes(node.id.name)) return;
+    if (node.type!=='TSInterfaceDeclaration' || !['Field','Side','Pokemon','Move'].includes(node.id.name)) return;
     inputs[node.id.name]=Object.fromEntries(node.body.body.flatMap(member=>{
       const type=member.typeAnnotation && describe(member.typeAnnotation.typeAnnotation);
       return type?[[member.key.name,type]]:[];
@@ -109,6 +125,7 @@ function inputTypes(state, data) {
 function effectSources(roots) {
   const sources=new Map();
   const prerequisites={};
+  const auraFields=new Set();
   function record(key,name) {
     if (!key || !name) return;
     if (!sources.has(key)) sources.set(key,new Set());
@@ -183,11 +200,16 @@ function effectSources(roots) {
         for (const [key,type] of fields) {
           const [{name,pattern}]=distinct;
           record(key,name || (type && pattern?.join(type)));
+          if (type && pattern) auraFields.add(key);
         }
       });
     });
   }
-  return {effectSources:Object.fromEntries([...sources].map(([key,names])=>[key,[...names]])),effectPrerequisites:prerequisites};
+  for (const [key,requires] of Object.entries(prerequisites)) {
+    if (requires.some(field=>auraFields.has(field))) auraFields.add(key);
+  }
+  return {effectSources:Object.fromEntries([...sources].map(([key,names])=>[key,[...names]])),
+    effectPrerequisites:prerequisites,auraFields:[...auraFields]};
 }
 
 export const metadataFiles = ['mechanics/champions','mechanics/gen789','mechanics/util','desc','state','data/interface'];
@@ -215,17 +237,30 @@ export function readEngineMetadata(read, gen = 0) {
   });
 
   const abilities = {abilityOn:new Set(),alliesFainted:new Set()};
+  const moveCounterItems={};
   const field = new Set();
   const side = new Set();
+  const switchingValues=new Set();
   for (const root of [mechanics,...[...reached].map(key=>helpers.get(key)),description]) {
     walk(root,node=>{
       const property = member(node);
       if (property && node.object.name==='field') field.add(property);
       if (property && (['attackerSide','defenderSide','side'].includes(node.object.name) ||
           ['attackerSide','defenderSide'].includes(member(node.object)))) side.add(property);
+      if (node.type==='BinaryExpression' && node.operator==='===' && member(node.left)==='isSwitching' &&
+          node.right.type==='StringLiteral') switchingValues.add(node.right.value);
       if (node.type!=='LogicalExpression' || node.operator!=='&&') return;
       const terms = andTerms(node);
       for (const term of terms) {
+        if (term.type==='CallExpression' && member(term.callee)==='hasItem') {
+          for (const part of terms) {
+            const value=part.left?.type==='TSNonNullExpression'?part.left.expression:part.left;
+            const key=member(value);
+            if (!key || value.object.name!=='move' || part.type!=='BinaryExpression' || part.right.type!=='NumericLiteral') continue;
+            const items=moveCounterItems[key] ||= [];
+            for (const arg of term.arguments) if (arg.type==='StringLiteral' && !items.includes(arg.value)) items.push(arg.value);
+          }
+        }
         if (term.type!=='CallExpression' || member(term.callee)!=='hasAbility') continue;
         for (const [key,names] of Object.entries(abilities)) {
           if (!terms.some(part=>includesState(part,key,term.callee.object.name))) continue;
@@ -241,6 +276,7 @@ export function readEngineMetadata(read, gen = 0) {
   return {
       abilityOn:[...abilities.abilityOn].sort(),alliesFainted:[...abilities.alliesFainted].sort(),
       field:[...field].sort(),side:[...side].sort(),inputs:inputTypes(state,data),
+      moveCounterItems,switchingValues:[...switchingValues],boostStages:boostStages(helpers.get('getModifiedStat')),
       ...effectSources([mechanics,description]),
       hazards:sideFields(hazards),typedHazards:Object.fromEntries(typedHazards(hazards)),spikeLayers:[...spikeLayers].sort((a,b)=>a-b),
       screens:sideFields(helpers.get('checkInfiltrator')),

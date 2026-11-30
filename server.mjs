@@ -7,7 +7,7 @@ import {pipeline} from 'node:stream/promises';
 
 const publicFile = resolve('public/snapshot.json');
 const root = resolve('dist');
-const mime = {'.json':'application/json','.js':'application/javascript','.html':'text/html; charset=utf-8','.css':'text/css'};
+const mime = {'.json':'application/json','.js':'application/javascript','.html':'text/html; charset=utf-8','.css':'text/css','.webp':'image/webp'};
 let refresh;
 function update() {
   if (!refresh) refresh = new Promise((resolve, reject) => {
@@ -25,6 +25,8 @@ function upstreamUrl(route) {
   const calcSource=/^\/upstream\/calc\/source\/([0-9a-f]{40})\.js$/.exec(route);
   if (calcSource) return `https://raw.githubusercontent.com/smogon/damage-calc/${calcSource[1]}/src/js/shared_controls.js`;
   const calcHtml=/^\/upstream\/calc\/source\/([0-9a-f]{40})\.html$/.exec(route);
+  const championsHtml=/^\/upstream\/calc\/source\/([0-9a-f]{40})\.champions\.html$/.exec(route);
+  if (championsHtml) return `https://raw.githubusercontent.com/smogon/damage-calc/${championsHtml[1]}/src/champions.html`;
   if (calcHtml) return `https://raw.githubusercontent.com/smogon/damage-calc/${calcHtml[1]}/src/index.html`;
   const csvRoot='https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv';
   if (route==='/upstream/showdown-head') return 'https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack';

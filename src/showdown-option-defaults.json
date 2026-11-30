@@ -1,0 +1,25 @@
+{
+  "commit": "118e8f7f55c0e7723f3cf52872ec30d795948684",
+  "teraTypes": {
+    "ogerpon": "Grass",
+    "ogerponwellspring": "Water",
+    "ogerponhearthflame": "Fire",
+    "ogerponcornerstone": "Rock",
+    "ogerpontealtera": "Grass",
+    "ogerponwellspringtera": "Water",
+    "ogerponhearthflametera": "Fire",
+    "ogerponcornerstonetera": "Rock",
+    "terapagos": "Stellar",
+    "terapagosterastal": "Stellar",
+    "terapagosstellar": "Stellar"
+  },
+  "cannotDynamax": [
+    "zacian",
+    "zaciancrowned",
+    "zamazenta",
+    "zamazentacrowned",
+    "eternatus",
+    "eternatuseternamax"
+  ],
+  "evTotal": 510
+}
