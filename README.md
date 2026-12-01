@@ -4,9 +4,15 @@
 
 ## 数据和引擎可在应用内更新
 
-伤害与速度共用 **Smogon `@smogon/calc`**，赛制、图鉴和招式池来自 **Pokémon Showdown**。使用率和译名由其他上游补充。应用附带一份离线快照和计算引擎，联网后可在「设置 → 数据同步」逐项更新或同步全部，也可开启每周自动检查。
+伤害与速度共用 **Smogon `@smogon/calc`**。赛制、图鉴、招式池、使用率和译名由下方的上游项目提供。应用附带一份离线快照和计算引擎，联网后可在「设置 → 数据同步」逐项更新或同步全部。
 
 赛制、图鉴、统计和兼容的引擎版本可以**直接在应用内同步，无需重新安装 App**。同步后会保留可用的本地数据，离线仍可查询和计算。应用功能或上游接口发生不兼容变更时，需要更新应用。
+
+## 界面截图
+
+从左到右依次为图鉴数据、冠军数据、伤害计算器和冠军速度线。
+
+![图鉴数据、冠军数据、伤害计算器和冠军速度线](docs/vgc-screenshots.webp)
 
 ## 使用
 
@@ -23,7 +29,9 @@ npm start
 
 ## 数据来源与致谢
 
-- [Pokémon Showdown](https://github.com/smogon/pokemon-showdown) 和 [Smogon Damage Calculator](https://github.com/smogon/damage-calc) 提供赛制、图鉴和计算引擎。
-- [Smogon Stats](https://www.smogon.com/stats/) 和 [Champions Battle Data](https://championsbattledata.com/) 提供月度天梯统计与冠军实机数据。
-- [PokéAPI](https://github.com/PokeAPI/pokeapi) 和 [PokéAPI Sprites](https://github.com/PokeAPI/sprites) 提供补充译名、游戏说明和属性图标。
+- 赛制、图鉴和招式池来自 [Pokémon Showdown](https://github.com/smogon/pokemon-showdown)。
+- 伤害和速度计算引擎来自 [Smogon Damage Calculator](https://github.com/smogon/damage-calc)。
+- 月度天梯数据由 [Smogon Usage Stats](https://github.com/smogon/usage-stats) 生成，应用从 [Smogon Stats](https://www.smogon.com/stats/) 同步。
+- 冠军实机排位数据通过 [Champions Battle Data API](https://championsbattledata.com/) 同步，源码见 [Pokémon Champions Battle Data](https://github.com/Gheist23/pokemonbattledata)。
+- 补充译名和游戏说明来自 [PokéAPI](https://github.com/PokeAPI/pokeapi)，属性图标来自 [PokéAPI Sprites](https://github.com/PokeAPI/sprites)。
 - 精灵球启动图标素材原作者为 TamarinFrog。

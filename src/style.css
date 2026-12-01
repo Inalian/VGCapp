@@ -446,4 +446,4 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .side-identity .side-level{margin-inline-start:auto}
 .side-section{border-top:1px solid var(--line);margin-top:.65rem;padding-top:.55rem}
 .side-section>h3{margin:0 0 .35rem}
-.side-section .presets:not(:empty){margin-top:.55rem}
+.side-section .presets:not(:empty){margin-bottom:.55rem}

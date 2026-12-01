@@ -26,7 +26,7 @@ const emptyPoints = () => Object.fromEntries(axes.map(axis => [axis, 0]));
 let generation = engine.api.Generations.get(0);
 let {abilityControls,fieldInputs,hazardFields,pokemonInputs,screenFields,sideInputs,spikeLayers,supportedField,supportedSide,environmentSources,disabledEnvironment}=calculationSettings(0);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', statsSource:'champions', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:'gardevoir',dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'showdown',mode:'doubles'},board:{source:'showdown',mode:'doubles'}};
+const state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', statsSource:'champions', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:'gardevoir',dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{source:'champions',mode:'doubles'}};
 const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
 const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
@@ -356,16 +356,17 @@ function reconcileSides() {
       const previous=data.species[saved.id];
       const picked=canonical(saved.mega && !previous.mega ? megaFormId(saved) || saved.id : saved.id);
       const entry = calcEntry(picked);
-      const {hits,zMoves,...stored}=saved;
+      const {zMoves,...stored}=saved;
       const maxOn=stored.maxOn ?? Boolean(stored.maxMode && !data.legacyMechanics?.crystals?.[stored.item]);
       const side={...stored,id:picked,ability:entry.abilities.includes(saved.ability)?saved.ability:entry.abilities[0] || '',
         gender:pokemonGender(entry,saved.gender),
         maxOn,teraOn:stored.teraOn ?? Boolean(stored.teraType && !maxOn),zOn:stored.zOn ?? Boolean(zMoves?.some(Boolean)),
-        hitCount:stored.hitCount ?? hits?.find(count=>Number.isInteger(count) && count>0) ?? 0,
         item:entry.requiredItems.length && !entry.requiredItems.includes(saved.item)?entry.requiredItems.find(calcItem) || '':saved.item,
         points:clampInvestment(saved.points,'champions'),evs:clampInvestment(saved.evs,'gen9')};
       if (side.ability!==saved.ability) resetAbilityState(side);
       delete side.mega;
+      delete side.hits;
+      delete side.hitCount;
       if (!side.moveOverrides) {
         const listed=commonMoves(side);
         side.moveOverrides={[moveContext()]:Object.fromEntries((saved.moves || []).flatMap((move,i)=>move && entry.pool.includes(move) && move!==listed[i]?[[i,move]]:[]))};
@@ -390,7 +391,7 @@ function newSide(id, preset = true) {
     nature:preset ? joint[0]?.nature || natures[0]?.[0] || 'Hardy' : 'Hardy',
     points:preset && state.rule==='champions' ? {...(joint[0]?.points || spreads[0]?.points || emptyPoints())} : emptyPoints(),
     evs:preset && state.rule==='gen9'?{...(joint[0]?.points || emptyPoints())}:emptyPoints(),
-    moves:[],moveOverrides:{},hitCount:0,teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:''};
+    moves:[],moveOverrides:{},teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:''};
   refreshMoves(side);
   return side;
 }
@@ -942,7 +943,7 @@ function configuredMove(side,entry,slot) {
   const item=calcItem(side.item)?.name;
   const ability=calcDex(entry).abilities[side.ability]?.name || generation.abilities.get(side.ability)?.name;
   const range=moveHitRange(base);
-  const hits=range && moveHitCount(side,id,range) || undefined;
+  const hits=range?moveHitCount(side,id,range):undefined;
   const args={item,ability,isCrit:state.critical,hits,isStellarFirstUse:activeTeraType(side,entry)==='Stellar',...counterValues(side,'Move',id)};
   const make=conversion=>new engine.api.Move(generation,base.name,{...args,...conversion});
   let active,z;
@@ -984,6 +985,9 @@ function resultControls(side,entry,moves,i) {
   if (moves.some(move=>move.z)) controls.push(pill('z','Z 招式',side.zOn && !side.teraOn));
   controls.push(abilityInputs(side,i));
   for (const [key] of activeCounters(side,'Pokemon')) controls.push(calcChoiceButton('counter',key,{i,compact:true}));
+  moves.forEach((move,slot)=>{
+    if (move.hits) controls.push(calcChoiceButton('hits','hits',{i,slot,compact:true}));
+  });
   const content=controls.join('');
   return content?`<div class="actions compact field-effects result-controls">${content}</div>`:'';
 }
@@ -1076,8 +1080,7 @@ function moveHitRange(move) {
 
 function moveHitCount(side,id,[min,max]) {
   const chosen=side.moveCounters?.[id]?.hits;
-  if (chosen!==undefined) return Number.isInteger(chosen) && chosen>=min && chosen<=max?chosen:0;
-  return side.hitCount?Math.min(max,Math.max(min,side.hitCount)):0;
+  return Number.isInteger(chosen) && chosen>=min && chosen<=max?chosen:max;
 }
 
 function calcChoice(group,key,i,slot) {
@@ -1132,9 +1135,11 @@ function calcChoice(group,key,i,slot) {
   }
   if (group==='hits') {
     const id=side.moves[slot];
-    const range=configuredMove(side,activeForm(side),slot).hits;
+    const move=configuredMove(side,activeForm(side),slot);
+    const range=move.hits;
     const counts=range?Array.from({length:range[1]-range[0]+1},(_,j)=>range[0]+j):[];
-    return {label:'连击次数',value:range?moveHitCount(side,id,range):0,choices:[[0,'默认'],...counts.map(count=>[count,count])],
+    const moveName=term(move.summary);
+    return {label:`${moveName}的连击次数`,moveName,value:range?moveHitCount(side,id,range):undefined,choices:counts.map(count=>[count,count]),
       disabled:!counts.length,apply:value=>{((side.moveCounters ||= {})[id] ||= {}).hits=value;}};
   }
   const entry=activeForm(side);
@@ -1160,7 +1165,9 @@ function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
   const numberBox=key==='spikes' || key==='hits' || key==='alliesFainted' || group==='counter';
   const fieldBox=numberBox || key==='isSwitching';
   const cycle=group==='config' || group==='dex-stats' || group==='board-stats';
-  const content=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong><span>${escape(choice.label)}</span>`:
+  const box=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong>`:'';
+  const content=group==='hits'?`<span>${escape(choice.moveName)}</span>${box}<span>连击</span>`:
+    fieldBox?`${box}<span>${escape(choice.label)}</span>`:
     `<small>${escape(choice.label)}${cycle?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
   return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${slot===undefined?'':`data-slot="${slot}"`} ${cycle?'data-cycle-choice':'aria-haspopup="dialog"'} ${choice.disabled?'disabled':''}${fieldBox || group==='resources'?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
 }
@@ -1272,8 +1279,8 @@ function sidePanel(i) {
     <div class="form-grid effect-controls">${['ability','item','nature','condition'].map(key=>`<button data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens"><strong>${escape(selectedEffect(side,key))}</strong>${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`).join('')}${modern?calcChoiceButton('mechanic','teraType',{i}):''}${showMax?calcChoiceButton('mechanic','maxMode',{i}):''}</div>
     <label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>
     <div class="side-section"><h3>${pointLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>
-    ${statEditor(side,i,points,pointLabel,modern)}
-    <div class="presets">${renderPresets(side,i)}</div></div>
+    <div class="presets">${renderPresets(side,i)}</div>
+    ${statEditor(side,i,points,pointLabel,modern)}</div>
     <div class="side-section"><h3 class="source-heading">招式 ${versionBadge(entry.poolSource)}</h3><div class="move-controls">${resultMoveOptions(side).map(({summary},j) =>
       `<div class="move-editor-row">${moveButton(i,j,summary)}</div>`).join('')}</div></div></section>`;
 }
@@ -1450,10 +1457,7 @@ function resultRow(attacker, defender, j, move) {
     const ko = high > 0 ? result.kochance() : null;
     const koLabel = ko?.chance > 0 ? `${ko.n} 次攻击击倒概率 ${(ko.chance*100).toFixed(1)}%` : ko?.n > 0 ? `预计 ${ko.n} 次攻击击倒` : '';
     const notes=[high && result.rawDesc.isCritical?'击中要害':'',koLabel || (high?'':'无伤害')].filter(Boolean).join(' · ');
-    const counters=[
-      ...(move.hits?[calcChoiceButton('hits','hits',{i:0,slot:j,compact:true})]:[]),
-      ...(m.isZ?[]:activeCounters(state.sides[0],'Move').map(([key])=>calcChoiceButton('counter',key,{i:0,slot:j,compact:true}))),
-    ].join('');
+    const counters=m.isZ?'':activeCounters(state.sides[0],'Move').map(([key])=>calcChoiceButton('counter',key,{i:0,slot:j,compact:true})).join('');
     return `<li class="result-move">${select}<div class="damage-summary"><b>${low}–${high} <small>(${(100*low/hp).toFixed(1)}–${(100*high/hp).toFixed(1)}%)</small></b><small>${escape(notes)}</small><meter min="0" max="100" value="${Math.min(100, 100*high/hp)}"></meter></div>${counters?`<div class="move-counters">${counters}</div>`:''}</li>`;
   } catch (err) {
     console.warn(state.sides[0].moves[j], err);
