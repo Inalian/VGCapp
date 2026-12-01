@@ -743,7 +743,7 @@ function smogonUpdateLines(snapshot,updatedOnly=false) {
       if (!report || updatedOnly && report.stale) return '';
       return report.month+(report.stale?'（缓存）':'');
     });
-    if (updatedOnly && !months.some(Boolean)) return [];
+    if (!months.some(Boolean)) return [];
     return rule+' · '+scope+'　单打 '+(months[0] || '—')+' · 双打 '+(months[1] || '—');
   });
 }
