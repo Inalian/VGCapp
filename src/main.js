@@ -7,6 +7,7 @@ import {championCacheEntry,championPresetIds,championRankings,championStatsSpeci
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
+import {typeMatchups} from './type-matchups.js';
 import './launcher-icon.js';
 import './style.css';
 
@@ -446,6 +447,31 @@ function dexName(entry) {
   return `<span>${escape(text)}</span>`;
 }
 
+let dexAttackingSpecies;
+function dexMatchupCells(entry,attacking) {
+  const chart=engine.api.Generations.get(entry.champions?0:9).types;
+  return typeMatchups(chart,entry.types,attacking).map(([type,multiplier])=>{
+    const marker=multiplier===0?'immune':multiplier>1?'up':multiplier<1?'down':'neutral';
+    const indicator=marker==='immune'?'×':marker==='neutral'?'–':'<i></i>'.repeat(multiplier>=4 || multiplier<=0.25?2:1);
+    const label=`${typeNames[type] || type} · ${multiplier} 倍`;
+    return `<li class="matchup-cell" title="${escape(label)}" aria-label="${escape(label)}">
+      <span aria-hidden="true">${types({types:[type]})}</span><span class="matchup-indicator" data-effectiveness="${marker}" aria-hidden="true">${indicator}</span>
+    </li>`;
+  }).join('');
+}
+
+function dexMatchupSection(entry) {
+  const attacking=dexAttackingSpecies===state.dexId;
+  return `<section class="dex-matchups" aria-labelledby="dex-matchup-title">
+    <div class="dex-matchup-heading"><h3 id="dex-matchup-title">属性相克</h3><div class="pool-switch" role="group" aria-label="相克视角">
+      <button type="button" class="game-badge" data-dex-matchup="defense" aria-pressed="${!attacking}">防守方</button>
+      <button type="button" class="game-badge" data-dex-matchup="attack" aria-pressed="${attacking}">攻击方</button>
+    </div></div>
+    <ul class="dex-matchup-grid" id="dex-matchup-grid" role="list" aria-label="${attacking?'攻击单属性的倍率':'受到各属性攻击的倍率'}">${dexMatchupCells(entry,attacking)}</ul>
+    <small class="dex-matchup-note" id="dex-matchup-note" ${attacking && entry.types.length>1?'':'hidden'}>攻击单属性目标，取自身双属性中较高的倍率。</small>
+  </section>`;
+}
+
 function dexDetail() {
   const entry = data.species[state.dexId];
   const source = dexFor(entry);
@@ -453,6 +479,7 @@ function dexDetail() {
   const head=`<div class="detail-head"><small>#${entry.num}</small><div class="dex-title-row"><h2 class="dex-display-name">${dexName(entry)}</h2><button data-dex-stats>${state.dexStats?'图鉴数据':'冠军数据'}</button></div><div class="tokens">${types(entry)}${sourceBadge(entry)}</div></div>`;
   if (state.dexStats) return head + `<div id="dex-statistics">${dexStatistics()}</div>`;
   return head+`
+    ${dexMatchupSection(entry)}
     <h3>种族值 <small>${total(entry.baseStats)}</small></h3>
     <div class="bars">${axes.map((axis,i) => `<div><span>${labels[i]}</span><meter min="0" max="255" value="${entry.baseStats[axis]}"></meter><strong>${entry.baseStats[axis]}</strong></div>`).join('')}</div>
     <h3>特性</h3><ul class="abilities">${entry.abilities.map(id => `<li>${dexResourceLink('ability',id,term(source.abilities[id]))}${effectDetail(description(source.abilities[id]))}</li>`).join('') || '<li><small>该版本无特性数据。</small></li>'}</ul>
@@ -1986,6 +2013,17 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.dexPick) {selectDex(d.dexPick);return;}
+  if (d.dexMatchup) {
+    const attacking=d.dexMatchup==='attack';
+    dexAttackingSpecies=attacking?state.dexId:undefined;
+    const entry=data.species[state.dexId];
+    const grid=document.querySelector('#dex-matchup-grid');
+    grid.innerHTML=dexMatchupCells(entry,attacking);
+    grid.setAttribute('aria-label',attacking?'攻击单属性的倍率':'受到各属性攻击的倍率');
+    document.querySelector('#dex-matchup-note').hidden=!attacking || entry.types.length<2;
+    for (const control of document.querySelectorAll('[data-dex-matchup]')) control.setAttribute('aria-pressed',String(control===button));
+    return;
+  }
   if (d.poolSort) {
     const {poolSort:key,sortTarget:target}=d;
     const sort=moveSort[target];
