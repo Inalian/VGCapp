@@ -737,15 +737,12 @@ function smogonUpdateLines(snapshot,updatedOnly=false) {
     ['冠军','全国','championNationalFormats','championNationalUsage'],
     ['Gen9','全国','nationalFormats','nationalUsage'],
   ];
-  return groups.flatMap(([rule,scope,formats,reports])=>{
-    const months=['singles','doubles'].map(mode=>{
-      const report=usageForFormat(snapshot?.[reports]?.[mode],snapshot?.[formats]?.[mode]);
-      if (!report || updatedOnly && report.stale) return '';
-      return report.month+(report.stale?'（缓存）':'');
-    });
-    if (!months.some(Boolean)) return [];
-    return rule+' · '+scope+'　单打 '+(months[0] || '—')+' · 双打 '+(months[1] || '—');
-  });
+  return groups.flatMap(([rule,scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
+    const report=usageForFormat(snapshot?.[reports]?.[mode],snapshot?.[formats]?.[mode]);
+    if (!report?.month || updatedOnly && report.stale) return [];
+    const month=report.month+(report.stale?'（缓存）':'');
+    return rule+'引擎 · '+scope+'图鉴 · '+modes[mode]+' '+month;
+  }));
 }
 
 function renderDataUpdate() {
