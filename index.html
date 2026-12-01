@@ -7,12 +7,20 @@
   <title>冠军对战助手</title>
 </head>
 <body>
-  <header class="app-header"><div class="app-topline"><div class="brand">对战助手</div><small id="sync-summary" class="sync-summary" role="status">正在读取数据</small><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button" data-page="resources" aria-label="招式、道具和特性图鉴" title="图鉴"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C9 4 6 4 3.5 5v13c2.5-1 5.5-1 8.5 1.5 3-2.5 6-2.5 8.5-1.5V5c-2.5-1-5.5-1-8.5 1.5Zm0 0v13"/></svg></button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">冠军速度线</button></nav></header>
-  <main id="app"><p>正在读取图鉴……</p></main>
+  <header class="app-header"><div class="app-topline"><div class="brand">对战助手</div><small id="sync-summary" class="sync-summary" role="status">正在读取数据</small><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button team-entry" data-page="teams" aria-label="队伍管理" title="队伍管理">队</button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">冠军速度线</button></nav></header>
+  <main id="app"><p>正在读取图鉴……</p></main><div id="team-notice" popover="manual" role="status" hidden></div>
+  <dialog id="team-workflow" aria-labelledby="team-workflow-title"></dialog>
+  <dialog id="dex-kind-picker" aria-labelledby="dex-kind-title">
+    <form method="dialog"><button>关闭</button></form>
+    <h2 id="dex-kind-title">图鉴类别</h2>
+    <div class="dex-kind-options"></div>
+  </dialog>
   <dialog id="calc-editor" aria-labelledby="calc-editor-title">
     <div class="editor-bar">
-      <form method="dialog"><button aria-label="关闭对战设置">关闭</button></form>
-      <h2 id="calc-editor-title">对战设置</h2>
+      <div class="pokemon-editor-heading">
+        <h2 id="calc-editor-title">对战设置</h2>
+        <div class="pokemon-editor-actions"><form method="dialog"><button aria-label="关闭编辑器">关闭</button></form><button type="button" data-team-save-member hidden>保存</button></div>
+      </div>
       <div id="editor-tabs"></div>
     </div>
     <div id="editor-content"></div>

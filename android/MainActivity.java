@@ -94,6 +94,13 @@ public class MainActivity extends Activity {
     }
 
     private static String upstreamUrl(String path) {
+        if (path.matches("/upstream/showdown-teams/gen[0-9]+champions[a-z0-9]*\\.json")) {
+            String format = path.substring(path.lastIndexOf('/') + 1, path.length() - 5);
+            return "https://teams.pokemonshowdown.com/api/searchteams?format=" + format + "&count=20";
+        }
+        if (path.matches("/upstream/showdown-ladder/gen[0-9]+champions[a-z0-9]*\\.json")) {
+            return "https://pokemonshowdown.com/ladder/" + path.substring(path.lastIndexOf('/') + 1);
+        }
         if (path.equals("/upstream/app-release-tag")) return "https://github.com/Inalian/VGCapp/releases/latest";
         if (path.equals("/upstream/app-release")) return "https://api.github.com/repos/Inalian/VGCapp/releases/latest";
         if (path.equals("/upstream/calc/latest")) return "https://registry.npmjs.org/@smogon%2fcalc/latest";

@@ -19,6 +19,10 @@ function update() {
 }
 
 function upstreamUrl(route) {
+  const publicTeams=/^\/upstream\/showdown-teams\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
+  if (publicTeams) return `https://teams.pokemonshowdown.com/api/searchteams?format=${publicTeams[1]}&count=20`;
+  const ladder=/^\/upstream\/showdown-ladder\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
+  if (ladder) return `https://pokemonshowdown.com/ladder/${ladder[1]}.json`;
   if (route==='/upstream/app-release-tag') return 'https://github.com/Inalian/VGCapp/releases/latest';
   if (route==='/upstream/app-release') return 'https://api.github.com/repos/Inalian/VGCapp/releases/latest';
   if (route==='/upstream/calc/latest') return 'https://registry.npmjs.org/@smogon%2fcalc/latest';

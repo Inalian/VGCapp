@@ -4,6 +4,7 @@ import {csvRows, effectTranslation, formName, gameDescriptions, normalizeSpecies
 import {usageForFormat,validUsage} from './usage-cache.js';
 
 export const snapshotSchema = 2;
+const editionData = 8;
 
 export function readChampionLimits(formats,validator) {
   const total=Number(/format\.mod\.startsWith\(['"]champions['"]\)\s*\)\s*\{\s*this\.evLimit\s*=\s*(\d+)/.exec(formats)?.[1]);
@@ -189,6 +190,22 @@ function speciesTable(tables) {
     return [key, {...row, ...format, baseSpecies, battleOnly, changesFrom, mega, tier,
       tags:row.tags || tables.Pokedex[id(baseSpecies)]?.tags || [],
       requiredItems:row.requiredItems || (row.requiredItem ? [row.requiredItem] : [])}];
+  }));
+}
+
+function battleFormSources(species, table) {
+  return Object.fromEntries(Object.keys(species).flatMap(key => {
+    const row = table[key];
+    if (!row?.battleOnly) return [];
+    const sources = row.battleOnly === true ? row.changesFrom || row.baseSpecies : row.battleOnly;
+    return [[key, [...new Set([sources].flat().map(id).filter(Boolean))]]];
+  }));
+}
+
+function battleFormRequirements(forms, table) {
+  return Object.fromEntries(Object.keys(forms).flatMap(key => {
+    const {requiredAbility, requiredMove} = table[key];
+    return requiredAbility || requiredMove ? [[key, {ability:id(requiredAbility) || undefined, move:id(requiredMove) || undefined}]] : [];
   }));
 }
 
@@ -496,8 +513,7 @@ export async function syncPokeApi(get, previous) {
   return {...next,pokeSupplement:supplement,sources:{...next.sources,pokeapi:supplement.status},updated:new Date().toISOString()};
 }
 
-export async function syncUpstream(get, previous, progress = () => {}, scope='all') {
-  progress('正在检查 Showdown 规则版本……');
+async function loadShowdownRules(get) {
   const head = await file(get, 'showdown-head');
   // Git's discovery response starts with the HEAD ref. Read only that first packet.
   const reader = head.body.getReader();
@@ -515,11 +531,24 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
   if (!commit) throw new Error('无法识别 Showdown HEAD 版本');
   const root = `showdown/${commit}`;
   const [aliases,list] = await Promise.all([table(get,root,'data/aliases','Aliases'),table(get,root,'config/formats','Formats')]);
-  const formats = Object.fromEntries(Object.entries({singles:'bss',doubles:'vgc'}).map(([mode, alias]) => {
+  return {commit,root,list,formats:currentChampionsFormats(list,aliases)};
+}
+
+function currentChampionsFormats(list,aliases) {
+  return Object.fromEntries(Object.entries({singles:'bss',doubles:'vgc'}).map(([mode, alias]) => {
     const format = list.find(entry => entry?.name === aliases[alias]);
     if (!format?.mod?.startsWith('champions') || format.searchShow === false) throw new Error(`无法识别 Showdown 的 ${alias.toUpperCase()} 冠军排位规则`);
     return [mode, {id:id(format.name), name:format.name, mod:format.mod}];
   }));
+}
+
+export async function loadChampionRankedFormats(get) {
+  return (await loadShowdownRules(get)).formats;
+}
+
+export async function syncUpstream(get, previous, progress = () => {}, scope='all') {
+  progress('正在检查 Showdown 规则版本……');
+  const {commit,root,list,formats}=await loadShowdownRules(get);
   const findNationalFormats=(label,mod)=>Object.fromEntries(['singles','doubles'].flatMap(mode=>{
     const name=`[${label}] National Dex${mode==='doubles'?' Doubles':''}`;
     const format=list.find(entry=>entry.name===name && entry.mod===mod && (entry.gameType || 'singles')===mode);
@@ -536,7 +565,9 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
     .map(async name=>file(get,`${root}/sim/${name}.ts`).then(response=>response.text()).catch(()=>'')));
   const detectedLimits=previous?.commit===commit && previous?.investmentLimits?.champions || readChampionLimits(formatSource,validatorSource);
   const limits=detectedLimits?{champions:detectedLimits}:previous?.investmentLimits;
-  if (previous?.schema === snapshotSchema && previous.commit === commit && previous.editionData===6 &&
+  if (previous?.schema === snapshotSchema && previous.commit === commit && previous.editionData===editionData &&
+      previous.battleForms?.champions && previous.battleForms?.national &&
+      previous.battleFormRequirements?.champions && previous.battleFormRequirements?.national &&
       previous.battleOptions?.cannotDynamax && (scope==='showdown' || previous.sources?.pokeapi?.ready)) {
     const battleOptions={...previous.battleOptions,evTotal:readBattleOptions({},formatSource).evTotal ?? previous.battleOptions.evTotal};
     if (scope!=='showdown') progress('正在刷新 Smogon 单打和双打预设……');
@@ -638,7 +669,9 @@ export async function syncUpstream(get, previous, progress = () => {}, scope='al
     return [version,dex];
   }));
   const [nationalUsage,championNationalUsage]=await nationalStats(natures);
-  const next={...previous,schema:snapshotSchema,editionData:6,historical,investmentLimits:limits,battleOptions:readBattleOptions(base.species,formatSource),legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
+  const battleForms={champions:battleFormSources(species,doubles.species),national:battleFormSources(species,base.species)};
+  const formRequirements={champions:battleFormRequirements(battleForms.champions,doubles.species),national:battleFormRequirements(battleForms.national,base.species)};
+  const next={...previous,schema:snapshotSchema,editionData,historical,battleForms,battleFormRequirements:formRequirements,investmentLimits:limits,battleOptions:readBattleOptions(base.species,formatSource),legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),sources:{...previous?.sources,pokeapi:supplement?.status || previous?.sources?.pokeapi},
     updated:new Date().toISOString(),commit,formats,nationalFormats,championNationalFormats,fieldRules,nationalUsage,championNationalUsage,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(doubles,descriptions,chinese,termNames,gameText,true),natures,...stats};
   if (supplement) {

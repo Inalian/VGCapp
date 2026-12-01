@@ -29,6 +29,10 @@ npm start
 
 ## 数据来源与致谢
 
+队伍管理通过顶部的「新增队伍」新建队伍、粘贴 Showdown 配置或在线浏览玩家公开队伍。应用每次打开时识别 Showdown 当前对应冠军实机的单打和双打赛制，再读取 [Showdown 官方公开队伍库](https://teams.pokemonshowdown.com/search/)。匿名浏览可分批查看每个赛制最新 20 支，预览后可以导入到本地。游戏内队伍码导入暂不可用。编辑已保存的队伍时，可以导出 Showdown 配置到剪贴板或删除队伍。
+
+「设置 → Showdown 登录」会打开官方队伍编辑器。可将编辑器的可读备份粘贴到「导入我的 Showdown 队伍」，将符合冠军实机赛制的队伍导入本地。队伍详情页的「上传到 Showdown」可以查看当前单打或双打赛制并复制配置，用于在官方队伍编辑器新建并保存单支队伍。登录、更多公开队伍和账户内保存均由 Showdown 网页处理。
+
 - 赛制、图鉴和招式池来自 [Pokémon Showdown](https://github.com/smogon/pokemon-showdown)。
 - 伤害和速度计算引擎来自 [Smogon Damage Calculator](https://github.com/smogon/damage-calc)。
 - 月度天梯数据由 [Smogon Usage Stats](https://github.com/smogon/usage-stats) 生成，应用从 [Smogon Stats](https://www.smogon.com/stats/) 同步。
