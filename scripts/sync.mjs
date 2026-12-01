@@ -1,6 +1,7 @@
 import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {syncUpstream} from '../src/upstream.js';
+import {syncChampionSnapshot} from './sync-champion-data.mjs';
 
 const path = resolve(process.env.VGC_SNAPSHOT || 'public/snapshot.json');
 const csvRoot = 'https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv';
@@ -19,6 +20,7 @@ const previous = await readFile(path,'utf8').then(JSON.parse).catch(error => {
 });
 const baseline = previous && process.argv.includes('--rebuild') ? {...previous,schema:0} : previous;
 const snapshot = await syncUpstream(request => fetch(upstreamUrl(request),{signal:AbortSignal.timeout(30000)}),baseline,console.log);
+await syncChampionSnapshot(snapshot);
 await mkdir(dirname(path),{recursive:true});
 await writeFile(`${path}.tmp`,JSON.stringify(snapshot));
 await rename(`${path}.tmp`,path);

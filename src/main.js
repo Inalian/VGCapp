@@ -3,7 +3,7 @@ import {investmentLimits,validInvestment} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
-import {championDetails,championRankings,modes,statsId,statsSources} from './battle-data.js';
+import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,statsId,statsSources} from './battle-data.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
@@ -12,7 +12,8 @@ import './style.css';
 
 const app = document.querySelector('#app');
 const syncSummary = document.querySelector('#sync-summary');
-const syncState = {running:false,pending:'',message:'',failed:false,results:{}};
+const dataUpdateDialog = document.querySelector('#data-update-dialog');
+const syncState = {running:false,pending:'',message:'',sources:[],completed:0,issues:{},results:{}};
 const syncSources={showdown:['Pokémon Showdown','规则与图鉴'],smogon:['Smogon','Showdown 天梯统计'],
   champions:['Pokémon Champions Battle Data','实机排位统计'],pokeapi:['PokéAPI','补充译名与游戏说明'],engine:['Smogon 伤害引擎','计算机制与环境控件']};
 const axes = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
@@ -26,7 +27,7 @@ const emptyPoints = () => Object.fromEntries(axes.map(axis => [axis, 0]));
 let generation = engine.api.Generations.get(0);
 let {abilityControls,fieldInputs,hazardFields,pokemonInputs,screenFields,sideInputs,spikeLayers,supportedField,supportedSide,environmentSources,disabledEnvironment}=calculationSettings(0);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', statsSource:'champions', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:'gardevoir',dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{source:'champions',mode:'doubles'}};
+const state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', statsSource:'champions', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:defaultDexSpecies,dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{source:'champions',mode:'doubles'}};
 const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
 const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
@@ -43,10 +44,9 @@ const championCache={doubles:{details:{}},singles:{details:{}}};
 const championPending=new Map();
 const championErrors=new Map();
 const cacheAge=12*60*60*1000;
-const defaultCalcSpecies=['incineroar','rillaboom'];
-const championPresetPrefetch=12;
+
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
-const settings = {theme:'green',showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:true,
+const settings = {theme:'green',nightMode:true,showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:true,
   speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{}};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
@@ -54,6 +54,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('vgc-settings'));
   settings.initialized=saved?.initialized ?? Boolean(saved);
   if (Object.hasOwn(themes,saved?.theme)) settings.theme=saved.theme;
+  settings.nightMode=saved?.nightMode!==false;
   settings.weeklySync=saved?.weeklySync===true;
   settings.showNational=saved?.showNational===true;
   settings.typeIcons=saved?.typeIcons===true;
@@ -67,7 +68,7 @@ try {
     if (typeof saved?.syncChecks?.[key]==='number') settings.syncChecks[key]=saved.syncChecks[key];
   }
 } catch { /* Keep the default theme and roster. */ }
-document.documentElement.dataset.theme=settings.theme;
+applyAppearance();
 const editor = document.querySelector('#calc-editor');
 const editorContent = document.querySelector('#editor-content');
 const effectPicker = document.querySelector('#effect-picker');
@@ -225,11 +226,7 @@ function calcReport() {
   return usageForFormat(reports?.[state.mode],format);
 }
 const reportFor = (source,mode) => source==='showdown'?usageForFormat(data.usage?.[mode],data.formats?.[mode]):championCache[mode].ranking;
-function championSpecies(id) {
-  const mon=data?.species[id];
-  if (!mon?.mega) return id;
-  return [mon.preMega,mon.base].find(value=>value && value!==id && data.species[value]?.champions) || id;
-}
+const championSpecies=id=>championStatsSpecies(data,id);
 function championStatsEntry(mode,id) {
   const {details,ranking}=championCache[mode];
   const entry=details[championSpecies(id)];
@@ -696,6 +693,7 @@ function renderSettings() {
     <section class="panel settings-panel"><h2>外观</h2>
       <div class="theme-options" role="group" aria-label="主题色">${Object.entries(themes).map(([key,label])=>
         `<button data-theme-option="${key}" aria-pressed="${key===settings.theme}"><span class="swatch swatch-${key}" aria-hidden="true"></span>${label}</button>`).join('')}</div>
+      <label class="setting-row"><span>深色模式</span><input id="night-mode" type="checkbox" ${settings.nightMode?'checked':''}></label>
       <label class="setting-row"><span>用图标显示属性</span><input id="type-icons" type="checkbox" ${settings.typeIcons?'checked':''}></label>
       <label class="setting-row"><span>用图标显示星晶</span><input id="stellar-icons" type="checkbox" ${settings.stellarIcons?'checked':''}></label>
       <button class="setting-link" type="button" data-open-launcher-icon aria-haspopup="dialog">应用图标</button>
@@ -717,10 +715,12 @@ function renderSettings() {
         <label class="setting-row"><span>常用速度配置门槛</span><span class="setting-value"><input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage}" aria-describedby="speed-min-usage-hint"> %</span></label>
         <small id="speed-min-usage-hint">同一只宝可梦的速度点数和性格修正组合达到此使用占比时，列入 Showdown 常用配置。</small>
       </div></section>
-    <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据同步</h2><button data-sync="all">同步全部数据</button></div>
+    <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
       <label class="setting-row"><span>每周执行同步</span><input id="weekly-sync" type="checkbox" ${settings.weeklySync?'checked':''}></label>
-      <div id="sync-diagnostics"></div><p id="sync-detail" class="subtle" role="status"></p></section>
-    <button class="panel setting-link settings-about" type="button" data-open-about aria-haspopup="dialog" aria-controls="about-dialog">关于</button>
+      <div id="sync-diagnostics"></div></section>
+    <button class="panel setting-link settings-shortcut" type="button" data-check-update aria-haspopup="dialog" aria-controls="app-update-dialog">更新</button>
+    <button class="panel setting-link settings-shortcut" type="button" data-open-help aria-haspopup="dialog" aria-controls="help-dialog">帮助</button>
+    <button class="panel setting-link settings-shortcut" type="button" data-open-about aria-haspopup="dialog" aria-controls="about-dialog">关于</button>
   </div>`;
   renderSyncStatus();
 }
@@ -731,28 +731,60 @@ const syncTime = stamp => {
   return stamp?`${localDay(date)} ${date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}`:'暂无';
 };
 
+function smogonUpdateLines(snapshot,updatedOnly=false) {
+  const groups=[
+    ['冠军','冠军','formats','usage'],
+    ['冠军','全国','championNationalFormats','championNationalUsage'],
+    ['Gen9','全国','nationalFormats','nationalUsage'],
+  ];
+  return groups.flatMap(([rule,scope,formats,reports])=>{
+    const months=['singles','doubles'].map(mode=>{
+      const report=usageForFormat(snapshot?.[reports]?.[mode],snapshot?.[formats]?.[mode]);
+      if (!report || updatedOnly && report.stale) return '';
+      return report.month+(report.stale?'（缓存）':'');
+    });
+    if (updatedOnly && !months.some(Boolean)) return [];
+    return rule+' · '+scope+'　单打 '+(months[0] || '—')+' · 双打 '+(months[1] || '—');
+  });
+}
+
+function renderDataUpdate() {
+  if (!dataUpdateDialog.open) return;
+  const {sources,completed,running,pending,message,issues,results}=syncState;
+  const progress=dataUpdateDialog.querySelector('progress');
+  progress.max=sources.length;
+  progress.value=completed;
+  dataUpdateDialog.querySelector('[data-update-count]').textContent=completed+' / '+sources.length;
+  const summary=dataUpdateDialog.querySelector('[data-data-update-status]');
+  const issueCount=Object.keys(issues).length;
+  summary.textContent=running?message || '正在准备更新…':
+    issueCount?Object.values(issues).filter(state=>state==='failed').length===sources.length?'数据更新失败。':'部分数据未能完整更新。':'数据更新完成。';
+  summary.classList.toggle('data-update-warning',!running && issueCount>0);
+  dataUpdateDialog.querySelector('.data-update-sources').innerHTML=sources.map((key,i)=>{
+    const state=issues[key] || (key===pending?'working':i<completed?'done':'waiting');
+    const label={failed:'更新失败',partial:'有未更新数据',working:'更新中',done:'已完成',waiting:'等待更新'}[state];
+    const detail=results[key]?.replace(/^更新失败 · /,'');
+    return `<li data-update-source="${key}"><div><strong>${syncSources[key][0]}</strong>${detail?`<small>${escape(detail)}</small>`:''}</div><span data-state="${state}">${label}</span></li>`;
+  }).join('');
+  dataUpdateDialog.querySelector('form button').textContent=running?'后台更新':'关闭';
+}
+
 function renderSyncStatus() {
+  renderDataUpdate();
   const championUpdate=Math.max(...Object.values(championCache).map(cache=>cache.ranking?.updated || 0));
   const lastUpdate=Math.max(championUpdate,...Object.values(settings.syncTimes));
-  syncSummary.textContent=syncState.running?'同步中…':syncState.failed?(lastUpdate?'同步有异常 · 本地数据':'同步失败'):lastUpdate?`同步 ${syncTime(lastUpdate).slice(5)}`:'暂无同步数据';
+  syncSummary.textContent=syncState.running?'同步中…':Object.keys(syncState.issues).length?(lastUpdate?'同步有异常 · 本地数据':'同步失败'):lastUpdate?`同步 ${syncTime(lastUpdate).slice(5)}`:'暂无同步数据';
   const diagnostics=document.querySelector('#sync-diagnostics');
   if (!diagnostics) return;
   const focused=document.activeElement?.dataset;
   document.querySelector('[data-sync="all"]').disabled=syncState.running;
-  const ladder=(label,table,formats)=>{
-    const rows=['singles','doubles'].flatMap(mode=>{
-      const report=usageForFormat(data?.[table]?.[mode],data?.[formats]?.[mode]);
-      return report?.month?[`${modes[mode]} ${report.month}${report.stale?'（缓存）':''}`]:[];
-    });
-    return rows.length?[`${label} · ${rows.join(' · ')}`]:[];
-  };
   const championStatus=mode=>{
     const date=championCache[mode].ranking?.updated;
     return date?localDay(new Date(date)).slice(0,7):'暂无统计';
   };
   const statusLines={
     showdown:[data?.commit?.slice(0,7) || '暂无数据'],
-    smogon:[...ladder('冠军','usage','formats'),...ladder('Gen9 全国','nationalUsage','nationalFormats'),...ladder('冠军全国','championNationalUsage','championNationalFormats')],
+    smogon:smogonUpdateLines(data),
     champions:[`单打 ${championStatus('singles')}`,`双打 ${championStatus('doubles')}`],
     pokeapi:[],engine:[`v${engine.version}`],
   };
@@ -761,12 +793,10 @@ function renderSyncStatus() {
     const lines=[...statusLines[key],`更新 ${syncTime(updated)}`];
     if (settings.syncChecks[key] && settings.syncChecks[key]!==updated) lines.push(`上次检查 ${syncTime(settings.syncChecks[key])}`);
     if (syncState.results[key]) lines.push(syncState.results[key]);
-    return `<div class="sync-source"><div><strong>${label}</strong><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div><div class="sync-source-actions"><button data-sync="${key}" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'更新'}</button></div></div>`;
+    return `<div class="sync-source"><div><strong>${label}</strong><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div><div class="sync-source-actions"><button data-sync="${key}" aria-haspopup="dialog" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'更新'}</button></div></div>`;
   }).join('');
   if (focused?.sync && !syncState.running) diagnostics.querySelector(`[data-sync="${focused.sync}"]`)?.focus({preventScroll:true});
-  const detail=document.querySelector('#sync-detail');
-  detail.textContent=syncState.message;
-  detail.hidden=!syncState.message;
+
 }
 
 function saveSettings() {
@@ -774,8 +804,7 @@ function saveSettings() {
 }
 
 function applySettings() {
-  document.documentElement.dataset.theme=settings.theme;
-  updateThemeBackground();
+  applyAppearance();
   saveSettings();
   document.querySelectorAll('[data-national]').forEach(input=>{input.checked=settings.showNational;});
   const dexToggle=document.querySelector('[data-dex-national]');
@@ -786,13 +815,13 @@ function applySettings() {
   if (picker.open) pickerList(pickerSearch.value);
 }
 
-function updateThemeBackground() {
-  const canvas=getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim();
+function applyAppearance() {
+  const root=document.documentElement;
+  root.dataset.theme=settings.theme;
+  root.dataset.colorMode=settings.nightMode?'dark':'light';
+  const canvas=getComputedStyle(root).getPropertyValue('--canvas').trim();
   if (canvas) document.querySelector('meta[name="theme-color"]').content=canvas;
 }
-
-updateThemeBackground();
-matchMedia('(prefers-color-scheme:dark)').addEventListener('change',updateThemeBackground);
 
 function pokemon(i) {
   const side = state.sides[i];
@@ -1838,9 +1867,7 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
       if (ranking) {
         cache.ranking=await championRankings(request,mode);
       } else {
-        const {season,regulation,dataVersion}=cache.ranking || {};
-        const details=await championDetails(request,mode,key,data.natures,investmentLimits(data,'champions'));
-        cache.details[key]={data:details,updated:Date.now(),season,regulation,dataVersion};
+        cache.details[key]=await championCacheEntry(request,mode,key,data,cache.ranking);
       }
       await stored(cache,`champions/${mode}`).catch(()=>{throw new Error('离线缓存写入失败');});
     } catch (err) {
@@ -1857,9 +1884,7 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
 
 async function syncChampionMode(mode) {
   await loadChampion(mode,'ranking',true,true);
-  const ranked=championCache[mode].ranking.rankings.slice(0,championPresetPrefetch).map(row=>row.id);
-  const ids=new Set([...defaultCalcSpecies,state.dexId,...state.sides.map(side=>side.id),...ranked]
-    .filter(Boolean).map(championSpecies).filter(id=>data.species[id]?.legal[mode]));
+  const ids=championPresetIds(data,mode,championCache[mode].ranking,[state.dexId,...state.sides.map(side=>side.id)]);
   let missing=0;
   for (const id of ids) {
     await loadChampion(mode,id,false,true).catch(()=>{missing++;});
@@ -1897,7 +1922,14 @@ document.addEventListener('click', event => {
     window.scrollTo(0,0);
     return;
   }
-  if (d.sync) {void syncData(d.sync==='all'?Object.keys(syncSources):[d.sync]);return;}
+  if (d.sync) {void syncData(d.sync==='all'?Object.keys(syncSources):[d.sync],'manual');return;}
+  if (d.checkUpdate!==undefined) {void checkAppUpdate();return;}
+  if (d.openHelp!==undefined) {
+    const help=document.querySelector('#help-dialog');
+    help.querySelectorAll('details[open]').forEach(question=>{question.open=false;});
+    help.showModal();
+    return;
+  }
   if (d.openAbout!==undefined) {document.querySelector('#about-dialog').showModal();return;}
   if (!data) return;
   if (d.useMechanic) {
@@ -2241,6 +2273,7 @@ document.addEventListener('change', event => {
     applySettings();
     return;
   }
+  if (e.id==='night-mode') {settings.nightMode=e.checked;applyAppearance();saveSettings();return;}
   if (e.id==='type-icons') {settings.typeIcons=e.checked;applySettings();return;}
   if (e.id==='stellar-icons') {settings.stellarIcons=e.checked;applySettings();return;}
   if (e.id==='hide-status-moves') {settings.hideStatusMoves=e.checked;saveSettings();return;}
@@ -2320,11 +2353,74 @@ async function request(url, options) {
   return response.json();
 }
 
+const appUpdateDialog=document.querySelector('#app-update-dialog');
+const appVersion=__APP_VERSION__;
+const releasePage='https://github.com/Inalian/VGCapp/releases';
+const releaseVersion=/^v?((\d{1,6})\.(\d{1,6})\.(\d{1,6}))$/;
+let checkingAppUpdate=false;
+
+async function checkAppUpdate() {
+  if (!appUpdateDialog.open) appUpdateDialog.showModal();
+  if (checkingAppUpdate) return;
+  checkingAppUpdate=true;
+  const status=appUpdateDialog.querySelector('[data-update-status]');
+  const retry=appUpdateDialog.querySelector('[data-check-update]');
+  const download=appUpdateDialog.querySelector('[data-update-download]');
+  const releases=appUpdateDialog.querySelector('[data-update-releases]');
+  appUpdateDialog.querySelector('[data-current-version]').textContent=appVersion;
+  retry.hidden=download.hidden=releases.hidden=true;
+  releases.href=releasePage;
+  status.textContent='正在检查 GitHub 发布…';
+  try {
+    let release, websiteOnly=false;
+    try {
+      release=await request('/upstream/app-release',{signal:AbortSignal.timeout(8000)});
+      if (!releaseVersion.test(release?.tag_name) || release.draft || release.prerelease) throw new Error('Invalid release');
+    } catch {
+      release=await request('/upstream/app-release-tag',{signal:AbortSignal.timeout(12000)});
+      websiteOnly=true;
+    }
+    const latest=releaseVersion.exec(release?.tag_name);
+    if (!latest) throw new Error('Invalid release tag');
+    const installed=appVersion.split('.').map(Number);
+    const difference=latest.slice(2).map((part,i)=>Number(part)-installed[i]).find(Boolean) || 0;
+    if (difference<=0) {
+      status.textContent='当前已是最新版本。';
+      return;
+    }
+
+    releases.href=releasePage+'/tag/'+release.tag_name;
+    if (websiteOnly) {
+      status.textContent='发现新版本 '+latest[1]+'。请在 GitHub 发布页下载 APK 后确认安装。';
+      releases.hidden=false;
+      return;
+    }
+
+    const expectedName='vgc-companion-'+latest[1]+'.apk';
+    const downloadRoot=releasePage+'/download/'+release.tag_name+'/';
+    const assets=(Array.isArray(release.assets)?release.assets:[]).filter(asset=>
+      /^vgc-companion[-a-z0-9._]*\.apk$/i.test(asset?.name) && asset.browser_download_url===downloadRoot+asset.name);
+    const apk=assets.find(asset=>asset.name===expectedName) || (assets.length===1?assets[0]:null);
+    if (!apk) {
+      status.textContent='发现新版本 '+latest[1]+'，可用 APK 尚未发布。';
+      releases.hidden=false;
+      return;
+    }
+    status.textContent='发现新版本 '+latest[1]+'。请在浏览器下载 APK 后确认安装。';
+    download.href=apk.browser_download_url;
+    download.hidden=false;
+  } catch {
+    status.textContent='无法读取 GitHub 发布信息，请稍后重试。';
+    retry.hidden=releases.hidden=false;
+  } finally {
+    checkingAppUpdate=false;
+  }
+}
+
 async function syncSource(source) {
   const label=syncSources[source][0];
   syncState.pending=source;
   syncState.message=`正在更新 ${label}…`;
-  delete syncState.results[source];
   const checked=Date.now();
   settings.syncChecks[source]=checked;
   renderSyncStatus();
@@ -2358,7 +2454,7 @@ async function syncSource(source) {
       paintVisibleStats();
       if (results.every(result=>result.status==='rejected')) throw results[0].reason;
       if (results.some(result=>result.status==='rejected' || result.value)) {
-        syncState.failed=true;
+        syncState.issues[source]='partial';
         syncState.results[source]='部分榜单或配置未能更新';
       }
     } else {
@@ -2371,37 +2467,46 @@ async function syncSource(source) {
           usageFor(get,data.formats,data.natures,data.usage,data.investmentLimits),
           usageFor(get,data.nationalFormats || {},data.natures,data.nationalUsage,data.investmentLimits),
           usageFor(get,data.championNationalFormats || {},data.natures,data.championNationalUsage,data.investmentLimits)]);
-        const matchingReports=[[data.formats,stats],[data.nationalFormats,national],[data.championNationalFormats,championNational]]
-          .flatMap(([formats,result])=>Object.entries(formats || {}).map(([mode,format])=>usageForFormat(result.usage[mode],format)).filter(Boolean));
-        if (!matchingReports.some(report=>!report.stale)) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
         next={...data,...stats,nationalUsage:national.usage,championNationalUsage:championNational.usage,updated:new Date().toISOString()};
-        if (matchingReports.some(report=>report.stale)) {
-          syncState.results[source]='部分赛制沿用本地月报';
-        }
+        const updatedLines=smogonUpdateLines(next,true);
+        if (!updatedLines.length) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
+        syncState.results[source]=['已更新：',...updatedLines].join('\n');
       } else if (source==='pokeapi') next=await syncPokeApi(get,data);
       else next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();},'showdown');
       updateData(next);
       try {await stored(next);}
       catch {
-        syncState.failed=true;
+        syncState.issues[source]='partial';
         syncState.results[source]='离线缓存写入失败 · 本次更新仅在当前会话有效';
         return;
       }
     }
     settings.syncTimes[source]=checked;
   } catch (err) {
-    syncState.failed=true;
+    syncState.issues[source]='failed';
     syncState.results[source]=`更新失败 · ${err.message}`;
   } finally {saveSettings();}
 }
 
-async function syncData(sources) {
+async function syncData(sources,trigger='background') {
   if (syncState.running || !sources.length) return;
-  syncState.running=true;
-  syncState.failed=false;
+  Object.assign(syncState,{running:true,pending:'',message:'',sources,completed:0,issues:{}});
+  for (const source of sources) delete syncState.results[source];
+  if (trigger!=='background') {
+    dataUpdateDialog.querySelector('h2').textContent=trigger==='first-run'?'首次数据更新':'数据更新';
+    dataUpdateDialog.showModal();
+  }
+  renderSyncStatus();
   try {
-    for (const source of sources) await syncSource(source);
+    for (const source of sources) {
+      await syncSource(source);
+      syncState.completed++;
+    }
   } finally {
+    if (trigger==='first-run') {
+      settings.initialized=true;
+      saveSettings();
+    }
     Object.assign(syncState,{running:false,pending:'',message:''});
     renderSyncStatus();
     scheduleWeeklySync();
@@ -2436,12 +2541,12 @@ try {
     stored().catch(()=>null),request('/snapshot.json').catch(()=>null),
     ...Object.keys(modes).map(async mode=>{
       const saved=await stored(null,`champions/${mode}`).catch(()=>null);
-      if (Array.isArray(saved?.ranking?.rankings)) championCache[mode].ranking=saved.ranking;
-      if (saved?.details && typeof saved.details==='object') championCache[mode].details=saved.details;
+      mergeChampionCache(championCache[mode],saved);
     }),
   ]);
   if (!validSnapshot(cached)) cached=null;
   if (!validSnapshot(bundled)) bundled=null;
+  for (const mode of Object.keys(modes)) mergeChampionCache(championCache[mode],bundled?.championBattleData?.[mode]);
   const bundledEdition=bundled?.editionData || 0;
   if (cached && bundled && (cached.editionData || 0)<bundledEdition && cached.commit===bundled.commit) {
     cached.editionData=bundled.editionData;
@@ -2488,11 +2593,7 @@ try {
   else app.innerHTML='<p>图鉴数据尚未就绪，请在设置中同步 Pokémon Showdown。</p>';
   renderSyncStatus();
 }
-if (!settings.initialized) {
-  settings.initialized=true;
-  saveSettings();
-  void syncData(Object.keys(syncSources));
-}
+if (!settings.initialized) void syncData(Object.keys(syncSources),'first-run');
 document.addEventListener('visibilitychange',scheduleWeeklySync);
 window.addEventListener('online',scheduleWeeklySync);
 scheduleWeeklySync();

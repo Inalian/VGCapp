@@ -41,6 +41,37 @@ export function normalizeChampionRows(rows, natures, limits=investmentLimits(nul
   return report;
 }
 
+export const defaultDexSpecies='gardevoir';
+export const defaultCalcSpecies=['incineroar','rillaboom'];
+
+export function championStatsSpecies(snapshot,id) {
+  const mon=snapshot?.species[id];
+  if (!mon?.mega) return id;
+  return [mon.preMega,mon.base].find(value=>value && value!==id && snapshot.species[value]?.champions) || id;
+}
+
+export function championPresetIds(snapshot,mode,ranking,otherIds=[defaultDexSpecies]) {
+  const ranked=ranking.rankings.slice(0,12).map(row=>row.id);
+  return new Set([...defaultCalcSpecies,...otherIds,...ranked]
+    .filter(Boolean).map(id=>championStatsSpecies(snapshot,id)).filter(id=>snapshot.species[id]?.legal[mode]));
+}
+
+export async function championCacheEntry(request,mode,id,snapshot,ranking) {
+  const {season,regulation,dataVersion}=ranking || {};
+  const data=await championDetails(request,mode,id,snapshot.natures,investmentLimits(snapshot,'champions'));
+  return {data,updated:Date.now(),season,regulation,dataVersion};
+}
+
+export function mergeChampionCache(cache,stored) {
+  if (Array.isArray(stored?.ranking?.rankings)) {
+    const stamp=ranking=>ranking.generatedAt || ranking.updated;
+    if (!cache.ranking || stamp(stored.ranking)>stamp(cache.ranking)) cache.ranking=stored.ranking;
+  }
+  for (const [id,entry] of Object.entries(stored?.details || {})) {
+    if (entry?.data && entry.updated>(cache.details[id]?.updated || 0)) cache.details[id]=entry;
+  }
+}
+
 export async function championRankings(request,mode) {
   const payload=await request(`/upstream/battle-data/rankings/${apiMode(mode)}`);
   if (!Array.isArray(payload.rankings)) throw new Error('冠军榜单格式有误');

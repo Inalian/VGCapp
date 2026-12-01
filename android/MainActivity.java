@@ -94,6 +94,8 @@ public class MainActivity extends Activity {
     }
 
     private static String upstreamUrl(String path) {
+        if (path.equals("/upstream/app-release-tag")) return "https://github.com/Inalian/VGCapp/releases/latest";
+        if (path.equals("/upstream/app-release")) return "https://api.github.com/repos/Inalian/VGCapp/releases/latest";
         if (path.equals("/upstream/calc/latest")) return "https://registry.npmjs.org/@smogon%2fcalc/latest";
         if (path.matches("/upstream/calc/[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}\\.tgz")) {
             return "https://registry.npmjs.org/@smogon/calc/-/calc-" + path.substring("/upstream/calc/".length());
@@ -150,6 +152,18 @@ public class MainActivity extends Activity {
                 connection.setRequestProperty("Accept", "application/x-git-upload-pack-advertisement");
             }
             int status = connection.getResponseCode();
+            if (path.equals("/upstream/app-release-tag")) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                String prefix = "https://github.com/Inalian/VGCapp/releases/tag/";
+                String tag = location != null && location.startsWith(prefix) ? location.substring(prefix.length()) : "";
+                if (status < 300 || status >= 400 || !tag.matches("v?[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")) {
+                    return error(502, "Release Tag Unavailable");
+                }
+                byte[] json = ("{\"tag_name\":\"" + tag + "\"}").getBytes(StandardCharsets.UTF_8);
+                return new WebResourceResponse("application/json", "UTF-8", 200, "OK",
+                        Collections.singletonMap("Cache-Control", "no-store"), new ByteArrayInputStream(json));
+            }
             if (status != 200) {
                 connection.disconnect();
                 if (status == 404) return error(404, "Not Found");

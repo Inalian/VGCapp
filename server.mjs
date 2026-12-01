@@ -19,6 +19,8 @@ function update() {
 }
 
 function upstreamUrl(route) {
+  if (route==='/upstream/app-release-tag') return 'https://github.com/Inalian/VGCapp/releases/latest';
+  if (route==='/upstream/app-release') return 'https://api.github.com/repos/Inalian/VGCapp/releases/latest';
   if (route==='/upstream/calc/latest') return 'https://registry.npmjs.org/@smogon%2fcalc/latest';
   const calcRelease=/^\/upstream\/calc\/(\d{1,5}\.\d{1,5}\.\d{1,5}\.tgz)$/.exec(route);
   if (calcRelease) return `https://registry.npmjs.org/@smogon/calc/-/calc-${calcRelease[1]}`;
@@ -53,7 +55,15 @@ createServer(async (req,res) => {
     if (route.startsWith('/upstream/')) {
       const remote=upstreamUrl(route);
       if (!remote) {res.writeHead(404).end();return;}
-      const response=await fetch(remote,{redirect:'error',signal:AbortSignal.timeout(30000)});
+      const releaseTag=route==='/upstream/app-release-tag';
+      const response=await fetch(remote,{redirect:releaseTag?'manual':'error',signal:AbortSignal.timeout(releaseTag?12000:30000)});
+      if (releaseTag) {
+        const tag=/^https:\/\/github\.com\/Inalian\/VGCapp\/releases\/tag\/(v?\d{1,6}\.\d{1,6}\.\d{1,6})$/.exec(response.headers.get('location') || '')?.[1];
+        await response.body?.cancel();
+        if (!tag || response.status<300 || response.status>=400) {res.writeHead(502).end();return;}
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({tag_name:tag}));
+        return;
+      }
       res.writeHead(response.status,{'Content-Type':response.headers.get('content-type') || 'text/plain','Cache-Control':'no-store'});
       if (response.body) await pipeline(Readable.fromWeb(response.body),res);
       else res.end();

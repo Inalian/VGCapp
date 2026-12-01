@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-color-mode="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,6 +33,71 @@
     <div id="effect-choices"></div>
   </dialog>
   <dialog id="dex-resource-detail" aria-label="图鉴详情"><div id="dex-resource-content"></div></dialog>
+  <dialog id="data-update-dialog" aria-labelledby="data-update-title">
+    <div class="data-update-body">
+      <h2 id="data-update-title">数据更新</h2>
+      <div class="data-update-progress">
+        <progress aria-label="数据更新进度" max="1" value="0"></progress>
+        <span data-update-count aria-hidden="true"></span>
+      </div>
+      <p data-data-update-status role="status"></p>
+      <ul class="data-update-sources" aria-label="数据更新项目"></ul>
+      <form method="dialog"><button autofocus>后台更新</button></form>
+    </div>
+  </dialog>
+  <dialog id="app-update-dialog" aria-labelledby="app-update-title">
+    <div class="editor-bar">
+      <form method="dialog"><button autofocus>关闭</button></form>
+      <h2 id="app-update-title">应用更新</h2>
+    </div>
+    <div class="app-update-body">
+      <p class="subtle">当前版本 <span data-current-version></span></p>
+      <p data-update-status role="status"></p>
+      <div class="app-update-actions">
+        <button type="button" data-check-update hidden>重试</button>
+        <a data-update-download hidden>下载 APK</a>
+        <a data-update-releases href="https://github.com/Inalian/VGCapp/releases" hidden>查看 GitHub 发布</a>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="editor-bar">
+      <form method="dialog"><button autofocus>关闭</button></form>
+      <h2 id="help-title">帮助</h2>
+    </div>
+    <div class="help-questions" aria-label="常见问题">
+      <details>
+        <summary>无法更新数据</summary>
+        <p>图鉴、计算引擎和统计数据通过 GitHub、npm、Smogon、Pokémon Champions Battle Data 等上游服务更新。</p>
+        <p>请确认网络能够访问相应服务，再重试失败的数据项。更新失败时，应用继续使用本地数据。</p>
+      </details>
+      <details>
+        <summary>Pokémon Showdown 和 Smogon</summary>
+        <p>Pokémon Showdown 是开源的在线宝可梦对战模拟器，为本应用提供赛制、图鉴和招式数据。线上对战由 Showdown 自己的对战引擎结算。</p>
+        <p>Smogon 是宝可梦竞技对战社区，制定部分在 Showdown 上运行的竞技赛制，并发布天梯使用率统计。Smogon 也维护 Showdown 的官方网页伤害计算器。本应用使用这套计算器的引擎 @smogon/calc 计算伤害和速度。</p>
+      </details>
+      <details>
+        <summary>冠军和 Gen9 规则引擎</summary>
+        <p>两套规则共用 Smogon 的伤害计算引擎。冠军规则按《宝可梦 冠军》的机制计算，使用能力点数。</p>
+        <p>Gen9 规则以第九世代为基础，使用努力值。本应用的 Gen9 全国模式可模拟太晶化，也可在条件满足时计算第八世代的极巨化、超极巨化和第七世代的 Z 招式。对战中能否使用这些机制，以具体赛制为准。</p>
+      </details>
+      <details>
+        <summary>冠军和全国图鉴</summary>
+        <p>冠军图鉴对应《宝可梦 冠军》实机的收录范围。</p>
+        <p>全国图鉴使用 Pokémon Showdown 的基础图鉴和跨世代招式学习记录。对未收录于冠军图鉴的宝可梦，图鉴页默认展示最近收录它的正作资料，招式池可切换到「全国」。</p>
+      </details>
+      <details>
+        <summary>伤害计算器如何计算？</summary>
+        <p>伤害公式沿用 Smogon 的计算引擎，宝可梦和招式数据来自 Pokémon Showdown。</p>
+        <p>双打中，范围招式默认按命中两名对手计算，结果显示对当前目标造成的伤害。</p>
+      </details>
+      <details>
+        <summary>冠军速度线如何计算？</summary>
+        <p>速度线用 Smogon 引擎计算 50 级宝可梦在不同性格、能力点数和速度等级下的实战速度。</p>
+        <p>启用「特性」后，会纳入该宝可梦可用、且引擎判定会改变速度的特性，并按天气、场地或触发状态分别计算。也可以加入顺风、麻痹和指定道具的影响。</p>
+      </details>
+    </div>
+  </dialog>
   <dialog id="about-dialog" aria-labelledby="about-title">
     <div class="editor-bar">
       <form method="dialog"><button aria-label="关闭关于">关闭</button></form>
@@ -43,11 +108,11 @@
         <h3>冠军对战助手</h3>
         <dl class="about-project">
           <dt>开发者</dt><dd>艾娜莲</dd>
-          <dt>项目 GitHub</dt><dd>暂不公开</dd>
+          <dt>项目 GitHub</dt><dd><a href="https://github.com/Inalian/VGCapp">Inalian/VGCapp</a></dd>
         </dl>
       </section>
       <section>
-        <h3>数据同步</h3>
+        <h3>数据更新</h3>
         <p>应用内置基础图鉴和计算引擎，安装后即可离线使用。在设置中可分别同步图鉴、统计和计算引擎。数据来自各上游公开渠道，下载后保存在设备上。</p>
         <p>只要上游接口和数据格式仍然兼容，图鉴、统计和计算引擎都可通过同步更新，无需重新安装 APK。同步失败时，应用继续使用已有数据。上游变更超出当前版本的支持范围时，需要更新应用。</p>
       </section>
