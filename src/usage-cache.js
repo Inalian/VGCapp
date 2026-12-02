@@ -5,7 +5,7 @@ const sources=[
 ];
 
 export function usageForFormat(report, format) {
-  if (format?.id && report?.format===format.id && report.data) return report;
+  if (format?.id && report?.format===format.id && report.data && Object.keys(report.data).length) return report;
 }
 
 export function validUsage(report) {

@@ -46,6 +46,10 @@ export function pokemonPresets(stats, {limits, visibleRate, sortedRates, convert
   };
 }
 
+export function hasPokemonPresets(preset) {
+  return Boolean(preset && (preset.natures?.length || preset.spreads?.length || preset.joint?.length));
+}
+
 export function matchesPokemonPreset(nature, points, preset) {
   return Boolean(preset && (!preset.nature || nature===preset.nature) && axes.every(axis=>points[axis]===preset.points[axis]));
 }
@@ -63,6 +67,6 @@ export function renderPokemonRecommendations({slot, source, preset, nature, poin
       return alignmentButton+spreadButton;
     }).join('')}</div>`;
   }
-  return joint.map((row,index)=>button('joint',index,selected(row),`<b>${natureLabel(row.nature)}</b>${spreadRow(row)}`)).join('') ||
-    `<p class="subtle" role="status">${loading?'正在获取实机推荐配置…':'暂无本地推荐配置'}</p>`;
+  if (joint.length) return joint.map((row,index)=>button('joint',index,selected(row),`<b>${natureLabel(row.nature)}</b>${spreadRow(row)}`)).join('');
+  return loading?'<p class="subtle" role="status">正在获取实机推荐配置…</p>':'';
 }

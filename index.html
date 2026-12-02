@@ -7,7 +7,7 @@
   <title>冠军对战助手</title>
 </head>
 <body>
-  <header class="app-header"><div class="app-topline"><div class="header-team-bar"><button type="button" id="header-team-action" class="gear-button header-team-action" hidden></button><div class="header-team-dropdown" id="header-team-dropdown"><button type="button" id="header-team-trigger" class="team-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false"><span class="team-dropdown-label">选择当前队伍</span><svg class="team-dropdown-caret" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><div id="header-team-menu" class="team-dropdown-menu" role="listbox" aria-label="选择当前队伍" hidden></div></div></div><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button team-entry" data-page="teams" aria-label="队伍管理" title="队伍管理"><!-- Tabler Icons pokeball
+  <header class="app-header"><div class="app-topline"><div class="header-team-bar"><button type="button" id="header-team-action" class="gear-button header-team-action" hidden></button><div class="header-team-dropdown" id="header-team-dropdown"><button type="button" id="header-team-trigger" class="team-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false"><span class="result-name team-dropdown-label"><span>选择当前队伍</span></span><svg class="team-dropdown-caret" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><div id="header-team-menu" class="team-dropdown-menu" role="listbox" aria-label="选择当前队伍" hidden></div></div></div><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button team-entry" data-page="teams" aria-label="队伍管理" title="队伍管理"><!-- Tabler Icons pokeball
 MIT License
 
 Copyright (c) 2020-2026 Paweł Kuna
@@ -64,7 +64,7 @@ SOFTWARE.
       <form method="dialog"><button aria-label="关闭">关闭</button></form>
     </div>
     <div class="picker-search-bar">
-      <input type="search" id="picker-search" aria-label="搜索宝可梦" aria-controls="picker-results" placeholder="中文名或图鉴编号">
+      <input type="search" id="picker-search" aria-label="搜索宝可梦" aria-controls="picker-results" placeholder="搜索宝可梦">
       <button type="button" class="search-scope-toggle" data-picker-scope aria-controls="picker-results">冠军</button>
     </div>
     <div id="picker-results"></div>
@@ -75,12 +75,33 @@ SOFTWARE.
         <h2 id="effect-picker-title">选择选项</h2>
         <div class="effect-dialog-actions"><button id="zero-stage" data-stage-choice="0" hidden>置零</button><form method="dialog"><button aria-label="关闭选项">关闭</button></form></div>
       </div>
-      <label id="effect-search-row" class="search-label"><span id="effect-search-label">搜索道具</span><input id="effect-search" type="search" placeholder="名称"></label>
+      <div id="effect-search-row" class="effect-search-bar" hidden><input id="effect-search" type="search" aria-label="搜索道具" placeholder="搜索道具"></div>
       <div id="effect-move-sort" hidden></div>
     </div>
     <div id="effect-choices"></div>
   </dialog>
   <dialog id="dex-resource-detail" aria-label="图鉴详情"><div id="dex-resource-content"></div></dialog>
+  <dialog id="data-availability-dialog" aria-labelledby="data-availability-title">
+    <div class="data-update-body data-availability-body">
+      <h2 id="data-availability-title">数据状态提示</h2>
+      <ul class="data-update-sources data-availability-list" data-availability-items aria-label="过时或不可用数据项"></ul>
+      <div class="data-availability-sync" data-availability-sync hidden>
+        <div class="data-update-progress">
+          <progress aria-label="同步进度" max="1" value="0"></progress>
+          <span data-availability-count aria-hidden="true"></span>
+        </div>
+        <p data-availability-status role="status"></p>
+        <ul class="data-update-sources" data-availability-sync-sources aria-label="同步进度与结果"></ul>
+      </div>
+      <div class="data-availability-footer">
+        <label class="toggle"><input type="checkbox" id="data-availability-dismiss">不再提示</label>
+        <div class="data-availability-actions">
+          <button type="button" data-availability-resync>重新同步</button>
+          <form method="dialog"><button type="submit">关闭</button></form>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <dialog id="data-update-dialog" aria-labelledby="data-update-title">
     <div class="data-update-body">
       <h2 id="data-update-title">数据更新</h2>
@@ -196,9 +217,9 @@ SOFTWARE.
     <div class="launcher-icon-footer"><small data-icon-status role="status"></small><button type="button" data-icon-apply disabled>应用图标</button></div>
   </dialog>
   <dialog id="launcher-color-editor" aria-labelledby="launcher-color-title">
-    <div class="editor-bar">
-      <form method="dialog"><button aria-label="关闭背景色设置">关闭</button></form>
+    <div class="editor-bar dialog-heading">
       <h2 id="launcher-color-title">背景色</h2>
+      <form method="dialog"><button aria-label="关闭背景色设置">关闭</button></form>
     </div>
     <div class="launcher-color-body">
       <div class="launcher-color-presets" data-color-swatches></div>

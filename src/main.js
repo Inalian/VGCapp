@@ -4,12 +4,13 @@ import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
 import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,sameChampionReport,sameChampionSeason,statsId,statsSources,syncChampionDetails} from './battle-data.js';
+import {cleanFormatLabel,evaluateChampionMode,evaluateDataAvailability,evaluateSmogonSlot,hasChampionDetails,syncSourcesForIssues,usableChampionRanking} from './data-availability.js';
 import {nextBattleForm} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
-import {createChampionRecommendations,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
+import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
 import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
-import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
+import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
@@ -25,6 +26,8 @@ const headerTeamDropdown = document.querySelector('#header-team-dropdown');
 const headerTeamTrigger = document.querySelector('#header-team-trigger');
 const headerTeamMenu = document.querySelector('#header-team-menu');
 const dataUpdateDialog = document.querySelector('#data-update-dialog');
+const dataAvailabilityDialog = document.querySelector('#data-availability-dialog');
+const availabilityDialogState = {synced:false};
 const syncState = {running:false,pending:'',message:'',sources:[],completed:0,issues:{},results:{}};
 const syncSources={showdown:['Pokémon Showdown','规则与图鉴'],smogon:['Smogon','Showdown 天梯统计'],
   champions:['Pokémon Champions Battle Data','实机排位统计'],pokeapi:['PokéAPI','补充译名与游戏说明'],engine:['Smogon 伤害引擎','计算机制与环境控件']};
@@ -61,7 +64,7 @@ const championErrors=new Map();
 
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
 const settings = {theme:'green',nightMode:true,showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:false,
-  speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{}};
+  speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{},dismissedDataIssues:[]};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
 try {
@@ -77,6 +80,7 @@ try {
   if (Number.isFinite(saved?.speedTop)) settings.speedTop=positiveInteger(saved.speedTop,2000);
   if (Number.isFinite(saved?.speedMinUsage)) settings.speedMinUsage=usageThreshold(saved.speedMinUsage);
   if (typeof saved?.minUsage==='number') settings.minUsage=usageThreshold(saved.minUsage);
+  if (Array.isArray(saved?.dismissedDataIssues)) settings.dismissedDataIssues=saved.dismissedDataIssues.filter(id=>typeof id==='string');
   for (const key of Object.keys(syncSources)) {
     if (typeof saved?.syncTimes?.[key]==='number') settings.syncTimes[key]=saved.syncTimes[key];
     if (typeof saved?.syncChecks?.[key]==='number') settings.syncChecks[key]=saved.syncChecks[key];
@@ -239,6 +243,10 @@ refreshEngineContext();
 
 const name = entry => entry.zh || entry.name || `图鉴编号 ${entry.num}`;
 const term = (row, fallback = '名称待补充') => row?.zh || row?.name || fallback;
+const scrollName = (html, className='', title='') =>
+  `<span class="result-name${className?` ${className}`:''}"${title?` title="${escape(title)}"`:''}><span class="result-name-track">${html}</span></span>`;
+const scrollText = (text, className='', tag='span') =>
+  `<span class="result-name${className?` ${className}`:''}" title="${escape(text)}"><${tag} class="result-name-track">${escape(text)}</${tag}></span>`;
 const natureName = value => term(data.natures[value.toLowerCase()],value);
 const fold = value => value.normalize('NFKC').trim().toLowerCase();
 const types = (entry,tera=false) => entry.types.map(type => {
@@ -260,20 +268,31 @@ function calcShowdownContext() {
   }
   return {format};
 }
-const reportFor = (source,mode) => source==='showdown'?usageForFormat(data.usage?.[mode],data.formats?.[mode]):championCache[mode].ranking;
+const reportFor = (source,mode) => source==='showdown'?usageForFormat(data?.usage?.[mode],data?.formats?.[mode]):usableChampionRanking(data,championCache,mode);
 const championSpecies=id=>championStatsSpecies(data,id);
 function championStatsEntry(mode,id) {
-  const {details,ranking}=championCache[mode];
-  const entry=details[championSpecies(id)];
+  const ranking=usableChampionRanking(data,championCache,mode);
+  if (!ranking) return undefined;
+  const entry=championCache[mode].details[championSpecies(id)];
   return sameChampionSeason(entry,ranking)?entry:undefined;
 }
 const statsFor = (source,mode,id) => source==='showdown'?reportFor(source,mode)?.data[id]:championStatsEntry(mode,id)?.data;
+const isBoardSourceAvailable = (source,mode) => Boolean(reportFor(source,mode));
+const anyUsageBoardAvailable = () => Boolean(data && ['doubles','singles'].some(mode=>isBoardSourceAvailable('champions',mode) || isBoardSourceAvailable('showdown',mode)));
 const championRecommendations=createChampionRecommendations({snapshot:()=>data,read:championStatsEntry,
   load:(mode,id)=>loadChampion(mode,id,false,true)});
 const localChampionStats = side => championRecommendations.read(state.mode,moveSetSpecies(side));
 const localShowdownStats = side => calcShowdownContext().report?.data[side.id];
+const isChampionCalcAvailable = () => hasChampionDetails(data,championCache,state.mode);
+const isShowdownCalcAvailable = () => Boolean(calcShowdownContext().report);
+const availableCalcStatSources = () => ['champions','showdown'].filter(source=>source==='champions'?isChampionCalcAvailable():isShowdownCalcAvailable());
+function effectivePreferredStats() {
+  const available=availableCalcStatSources();
+  return available.includes(state.preferredStats)?state.preferredStats:(available[0] || state.preferredStats);
+}
 const calcStats = side => (isChampionCalculator()?localChampionStats(side):undefined) || localShowdownStats(side);
-const recommendationStats = side => state.preferredStats==='champions'?localChampionStats(side):localShowdownStats(side);
+const statsForCalcSource = (side,source) => source==='champions'?localChampionStats(side):localShowdownStats(side);
+const recommendationStats = side => statsForCalcSource(side,effectivePreferredStats());
 const moveContext = () => `${state.rule}/${state.scope}/${state.mode}`;
 
 function currentMoveOverrides(side) {
@@ -481,10 +500,10 @@ function refreshMoves(side, {retain=false,preserveUnavailable=false}={}) {
   if (side.zOn && !resultMoveOptions(side).some(move=>move.z)) side.zOn=false;
 }
 
-function dexName(entry) {
+function dexNameParts(entry) {
   const text=name(entry);
   const start=text.search(/[（(]/u);
-  if (start<0) return `<span>${escape(text)}</span>`;
+  if (start<0) return {text,main:text,suffix:''};
   const expected=[];
   for (let i=start;i<text.length;i++) {
     const char=text[i];
@@ -494,11 +513,43 @@ function dexName(entry) {
       if (!expected.length) {
         const main=(text.slice(0,start)+text.slice(i+1)).trim();
         const suffix=text.slice(start+1,i).trim();
-        return `<span>${escape(main)}</span>${suffix?`<small class="dex-name-suffix" title="${escape(suffix)}">${escape(suffix)}</small>`:''}`;
+        return {text,main,suffix};
       }
     }
   }
-  return `<span>${escape(text)}</span>`;
+  return {text,main:text,suffix:''};
+}
+
+function dexName(entry, block=false) {
+  const {text,main,suffix}=dexNameParts(entry);
+  if (block) {
+    return `${scrollName(escape(main),'dex-name-main',main)}${suffix?`<small class="dex-name-suffix result-name" title="${escape(suffix)}"><span class="result-name-track">${escape(suffix)}</span></small>`:''}`;
+  }
+  const inner=`<span>${escape(main)}</span>${suffix?`<small class="dex-name-suffix">${escape(suffix)}</small>`:''}`;
+  return scrollName(inner,'',text);
+}
+
+function hasDexSpeciesStats(id,source,mode) {
+  if (!data?.species?.[id]?.champions || !isBoardSourceAvailable(source,mode)) return false;
+  if (source==='showdown') return Boolean(statsFor('showdown',mode,id));
+  if (statsFor('champions',mode,id)) return true;
+  const target=championSpecies(id);
+  return Boolean(usableChampionRanking(data,championCache,mode)?.rankings?.some(row=>championSpecies(row.id)===target));
+}
+
+function canOpenDexStats(id) {
+  return ['doubles','singles'].some(mode=>['champions','showdown'].some(source=>hasDexSpeciesStats(id,source,mode)));
+}
+
+function reconcileStatsContext(target) {
+  const context=target==='dex'?state.dexContext:state.board;
+  const valid=(source,mode)=>target==='dex'?hasDexSpeciesStats(state.dexId,source,mode):isBoardSourceAvailable(source,mode);
+  if (valid(context.source,context.mode)) return;
+  const altSource=context.source==='champions'?'showdown':'champions';
+  if (valid(altSource,context.mode)) {context.source=altSource;return;}
+  const altMode=context.mode==='doubles'?'singles':'doubles';
+  if (valid(context.source,altMode)) {context.mode=altMode;return;}
+  if (valid(altSource,altMode)) {context.mode=altMode;context.source=altSource;}
 }
 
 let dexAttackingSpecies;
@@ -535,7 +586,9 @@ function dexDetail() {
   const entry = data.species[state.dexId];
   const source = dexFor(entry);
   const pool=state.dexNationalMoves?entry.national?.pool || []:entry.pool;
-  const head=`<div class="detail-head"><small>#${entry.num}</small><div class="dex-title-row"><h2 class="dex-display-name">${dexName(entry)}</h2><button data-dex-stats>${state.dexStats?'图鉴数据':'冠军数据'}</button></div><div class="tokens">${types(entry)}${sourceBadge(entry.champions?'champions':'national',entry)}</div></div>`;
+  const statsAvailable=canOpenDexStats(state.dexId);
+  if (!statsAvailable && state.dexStats) state.dexStats=false;
+  const head=`<div class="detail-head"><small>#${entry.num}</small><div class="dex-title-row"><h2 class="dex-display-name">${dexName(entry,true)}</h2><button type="button" data-dex-stats ${statsAvailable?'':'disabled'}>${state.dexStats?'图鉴数据':'冠军数据'}</button></div><div class="tokens">${types(entry)}${sourceBadge(entry.champions?'champions':'national',entry)}</div></div>`;
   if (state.dexStats) return head + `<div id="dex-statistics">${dexStatistics()}</div>`;
   const poolChoice=dexPoolChoice(entry);
   return head+`
@@ -546,7 +599,7 @@ function dexDetail() {
     <div class="pool-heading dex-section-heading"><h3>招式池 <small data-pool-count>${pool.length}</small></h3>
       <button type="button" data-dex-pool aria-label="${escape(poolChoice.label)}">${escape(poolChoice.current)}</button>
     </div>${movePoolHeader(pool.length)}<div id="pool">${moveTable(entry, '')}</div>
-    <div class="actions"><button data-send="0">设为我方</button><button data-send="1">设为对手</button></div>`;
+    <div class="actions"><button type="button" data-send="0">设为我方</button><button type="button" data-send="1">设为对手</button></div>`;
 }
 
 const learnMethods={L:'升级',M:'招式机',E:'遗传',T:'教学',S:'配信',R:'特殊习得',D:'梦境世界',V:'跨版本传送'};
@@ -597,7 +650,7 @@ function moveListHeader(target,center) {
 }
 
 function movePoolHeader(count) {
-  return moveListHeader('pool',`<input id="pool-filter" type="search" aria-label="按招式名称搜索" placeholder="按招式名称搜索" ${count?'':'disabled'}>`);
+  return moveListHeader('pool',`<input id="pool-filter" type="search" aria-label="搜索招式" placeholder="搜索招式" ${count?'':'disabled'}>`);
 }
 
 function resourceMatches(row,query) {
@@ -651,7 +704,7 @@ function resourceRows() {
   const rows=Object.entries(resourceCatalog(data,dexScope())[table]).filter(([,row])=>resourceMatches(row,needle));
   if (kind==='move') return moveRows(rows,'resource-list');
   return rows.sort(([,a],[,b])=>term(a).localeCompare(term(b),'zh-CN')).map(([id,row])=>
-    `<button class="effect-option resource-effect-row" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog"><strong>${escape(term(row))}</strong>${sourceBadge(resourceScope(table,id))}</button>`).join('') || `<p>没有匹配的${label}。</p>`;
+    `<button class="effect-option resource-effect-row" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${scrollText(term(row),'','strong')}${sourceBadge(resourceScope(table,id))}</button>`).join('') || `<p>没有匹配的${label}。</p>`;
 }
 
 function allDexRows() {
@@ -696,9 +749,9 @@ function allDexRows() {
     const scopeBadge=sourceBadge(resourceScope(table,id));
     if (kind==='move') {
       const accuracy=Number.isFinite(row.accuracy)?`${row.accuracy}%`:'—';
-      return `<button type="button" class="effect-option all-dex-row all-dex-move" data-dex-move="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><span class="move-type">${types({types:[row.type || '未知']})}</span><strong class="all-dex-name">${escape(term(row))}</strong><span class="all-dex-col">${escape(categories[row.category] || '—')}</span><span class="all-dex-col">${escape(row.basePower || '—')}</span><span class="all-dex-col">${escape(accuracy)}</span></span>${scopeBadge}</button>`;
+      return `<button type="button" class="effect-option all-dex-row all-dex-move" data-dex-move="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><span class="move-type">${types({types:[row.type || '未知']})}</span>${scrollText(term(row),'all-dex-name','strong')}<span class="all-dex-col">${escape(categories[row.category] || '—')}</span><span class="all-dex-col">${escape(row.basePower || '—')}</span><span class="all-dex-col">${escape(accuracy)}</span></span>${scopeBadge}</button>`;
     }
-    return `<button type="button" class="effect-option all-dex-row all-dex-${kind}" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><strong class="all-dex-name">${escape(term(row))}</strong></span>${scopeBadge}</button>`;
+    return `<button type="button" class="effect-option all-dex-row all-dex-${kind}" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body">${scrollText(term(row),'all-dex-name','strong')}</span>${scopeBadge}</button>`;
   });
   const expand=limit<matches.length?`<button type="button" class="all-dex-expand" data-all-dex-expand>显示剩余 ${matches.length-limit} 项（共 ${matches.length} 项）</button>`:'';
   return `<div class="all-dex-list">${rows.join('')}${expand}</div>`;
@@ -778,18 +831,19 @@ function statMoveTable(stats,dex) {
   const headings=[['type','属性'],[null,'招式'],['category','类别'],['power','威力'],['accuracy','命中'],['usage','使用率']];
   return [`<table class="dex-move-table" aria-label="招式使用率"><thead><tr>${headings.map(([key,label])=>heading(key,label)).join('')}</tr></thead><tbody>${rows.map(([id,move,rate])=>{
     const values=[categories[move.category] || '—',move.basePower || '—',Number.isFinite(move.accuracy)?`${move.accuracy}%`:'—',rateLabel(rate)];
-    return `<tr><td>${types({types:[move.type]})}</td><th scope="row"><button data-dex-move="${escape(id)}" aria-haspopup="dialog">${escape(term(move))}</button></th>${values.map(value=>`<td>${escape(value)}</td>`).join('')}</tr>`;
+    return `<tr><td>${types({types:[move.type]})}</td><th scope="row"><button type="button" data-dex-move="${escape(id)}" aria-haspopup="dialog">${scrollText(term(move))}</button></th>${values.map(value=>`<td>${escape(value)}</td>`).join('')}</tr>`;
   }).join('')}</tbody></table>`];
 }
 
 function showStatsStatus(mode,key) {
   if (championPending.has(`${mode}/${key}`)) return '<p class="subtle" role="status">正在获取冠军统计…</p>';
   const error=championErrors.get(`${mode}/${key}`);
-  if (error) return `<p class="subtle" role="status">${escape(error)} <button data-retry-stats>重试</button></p>`;
-  return '<p class="subtle">暂无此模式的统计数据。 <button data-retry-stats>获取统计</button></p>';
+  if (error) return `<p class="subtle" role="status">${escape(error)} <button type="button" data-retry-stats>重试</button></p>`;
+  return '<p class="subtle">暂无此模式的统计数据。 <button type="button" data-retry-stats>获取统计</button></p>';
 }
 
 function dexStatistics() {
+  reconcileStatsContext('dex');
   const {source,mode}=state.dexContext;
   const stats=statsFor(source,mode,state.dexId);
   const header=championStatsControls('dex');
@@ -806,8 +860,8 @@ function dexStatistics() {
     statSection('道具',sortedRates(stats.itemRates).map(([id,rate])=>statRow(dexResourceLink('item',id,id?term(dex.items[id] || data.national.items[id],id):'无道具'),rate))),
     statSection('同行宝可梦',sortedRates(stats.teammateRates,source==='champions').slice(0,10).map(([id,rate],i)=>{
       const mon=data.species[id];
-      const cells=`<small class="stat-rank">${i+1}</small><span class="picker-name">${mon?dexName(mon):escape(id)}</span>${typeColumn(mon)}<span class="teammate-rate">${showRate(rate)}</span>`;
-      return mon?`<button class="teammate-row" data-open-stats="${escape(id)}">${cells}</button>`:`<div class="teammate-row">${cells}</div>`;
+      const cells=`<small class="stat-rank">${i+1}</small><span class="picker-name">${mon?dexName(mon):scrollText(id)}</span>${typeColumn(mon)}<span class="teammate-rate">${showRate(rate)}</span>`;
+      return mon?`<button type="button" class="teammate-row" data-open-stats="${escape(id)}">${cells}</button>`:`<div class="teammate-row">${cells}</div>`;
     })),
   ];
   const legacy=source==='showdown' && !stats.moveRates?'<p class="subtle">在设置中更新 Smogon 即可补全招式、特性和同行统计。</p>':'';
@@ -815,14 +869,15 @@ function dexStatistics() {
 }
 
 function renderUsageBoard() {
+  reconcileStatsContext('board');
   const {source,mode}=state.board;
   const report=reportFor(source,mode);
   const rankings=source==='champions'?report?.rankings:Object.entries(report?.data || {}).filter(([,row])=>visibleRate(row.usage*100))
     .sort(([,a],[,b])=>b.usage-a.usage).map(([id,row],i)=>({id,rank:i+1,rate:row.usage*100}));
   const rows=rankings?.map(({id,rank,rate,name:english})=>{
     const mon=data.species[id];
-    const contents=`<small class="stat-rank">${rank}</small><span class="picker-name">${mon?dexName(mon):escape(english || id)}</span>${typeColumn(mon)}${showRate(rate)}`;
-    return mon?`<button class="usage-board-row" data-open-stats="${escape(id)}">${contents}</button>`:`<div class="usage-board-row">${contents}</div>`;
+    const contents=`<small class="stat-rank">${rank}</small><span class="picker-name">${mon?dexName(mon):scrollText(english || id)}</span>${typeColumn(mon)}${showRate(rate)}`;
+    return mon?`<button type="button" class="usage-board-row" data-open-stats="${escape(id)}">${contents}</button>`:`<div class="usage-board-row">${contents}</div>`;
   }).join('');
   const empty=source==='champions'?showStatsStatus(mode,'ranking'):report?'<p class="subtle">暂无符合使用率条件的宝可梦。</p>':'<p class="subtle">暂无所选规则的 Smogon 报告。</p>';
   app.innerHTML=`<section class="panel usage-board"><h2>冠军使用率榜</h2>${championStatsControls('board')}${rows || empty}</section>`;
@@ -878,39 +933,113 @@ function smogonUpdateLines(snapshot) {
     ['Gen9','全国','nationalFormats','nationalUsage'],
   ];
   return groups.flatMap(([rule,scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
-    const format=snapshot?.[formats]?.[mode];
-    if (!format) return [];
-    const saved=snapshot?.[reports]?.[mode];
-    const report=usageForFormat(saved,format);
-    const date=report?.month?report.month+(report.stale?'（缓存）':''):
-      '暂无'+(saved?.month?` · 上期缓存 ${saved.month} ${saved.format}`:'');
-    return rule+'引擎 · '+scope+'图鉴 · '+modes[mode]+' '+date;
+    const slot=evaluateSmogonSlot(snapshot,formats,reports,mode);
+    if (!slot) return [];
+    const prefix=`${rule}引擎 · ${scope}图鉴 · ${modes[mode]} `;
+    if (slot.status==='ok') return `${prefix}${slot.report.month}`;
+    if (slot.status==='outdated') {
+      return `${prefix}数据过时（当前 ${cleanFormatLabel(slot.format)}${slot.saved?.month?`，本地为 ${slot.saved.month} 旧规则`:''}）`;
+    }
+    return `${prefix}数据不可用`;
   }));
+}
+
+function syncSourceListHtml() {
+  const {sources,completed,pending,issues,results}=syncState;
+  return sources.map((key,i)=>{
+    const state=issues[key] || (key===pending?'working':i<completed?'done':'waiting');
+    const label={failed:'更新失败',partial:'有未更新数据',working:'更新中',done:'已完成',waiting:'等待更新'}[state];
+    const detail=results[key]?.replace(/^更新失败 · /,'');
+    return `<li data-update-source="${key}"><div><strong>${syncSources[key][0]}</strong>${detail?`<small>${escape(detail)}</small>`:''}</div><span data-state="${state}">${label}</span></li>`;
+  }).join('');
+}
+
+function syncStatusSummaryText() {
+  const {sources,running,pending,message,issues}=syncState;
+  const issueCount=Object.keys(issues).length;
+  return running?message || (pending?`正在更新 ${syncSources[pending][0]}…`:'正在准备更新…'):
+    issueCount?Object.values(issues).filter(state=>state==='failed').length===sources.length?'数据更新失败。':'部分数据未能完整更新。':'数据更新完成。';
+}
+
+function renderDataAvailabilityDialog() {
+  if (!dataAvailabilityDialog?.open) return;
+  const {issues}=evaluateDataAvailability({snapshot:data,championCache,engine});
+  const list=dataAvailabilityDialog.querySelector('[data-availability-items]');
+  list.innerHTML=issues.length?issues.map(issue=>{
+    const state=issue.kind==='outdated'?'partial':'failed';
+    const label=issue.kind==='outdated'?'数据过时':'不可用';
+    return `<li data-availability-issue="${escape(issue.id)}"><div><strong>${escape(syncSources[issue.source][0])} · ${escape(issue.label)}</strong><small>${escape(issue.detail)}</small></div><span data-state="${state}">${label}</span></li>`;
+  }).join(''):'<li><div><strong>全部数据已就绪</strong><small>所有规则与统计数据均已恢复最新可用状态。</small></div><span data-state="done">正常</span></li>';
+  const syncBox=dataAvailabilityDialog.querySelector('[data-availability-sync]');
+  const showSync=availabilityDialogState.synced || syncState.running;
+  syncBox.hidden=!showSync;
+  if (showSync && syncState.sources.length) {
+    const progress=syncBox.querySelector('progress');
+    progress.max=syncState.sources.length;
+    progress.value=syncState.completed;
+    syncBox.querySelector('[data-availability-count]').textContent=`${syncState.completed} / ${syncState.sources.length}`;
+    const summary=syncBox.querySelector('[data-availability-status]');
+    const issueCount=Object.keys(syncState.issues).length;
+    summary.textContent=syncStatusSummaryText();
+    summary.classList.toggle('data-update-warning',!syncState.running && issueCount>0);
+    syncBox.querySelector('[data-availability-sync-sources]').innerHTML=syncSourceListHtml();
+  }
+  const resyncBtn=dataAvailabilityDialog.querySelector('[data-availability-resync]');
+  resyncBtn.disabled=syncState.running || !issues.length;
+  resyncBtn.textContent=syncState.running?'同步中…':'重新同步';
+}
+
+function applyDismissedAvailability(checked) {
+  const {issues}=evaluateDataAvailability({snapshot:data,championCache,engine});
+  const currentIds=issues.map(issue=>issue.id);
+  if (!currentIds.length) return;
+  const set=new Set(settings.dismissedDataIssues);
+  for (const id of currentIds) {
+    if (checked) set.add(id);
+    else set.delete(id);
+  }
+  settings.dismissedDataIssues=[...set];
+  saveSettings();
+}
+
+function checkStartupDataAvailability() {
+  if (!dataAvailabilityDialog) return;
+  const {issues}=evaluateDataAvailability({snapshot:data,championCache,engine});
+  if (!issues.length) {
+    if (settings.dismissedDataIssues.length) {
+      settings.dismissedDataIssues=[];
+      saveSettings();
+    }
+    return;
+  }
+  const dismissed=new Set(settings.dismissedDataIssues);
+  if (issues.every(issue=>dismissed.has(issue.id))) return;
+  availabilityDialogState.synced=false;
+  const checkbox=dataAvailabilityDialog.querySelector('#data-availability-dismiss');
+  if (checkbox) checkbox.checked=false;
+  dataAvailabilityDialog.showModal();
+  renderDataAvailabilityDialog();
 }
 
 function renderDataUpdate() {
   if (!dataUpdateDialog.open) return;
-  const {sources,completed,running,pending,message,issues,results}=syncState;
+  const {sources,completed,running,issues}=syncState;
   const progress=dataUpdateDialog.querySelector('progress');
   progress.max=sources.length;
   progress.value=completed;
   dataUpdateDialog.querySelector('[data-update-count]').textContent=completed+' / '+sources.length;
   const summary=dataUpdateDialog.querySelector('[data-data-update-status]');
   const issueCount=Object.keys(issues).length;
-  summary.textContent=running?message || '正在准备更新…':
-    issueCount?Object.values(issues).filter(state=>state==='failed').length===sources.length?'数据更新失败。':'部分数据未能完整更新。':'数据更新完成。';
+  summary.textContent=syncStatusSummaryText();
   summary.classList.toggle('data-update-warning',!running && issueCount>0);
-  dataUpdateDialog.querySelector('.data-update-sources').innerHTML=sources.map((key,i)=>{
-    const state=issues[key] || (key===pending?'working':i<completed?'done':'waiting');
-    const label={failed:'更新失败',partial:'有未更新数据',working:'更新中',done:'已完成',waiting:'等待更新'}[state];
-    const detail=results[key]?.replace(/^更新失败 · /,'');
-    return `<li data-update-source="${key}"><div><strong>${syncSources[key][0]}</strong>${detail?`<small>${escape(detail)}</small>`:''}</div><span data-state="${state}">${label}</span></li>`;
-  }).join('');
+  dataUpdateDialog.querySelector('.data-update-sources').innerHTML=syncSourceListHtml();
   dataUpdateDialog.querySelector('form button').textContent=running?'后台更新':'关闭';
 }
 
 function renderSyncStatus() {
   renderDataUpdate();
+  renderDataAvailabilityDialog();
+  const availability=evaluateDataAvailability({snapshot:data,championCache,engine});
   const championUpdate=Math.max(...Object.values(championCache).map(cache=>cache.ranking?.updated || 0));
   const lastUpdate=Math.max(championUpdate,...Object.values(settings.syncTimes));
   if (syncSummary) syncSummary.textContent=syncState.running?'同步中…':Object.keys(syncState.issues).length?(lastUpdate?'同步有异常 · 本地数据':'同步失败'):lastUpdate?`同步 ${syncTime(lastUpdate).slice(5)}`:'暂无同步数据';
@@ -919,26 +1048,32 @@ function renderSyncStatus() {
   const focused=document.activeElement?.dataset;
   document.querySelector('[data-sync="all"]').disabled=syncState.running;
   const championStatus=mode=>{
+    const check=evaluateChampionMode(data,championCache,mode);
+    if (check.status==='unavailable') return '数据不可用';
+    if (check.status==='outdated') return '数据过时（非当前最新规则）';
     const {ranking,details}=championCache[mode];
-    if (!ranking) return '暂无统计';
     const date=ranking.generatedAt || ranking.updated;
     const ids=data?championPresetIds(data,mode,ranking):new Set();
     const count=[...ids].filter(id=>sameChampionReport(details[id],ranking)).length;
     return `${localDay(new Date(date))} · ${count}/${ids.size}`;
   };
   const statusLines={
-    showdown:[data?.commit?.slice(0,7) || '暂无数据',...Object.entries(data?.formats || {}).map(([mode,format])=>
+    showdown:[data?.commit?.slice(0,7) || '数据不可用',...Object.entries(data?.formats || {}).map(([mode,format])=>
       `${modes[mode]} ${format.name}${format.ladder===false?' · 天梯未开放':''}`)],
     smogon:smogonUpdateLines(data),
     champions:[`单打 ${championStatus('singles')}`,`双打 ${championStatus('doubles')}`],
-    pokeapi:[data?.sources?.pokeapi?.revision?.slice(0,7)].filter(Boolean),engine:[`v${engine.version}`],
+    pokeapi:[data?.sources?.pokeapi?.ready?data.sources.pokeapi.revision?.slice(0,7):'数据不可用'].filter(Boolean),
+    engine:[engine?.api?`v${engine.version}`:'数据不可用'],
   };
   diagnostics.innerHTML=Object.entries(syncSources).map(([key,[label,description]])=>{
+    const sourceState=availability.bySource[key]?.status || 'ok';
+    const stateBadge=sourceState==='outdated'?badge('数据过时','非当前最新规则的数据','warn'):
+      sourceState==='unavailable'?badge('不可用','无法获取或解析数据','warn'):'';
     const updated=Math.max(settings.syncTimes[key] || 0,key==='champions'?championUpdate:0);
     const lines=[...statusLines[key],`更新 ${syncTime(updated)}`];
     if (settings.syncChecks[key] && settings.syncChecks[key]!==updated) lines.push(`上次检查 ${syncTime(settings.syncChecks[key])}`);
     if (syncState.results[key]) lines.push(syncState.results[key]);
-    return `<div class="sync-source"><div><strong>${label}</strong><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div><div class="sync-source-actions"><button data-sync="${key}" aria-haspopup="dialog" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'更新'}</button></div></div>`;
+    return `<div class="sync-source"><div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div><div class="sync-source-actions"><button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'更新'}</button></div></div>`;
   }).join('');
   if (focused?.sync && !syncState.running) diagnostics.querySelector(`[data-sync="${focused.sync}"]`)?.focus({preventScroll:true});
 
@@ -1240,7 +1375,7 @@ function moveSummary(move,showStats=true,rate,version,showPriority=false) {
   const accuracy=showStats && Number.isFinite(move.accuracy)?`${move.accuracy}%`:'—';
   const metric=(key,label,value)=>`<span class="move-metric move-${key}"><small>${label}</small><b>${escape(value)}</b></span>`;
   const priority=showPriority?metric('priority','先制',showStats?priorityLabel(move.priority):'—'):'';
-  return `<span class="move-title${showPriority?' with-priority':''}${isRate(rate)?' with-rate':''}${version?' with-version':''}"><span class="move-type">${types({types:[move.type || '未知']})}</span><strong>${escape(term(move))}</strong>${priority}${metric('category','类别',showStats?categories[move.category] || '—':'—')}${metric('power','威力',showStats?move.basePower || '—':'—')}${metric('accuracy','命中',accuracy)}${version?sourceBadge(version):isRate(rate)?metric('rate','使用率',rateLabel(rate)):''}</span>`;
+  return `<span class="move-title${showPriority?' with-priority':''}${isRate(rate)?' with-rate':''}${version?' with-version':''}"><span class="move-type">${types({types:[move.type || '未知']})}</span>${scrollText(term(move),'move-name','strong')}${priority}${metric('category','类别',showStats?categories[move.category] || '—':'—')}${metric('power','威力',showStats?move.basePower || '—':'—')}${metric('accuracy','命中',accuracy)}${version?sourceBadge(version):isRate(rate)?metric('rate','使用率',rateLabel(rate)):''}</span>`;
 }
 
 function moveButton(side,slot,move) {
@@ -1323,14 +1458,33 @@ function moveHitCount(side,id,[min,max]) {
 function calcChoice(group,key,i,slot) {
   const side=state.sides[i];
   if (group==='dex-stats' || group==='board-stats') {
-    const context=group==='dex-stats'?state.dexContext:state.board;
-    return {label:key==='mode'?calcChoiceLabels.mode:calcChoiceLabels.preferredStats,
-      value:context[key],choices:Object.entries(key==='mode'?modes:statsSources),apply:value=>{context[key]=value;}};
+    const isDex=group==='dex-stats';
+    const context=isDex?state.dexContext:state.board;
+    const valid=(source,mode)=>isDex?hasDexSpeciesStats(state.dexId,source,mode):isBoardSourceAvailable(source,mode);
+    if (key==='mode') {
+      const otherMode=context.mode==='doubles'?'singles':'doubles';
+      const otherAvailable=['champions','showdown'].some(source=>valid(source,otherMode));
+      return {label:calcChoiceLabels.mode,value:context.mode,choices:Object.entries(modes),disabled:!otherAvailable,apply:value=>{
+        context.mode=value;
+        if (!valid(context.source,value)) {
+          const fallback=['champions','showdown'].find(source=>valid(source,value));
+          if (fallback) context.source=fallback;
+        }
+      }};
+    }
+    const otherSource=context.source==='champions'?'showdown':'champions';
+    return {label:calcChoiceLabels.preferredStats,value:context.source,choices:Object.entries(statsSources),
+      disabled:!valid(otherSource,context.mode),apply:value=>{if (valid(value,context.mode)) context.source=value;}};
   }
   if (group==='config') {
+    if (key==='preferredStats') {
+      const available=availableCalcStatSources();
+      return {label:calcChoiceLabels.preferredStats,value:effectivePreferredStats(),
+        choices:Object.entries(calcChoices.preferredStats),disabled:available.length<=1,
+        apply:value=>{if (available.includes(value)) state.preferredStats=value;}};
+    }
     return {label:calcChoiceLabels[key],value:state[key],choices:Object.entries(calcChoices[key]),apply:value=>{
       state[key]=value;
-      if (key==='preferredStats') return;
       refreshEngineContext();
       if (key==='scope') state.sides.forEach(side=>refreshMoves(side,{retain:true}));
       else reconcileSides();
@@ -1400,7 +1554,7 @@ function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
   const box=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong>`:'';
   const content=group==='hits'?`<span>${escape(choice.moveName)}</span>${box}<span>连击</span>`:
     fieldBox?`${box}<span>${escape(choice.label)}</span>`:
-    `<small>${escape(choice.label)}${cycle?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
+    `<small>${escape(choice.label)}${cycle && !choice.disabled?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
   return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${slot===undefined?'':`data-slot="${slot}"`} ${cycle?'data-cycle-choice':'aria-haspopup="dialog"'} ${choice.disabled?'disabled':''}${fieldBox?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
 }
 
@@ -1409,7 +1563,7 @@ function renderEffectChoices() {
   if (effectTarget.group) {
     const choice=calcChoice(effectTarget.group,key,i,slot);
     effectChoices.innerHTML=choice.choices.map(([value,label,info,type])=>
-      `<button class="effect-option" data-calc-choice="${escape(value)}" aria-pressed="${value===choice.value}" ${choice.disabled?'disabled':''}><span class="effect-name">${type?types({types:[type]},key==='teraType'):''}<strong>${escape(label)}</strong></span>${effectDetail(info)}</button>`).join('');
+      `<button class="effect-option" data-calc-choice="${escape(value)}" aria-pressed="${value===choice.value}" ${choice.disabled?'disabled':''}><span class="effect-name">${type?types({types:[type]},key==='teraType'):''}${scrollText(label,'','strong')}</span>${effectDetail(info)}</button>`).join('');
     return;
   }
   if (key==='move') {renderMoveChoices(i,slot);return;}
@@ -1418,7 +1572,7 @@ function renderEffectChoices() {
     const selected=resolvedEnvironment(key);
     effectChoices.innerHTML=['',...environmentValues(key,generation.num,state.mode).filter(Boolean)].map(value=>{
       const row=environments[key][value];
-      return `<button class="effect-option" data-env-choice="${escape(value)}" aria-pressed="${selected===value}"><strong>${escape(row?.name || value)}</strong>${row?.desc?effectDetail({text:row.desc}):''}</button>`;
+      return `<button class="effect-option" data-env-choice="${escape(value)}" aria-pressed="${selected===value}">${scrollText(row?.name || value,'','strong')}${row?.desc?effectDetail({text:row.desc}):''}</button>`;
     }).join('');
     return;
   }
@@ -1426,7 +1580,7 @@ function renderEffectChoices() {
     effectChoices.innerHTML=fieldGroupKeys(key).map(value=>{
       const disabled=fieldUnavailable(value);
       const info=description(environmentEntry(value));
-      return `<button class="effect-option" data-env-effect="${value}" aria-pressed="${!disabled && Boolean(state.field[value])}" ${disabled?`disabled title="${escape(disabled)}"`:''}><strong>${escape(fieldEffectName(value))}</strong>${effectDetail(info)}</button>`;
+      return `<button class="effect-option" data-env-effect="${value}" aria-pressed="${!disabled && Boolean(state.field[value])}" ${disabled?`disabled title="${escape(disabled)}"`:''}>${scrollText(fieldEffectName(value),'','strong')}${effectDetail(info)}</button>`;
     }).join('');
     return;
   }
@@ -1438,12 +1592,12 @@ function renderEffectChoices() {
   effectChoices.innerHTML=options.map(({value,label,info,nature,disabled,rate})=>{
     const detail=nature?`<span class="nature-mod">${natureModifiers(nature,true)}</span>`:effectDetail(info);
     const version=table?`<span class="pokemon-option-version">${sourceBadge(resourceScope(table,value))}</span>`:'';
-    return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name"><strong>${escape(label)}</strong>${showRate(rate,Boolean(table))}${disabled?badge('禁用','冠军不可用，仅查看','warn'):''}${version}</span>${detail}</button>`;
+    return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name">${scrollText(label,'','strong')}${showRate(rate,Boolean(table))}${disabled?badge('禁用','冠军不可用，仅查看','warn'):''}${version}</span>${detail}</button>`;
   }).join('') || '<p class="effect-empty">没有匹配的选项。</p>';
 }
 
 function dexResourceLink(kind,id,label) {
-  return `<button class="dex-resource-link" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${escape(label)}</button>`;
+  return `<button type="button" class="dex-resource-link" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${scrollText(label)}</button>`;
 }
 
 let activeOwnerContext=null;
@@ -1467,7 +1621,7 @@ function openDexResource(kind,id) {
   ownerFilter='';
   activeOwnerContext=fromCatalog && (kind==='move' || kind==='ability')?{catalog:dex,table,resource:id,kind}:null;
   const title=`${label}详情`;
-  const content=kind==='move' && row?moveSummary(row,true,undefined,undefined,true):`<strong>${escape(term(row,title))}</strong>`;
+  const content=kind==='move' && row?moveSummary(row,true,undefined,undefined,true):scrollText(term(row,title),'','strong');
   const details=activeOwnerContext?resourceOwners(dex,table,id,kind):
     !fromCatalog && kind==='move'?moveLearningSources(entry,id,national):'';
   document.querySelector('#dex-resource-content').innerHTML=`<div class="resource-detail-heading">${content}${sourceBadge(resourceScope(table,id))}</div>${effectDetail(description(row))}${details}`;
@@ -1509,7 +1663,7 @@ function resourceOwners(catalog,table,resource,kind) {
   const title=kind==='move'?'可学习的宝可梦':'拥有该特性的宝可梦';
   if (!count) return `<section class="resource-owners"><h3>${title}</h3><p>当前范围暂无对应宝可梦</p></section>`;
   const statBar=`<div class="owner-stat-sort" role="group" aria-label="按种族值排序">${ownerStatButtons.map(([key,label,def])=>ownerSortButton(key,label,def)).join('')}</div>`;
-  const header=`<div class="picker-row owner-list-header">${ownerSortButton('num','编号',1)}<input id="owner-filter" type="search" aria-label="按名称搜索" placeholder="按名称搜索" value="${escape(ownerFilter)}">${ownerSortButton('type','属性',1)}${ownerSortButton('version','版本',-1)}</div>`;
+  const header=`<div class="picker-row owner-list-header">${ownerSortButton('num','编号',1)}<input id="owner-filter" type="search" aria-label="搜索宝可梦" placeholder="搜索宝可梦" value="${escape(ownerFilter)}">${ownerSortButton('type','属性',1)}${ownerSortButton('version','版本',-1)}</div>`;
   return `<section class="resource-owners"><h3>${title} <small>${count}</small></h3><div class="owner-table"><div class="owner-controls">${statBar}${header}</div><div class="species-results" id="owner-results">${resourceOwnerRows(catalog,table,resource)}</div></div></section>`;
 }
 
@@ -1529,7 +1683,9 @@ function openEffectPicker(target,title) {
   }
   document.querySelector('#effect-picker-title').textContent=title;
   document.querySelector('#zero-stage').hidden=target.key!=='boost';
-  document.querySelector('#effect-search-label').textContent=item?'搜索道具':'搜索招式';
+  const searchLabel=item?'搜索道具':'搜索招式';
+  effectSearch.placeholder=searchLabel;
+  effectSearch.setAttribute('aria-label',searchLabel);
   document.querySelector('#effect-search-row').hidden=!search;
   effectSearch.value='';
   renderEffectChoices();
@@ -1566,7 +1722,7 @@ function pokemonSettingsPanel(i) {
   const weight=Number.isFinite(entry.weightkg) && entry.weightkg>0?`${entry.weightkg} kg`:'—';
   const legalityBadge=!options.showIVs && entry.champions && !entry.legal[state.mode]?badge('禁用','当前排位规则不可用','warn'):'';
   const effectKeys=['ability','item','nature',...(options.showCondition?['condition']:[])];
-  const effects=effectKeys.map(key=>`<button data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens"><strong>${escape(selectedEffect(side,key))}</strong>${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`);
+  const effects=effectKeys.map(key=>`<button type="button" data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens">${scrollText(selectedEffect(side,key),'','strong')}${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`);
   if (options.showTera) effects.push(calcChoiceButton('mechanic','teraType',{i}));
   if (options.showMax) effects.push(calcChoiceButton('mechanic','maxMode',{i}));
   const scope=`<button type="button" data-pokemon-scope aria-label="切换图鉴范围，当前${sourceLabels[state.scope]}图鉴">${sourceLabels[state.scope]}图鉴</button>`;
@@ -1579,12 +1735,13 @@ function pokemonSettingsPanel(i) {
     statModifier:axis=>statModifier(side,axis),
     stageLabel:axis=>stageLabel(battleStage(side,axis)),
   });
-  return renderPokemonSettings({slot:i,name:escape(name(entry)),gender:genderBadge,scope,types:types(entry),weight,
+  const recState=resolveSideRecommendations(side);
+  return renderPokemonSettings({slot:i,name:escape(name(entry)),nameHtml:scrollText(name(entry),'','strong'),gender:genderBadge,scope,types:types(entry),weight,
     source:configurationBadge(side,entry),warning:legalityBadge,level:{min:Math.max(1,minLevel),max:maxLevel,value:validLevel(side.level)},
     effects:effects.join(''),
     hp:options.showHP?`<label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>`:'',
-    recommendations:{open:!collapsedPresets().has(i),content:pokemonRecommendationsContent(side,i),
-      source:`<button type="button" class="recommendation-source" data-choice-group="config" data-choice-key="preferredStats" data-cycle-choice aria-label="切换推荐配置来源，当前${statsSources[state.preferredStats]}">${statsSources[state.preferredStats]}</button>`},
+    recommendations:{open:!collapsedPresets().has(i),disabled:recState.disabled,content:pokemonRecommendationsContent(side,i,recState),
+      source:`<button type="button" class="recommendation-source" data-choice-group="config" data-choice-key="preferredStats" data-cycle-choice aria-label="切换推荐配置来源，当前${statsSources[recState.source]}" ${recState.canSwitchSource?'':'disabled'}>${statsSources[recState.source]}${recState.canSwitchSource?cycleIcon:''}</button>`},
     investment:`<div class="side-section"><h3>${options.sectionLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>${statTable}</div>`,
     moves:{source:sourceBadge(entry.poolSource==='champions'?'champions':'national'),
       slots:teamMemberEditor?side.moves.map((id,j)=>moveButton(i,j,calcMoveData(entry,id))):resultMoveOptions(side).map(({summary},j)=>moveButton(i,j,summary))},
@@ -1601,14 +1758,38 @@ function calcPresets(stats, convertChampion=false) {
   return pokemonPresets(stats,{limits:calculatorInvestmentLimits(state.rule),visibleRate,sortedRates,convertChampion});
 }
 
-const selectedPokemonPresets = side => calcPresets(recommendationStats(side), state.rule==='gen9' && state.preferredStats==='champions');
-
-function pokemonRecommendationsContent(side,i) {
+function resolveSideRecommendations(side) {
+  const available=availableCalcStatSources();
+  const preferred=effectivePreferredStats();
+  const orderedSources=[preferred,...available.filter(source=>source!==preferred)];
+  const withPresets=[];
+  let fallbackPreset={natures:[],spreads:[],joint:[]};
+  for (const source of orderedSources) {
+    if (!available.includes(source)) continue;
+    const preset=calcPresets(statsForCalcSource(side,source),state.rule==='gen9' && source==='champions');
+    if (hasPokemonPresets(preset)) withPresets.push([source,preset]);
+    else if (!withPresets.length) fallbackPreset=preset;
+  }
+  const activeSource=withPresets[0]?.[0] || preferred;
+  const preset=withPresets[0]?.[1] || fallbackPreset;
   const species=championRecommendations.species(state.mode,moveSetSpecies(side));
-  return renderPokemonRecommendations({slot:i,source:state.preferredStats,preset:selectedPokemonPresets(side),
+  const loading=activeSource==='champions' && Boolean(species && championPending.has(`${state.mode}/${species}`));
+  return {
+    source:activeSource,
+    preset,
+    canSwitchSource:withPresets.length>1,
+    disabled:!withPresets.length && !loading,
+    loading,
+  };
+}
+
+const selectedPokemonPresets = side => resolveSideRecommendations(side).preset;
+
+function pokemonRecommendationsContent(side,i,resolved=resolveSideRecommendations(side)) {
+  return renderPokemonRecommendations({slot:i,source:resolved.source,preset:resolved.preset,
     nature:side.nature,points:investment(side),pointLabel:state.rule==='gen9'?'努力值':'能力点数',
     natureLabel:nature=>escape(natureName(nature)),pointsGrid,showRate,
-    loading:state.preferredStats==='champions' && championPending.has(`${state.mode}/${species}`)});
+    loading:resolved.loading});
 }
 
 function preparePokemonRecommendations() {
@@ -1691,7 +1872,8 @@ function calcTabs(selected) {
   tabs.push(['environment','环境',environmentSummary(),'']);
   return `<div class="calc-tabs" role="group" aria-label="对战配置">${tabs.map(([key,label,summary,source])=>{
     const classes=[source?'combatant-tab':'',highlighting && key!=='environment'?'team-load-target':''].filter(Boolean).join(' ');
-    return `<button data-editor="${key}" aria-pressed="${selected===key}"${mainTabs?' aria-haspopup="dialog"':''}${classes?` class="${classes}"`:''}><span>${label}</span>${source}<strong>${escape(summary)}</strong></button>`;
+    const summaryHtml=key==='environment'?`<strong>${escape(summary)}</strong>`:scrollText(summary,'calc-tab-species','strong');
+    return `<button type="button" data-editor="${key}" aria-pressed="${selected===key}"${mainTabs?' aria-haspopup="dialog"':''}${classes?` class="${classes}"`:''}><span>${label}</span>${source}${summaryHtml}</button>`;
   }).join('')}</div>`;
 }
 
@@ -1776,7 +1958,7 @@ function renderCalc() {
   if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
   const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
-  const format=state.preferredStats==='showdown'?calcShowdownContext().format:state.rule==='champions'?data.formats[state.mode]:null;
+  const format=effectivePreferredStats()==='showdown'?calcShowdownContext().format:state.rule==='champions'?data.formats[state.mode]:null;
   app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
     <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(format?.name?format.name+' · ':'')}Smogon ${escape(engine.version)}</small></footer>`;
   if (editor.open) renderEditor();
@@ -1811,28 +1993,54 @@ function resultRow(attacker, defender, j, move) {
   }
 }
 
-function updateResultNames(container=app) {
-  for (const viewport of container.querySelectorAll('.result-name')) {
-    const overflow=viewport.firstElementChild.offsetWidth-viewport.clientWidth;
-    viewport.classList.toggle('is-overflowing',overflow>0);
-    if (overflow>0) {
+const teamWorkflow=document.querySelector('#team-workflow');
+let nameSyncFrame=0;
+function updateResultNames(container=document) {
+  const viewports=container.querySelectorAll('.result-name');
+  const measurements=[];
+  for (const viewport of viewports) {
+    const track=viewport.firstElementChild;
+    if (!track) continue;
+    const width=viewport.clientWidth;
+    if (width<=0) continue;
+    measurements.push([viewport,Math.ceil(track.offsetWidth-width)]);
+  }
+  for (const [viewport,overflow] of measurements) {
+    const active=overflow>1;
+    viewport.classList.toggle('is-overflowing',active);
+    if (active) {
       viewport.style.setProperty('--name-overflow',`${overflow}px`);
-      viewport.style.setProperty('--name-duration',`${Math.max(2,1+overflow/26)}s`);
-      if (!viewport.closest('button,label')) viewport.tabIndex=0;
-    } else viewport.removeAttribute('tabindex');
+      viewport.style.setProperty('--name-duration',`${Math.max(2,1+overflow/26).toFixed(2)}s`);
+      if (!viewport.closest('button,label,summary,a')) viewport.tabIndex=0;
+    } else {
+      viewport.style.removeProperty('--name-overflow');
+      viewport.style.removeProperty('--name-duration');
+      viewport.removeAttribute('tabindex');
+    }
   }
 }
 
-const teamWorkflow=document.querySelector('#team-workflow');
-function updateVisibleResultNames() {
-  updateResultNames();
-  if (teamWorkflow.open) updateResultNames(teamWorkflow);
+function scheduleResultNamesUpdate() {
+  if (nameSyncFrame) return;
+  nameSyncFrame=requestAnimationFrame(()=>{
+    nameSyncFrame=0;
+    updateResultNames(document);
+  });
+}
+if (typeof MutationObserver==='function') {
+  new MutationObserver(scheduleResultNamesUpdate).observe(document.body,{
+    subtree:true,
+    childList:true,
+    attributes:true,
+    attributeFilter:['open','hidden'],
+  });
 }
 if (typeof ResizeObserver==='function') {
-  const nameObserver=new ResizeObserver(updateVisibleResultNames);
+  const nameObserver=new ResizeObserver(scheduleResultNamesUpdate);
+  nameObserver.observe(document.body);
   nameObserver.observe(app);
   nameObserver.observe(teamWorkflow);
-} else window.addEventListener('resize',updateVisibleResultNames);
+} else window.addEventListener('resize',scheduleResultNamesUpdate);
 
 function renderResults(moves) {
   if (teamMemberEditor) {
@@ -1900,8 +2108,26 @@ function setResultMechanic(i,key,value) {
   app.querySelector(`[data-use-mechanic="${key}"][data-side="${i}"]`)?.focus({preventScroll:true});
 }
 
+function hasSpeedScopeUsage(mode) {
+  return Boolean(data && usageForFormat(data.usage?.[mode],data.formats?.[mode]));
+}
+
+function reconcileSpeedState() {
+  const hasDoubles=hasSpeedScopeUsage('doubles');
+  const hasSingles=hasSpeedScopeUsage('singles');
+  if ((speedState.scope==='doubles' && !hasDoubles) || (speedState.scope==='singles' && !hasSingles)) {
+    speedState.scope='all';
+  }
+  const hasTierUsage=Boolean(speedUsageReport(data,speedState.scope,state.mode));
+  if (!hasTierUsage && !['max','neutral','uninvested','min'].some(key=>speedState.tiers.has(key))) {
+    for (const key of ['max','neutral','uninvested','min']) speedState.tiers.add(key);
+  }
+  return {hasDoubles,hasSingles,hasTierUsage};
+}
+
 function renderSpeed() {
-  const chip = (action,key,label,pressed) => `<button data-speed-${action}="${escape(key)}" aria-pressed="${pressed}">${escape(label)}</button>`;
+  const {hasDoubles,hasSingles,hasTierUsage}=reconcileSpeedState();
+  const chip = (action,key,label,pressed,disabled=false) => `<button type="button" data-speed-${action}="${escape(key)}" aria-pressed="${!disabled && pressed}" ${disabled?'disabled':''}>${escape(label)}</button>`;
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
   if (!loadedTeam) headerTeamState.loaded.speed='';
   const catalog=speedEffectCatalog(data);
@@ -1909,16 +2135,19 @@ function renderSpeed() {
     const name=category?catalog[category][id]?.name:label;
     return name?chip('modifier',key,name,speedState.modifiers.has(key)):'';
   }).join('');
-  const scopes = {all:'全冠军图鉴',doubles:`双打前${settings.speedTop}`,singles:`单打前${settings.speedTop}`};
-  const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>`<button data-speed-tier="${key}" aria-pressed="${speedState.tiers.has(key)}"><strong>${tier.label}</strong><small>${key==='usage'?'Showdown':tier.natureLabel}<br><span id="${key==='usage'?'speed-usage-caption':`speed-${key}-caption`}">${key==='usage'?`${settings.speedMinUsage}%以上`:`${tier.points}速度`}</span></small></button>`).join('');
-  app.innerHTML=`<section class="panel speed-controls"><div class="speed-filter"><h3>宝可梦范围</h3><div class="speed-chips speed-scope-options">${Object.entries(scopes).map(([key,label])=>chip('scope',key,label,speedState.scope===key)).join('')}<input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="单双打排名上限" value="${settings.speedTop}"></div></div>
-    <div class="speed-filter"><h3>性格与能力点数</h3><div class="speed-tier-options">${tiers}<input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="Showdown 常用配置使用率下限" value="${settings.speedMinUsage}"></div></div>
-    <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
-    </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button data-picker="speed">添加宝可梦</button><button data-speed-clear>清空宝可梦</button><button data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
-    <section class="panel speed-report"><div class="speed-list-header"><label class="toggle"><input id="speed-only-added" type="checkbox" ${speedState.onlyAdded?'checked':''}>仅显示添加宝可梦</label><button data-speed-sort><span aria-hidden="true">${speedState.ascending?'↑':'↓'}</span> ${speedState.ascending?'升序':'降序'}</button></div><div id="speed-results"></div>
+  const scopes = [['all','全冠军图鉴',false],['doubles',`双打前${settings.speedTop}`,!hasDoubles],['singles',`单打前${settings.speedTop}`,!hasSingles]];
+  const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
+    const disabled=key==='usage' && !hasTierUsage;
+    return `<button type="button" data-speed-tier="${key}" aria-pressed="${!disabled && speedState.tiers.has(key)}" ${disabled?'disabled':''}><strong>${tier.label}</strong><small>${key==='usage'?'Showdown':tier.natureLabel}<br><span id="${key==='usage'?'speed-usage-caption':`speed-${key}-caption`}">${key==='usage'?`${settings.speedMinUsage}%以上`:`${tier.points}速度`}</span></small></button>`;
+  }).join('');
+  app.innerHTML=`<section class="panel speed-controls"><div class="speed-filter"><h3>宝可梦范围</h3><div class="speed-chips speed-scope-options">${scopes.map(([key,label,disabled])=>chip('scope',key,label,speedState.scope===key,disabled)).join('')}<input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="单双打排名上限" value="${settings.speedTop}" ${hasDoubles || hasSingles?'':'disabled'}></div></div>
+    <div class="speed-filter"><h3>性格与能力点数</h3><div class="speed-tier-options">${tiers}<input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="Showdown 常用配置使用率下限" value="${settings.speedMinUsage}" ${hasTierUsage?'':'disabled'}></div></div>
+    <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips speed-modifier-options">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button type="button" data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
+    </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button type="button" data-picker="speed">添加宝可梦</button><button type="button" data-speed-clear>清空宝可梦</button><button type="button" data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
+    <section class="panel speed-report"><div class="speed-list-header"><label class="toggle"><input id="speed-only-added" type="checkbox" ${speedState.onlyAdded?'checked':''}>仅显示添加宝可梦</label><button type="button" data-speed-sort><span aria-hidden="true">${speedState.ascending?'↑':'↓'}</span> ${speedState.ascending?'升序':'降序'}</button></div><div id="speed-results"></div>
     <div id="speed-rail" role="slider" tabindex="0" aria-label="按速度定位" aria-orientation="vertical" hidden><span class="speed-rail-track"></span><span class="speed-rail-thumb"></span><span class="speed-rail-tip" aria-hidden="true"></span></div></section>`;
   renderSpeedList();
-  updateResultNames();
+  scheduleResultNamesUpdate();
 }
 
 const speedRoles={team:'队伍',own:'我方',opponent:'对手'};
@@ -2164,9 +2393,10 @@ function renderSpeedList(focusKey) {
       return names.length>1?roleEntries.map(([role,nature])=>[[row.config.label,speedRoles[role]].filter(Boolean).join(' / '),{...row,config:{...row.config,nature}}]):
         [[label,names.length===1?{...row,config:{...row.config,nature:names[0]}}:row]];
     });
-    const species=escape(name(entry));
-    return `<div class="speed-line" id="${speedRowId(id,value)}"><details class="speed-entry${imported?' speed-imported':''}"><summary><strong class="speed-species${highlighted?' speed-highlight':''}" title="${species}">${species}</strong><span class="speed-entry-chips">${split.map(([label,row])=>speedConfigChip(label,row)).join('')}</span>${i===0?`<b class="speed-number">${value}</b>`:''}</summary><div class="speed-configs">${split.map(([label,row])=>`<div class="speed-config"><strong>${escape(label)}</strong><div class="speed-formula">${speedFormula(row)}</div></div>`).join('')}</div></details></div>`;
-  }).join('')}</div>`).join('')+(limit<sorted.length?'<button data-speed-expand>显示剩余项目</button>':'') || '<p class="subtle">暂无符合条件的宝可梦。</p>';
+    const speciesText=name(entry);
+    const speciesHtml=scrollText(speciesText,`speed-species${highlighted?' speed-highlight':''}`,'strong');
+    return `<div class="speed-line" id="${speedRowId(id,value)}"><details class="speed-entry${imported?' speed-imported':''}"><summary>${speciesHtml}<span class="speed-entry-chips">${split.map(([label,row])=>speedConfigChip(label,row)).join('')}</span>${i===0?`<b class="speed-number">${value}</b>`:''}</summary><div class="speed-configs">${split.map(([label,row])=>`<div class="speed-config"><strong>${escape(label)}</strong><div class="speed-formula">${speedFormula(row)}</div></div>`).join('')}</div></details></div>`;
+  }).join('')}</div>`).join('')+(limit<sorted.length?'<button type="button" data-speed-expand>显示剩余项目</button>':'') || '<p class="subtle">暂无符合条件的宝可梦。</p>';
   speedRailValues=sorted.map(row=>row.value);
   speedRailGroups=[...target.querySelectorAll('[data-speed-value]')];
   syncSpeedRail();
@@ -2240,15 +2470,17 @@ function renderHeaderTeamBar() {
     }
   }
   const selected=teams.find(team=>team.id===headerTeamState.selectedId);
-  const labelSpan=headerTeamTrigger.querySelector('.team-dropdown-label');
-  if (labelSpan) labelSpan.textContent=selected?selected.name:'选择当前队伍';
+  const labelTrack=headerTeamTrigger.querySelector('.team-dropdown-label>span') || headerTeamTrigger.querySelector('.team-dropdown-label');
+  if (labelTrack) labelTrack.textContent=selected?selected.name:'选择当前队伍';
   headerTeamTrigger.title=selected?selected.name:'选择当前队伍';
   const clearOption=selected?'<button type="button" class="team-dropdown-option team-dropdown-clear" role="option" data-header-team-option="" aria-selected="false"><span class="team-dropdown-option-name">移除当前队伍</span><small class="team-dropdown-option-time">清空</small></button>':'';
   const teamOptions=teams.map(team=>`<button type="button" class="team-dropdown-option" role="option" data-header-team-option="${escape(team.id)}" aria-selected="${team.id===headerTeamState.selectedId}">
-    <span class="team-dropdown-option-name">${escape(team.name)}</span>
+    ${scrollText(team.name,'team-dropdown-option-name')}
     <small class="team-dropdown-option-time">${escape(teamDropdownTime.format(team.updated))}</small>
   </button>`).join('');
   headerTeamMenu.innerHTML=teams.length?`${clearOption}${teamOptions}`:'<p class="subtle team-dropdown-empty">暂无队伍</p>';
+  const usageBtn=document.querySelector('header [data-page="usage"]');
+  if (usageBtn) usageBtn.disabled=Boolean(data && !anyUsageBoardAvailable());
   if (!selected) {
     headerTeamAction.hidden=true;
     delete headerTeamAction.dataset.headerTeamAction;
@@ -2275,6 +2507,7 @@ const teamPage=createTeamPage({root:app,dialog:teamWorkflow,data:()=>data,escape
 renderHeaderTeamBar();
 
 function render() {
+  if (state.page==='usage' && data && !anyUsageBoardAvailable()) state.page='dex';
   renderHeaderTeamBar();
   document.documentElement.classList.toggle('speed-page',state.page==='speed');
   document.querySelectorAll('[data-page]').forEach(button => button.setAttribute('aria-current',button.dataset.page===state.page?'page':'false'));
@@ -2293,7 +2526,7 @@ const picker = document.querySelector('#picker');
 const pickerSearch = document.querySelector('#picker-search');
 const pickerScopeToggle = picker.querySelector('[data-picker-scope]');
 function speciesRow(id,entry,{pickAttribute,label,pressed,richName=true,statValue}) {
-  const display=richName?dexName(entry):escape(name(entry));
+  const display=richName?dexName(entry):scrollText(name(entry));
   const nameCell=statValue===undefined?`<span class="picker-name">${display}</span>`:
     `<span class="picker-name has-stat"><span class="picker-name-text">${display}</span><span class="owner-stat-chip">${escape(statValue)}</span></span>`;
   return `<button type="button" class="dex-row picker-row" ${pickAttribute}="${escape(id)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}><small>${String(entry.num).padStart(4,'0')}</small>${nameCell}${typeColumn(entry)}${label}</button>`;
@@ -2375,16 +2608,32 @@ function openDexStats(id,context) {
 }
 
 function paintVisibleStats() {
-  if (state.page==='usage' && state.board.source==='champions') renderUsageBoard();
-  if (state.page==='dex' && state.dexStats && state.dexContext.source==='champions') {
-    const container=document.querySelector('#dex-statistics');
-    if (container) container.innerHTML=dexStatistics();
+  renderHeaderTeamBar();
+  if (state.page==='usage') {
+    if (!anyUsageBoardAvailable()) {state.page='dex';render();return;}
+    if (state.board.source==='champions') renderUsageBoard();
   }
-  if (state.page==='calc') {
-    state.sides.forEach(side=>refreshMoves(side));
+  if (state.page==='dex' && resourceState.kind==='pokemon') {
+    const statsBtn=document.querySelector('[data-dex-stats]');
+    const available=canOpenDexStats(state.dexId);
+    if (statsBtn) statsBtn.disabled=!available;
+    if (state.dexStats) {
+      if (!available) {state.dexStats=false;document.querySelector('#dex-detail').innerHTML=dexDetail();}
+      else if (state.dexContext.source==='champions') {
+        const container=document.querySelector('#dex-statistics');
+        if (container) container.innerHTML=dexStatistics();
+      }
+    }
+  }
+  if (state.page==='calc' || teamMemberEditor) {
+    state.sides.forEach(side=>refreshMoves(side,{preserveUnavailable:Boolean(teamMemberEditor)}));
     const focused=document.activeElement;
     // Keep the active input intact while a background request finishes.
     if (editor.open && !focused?.matches('input, select') && !effectPicker.open) renderEditor();
+    if (!teamMemberEditor && state.page==='calc') {
+      const statsChoice=app.querySelector('.calc-settings [data-choice-key="preferredStats"]');
+      if (statsChoice) statsChoice.outerHTML=calcChoiceButton('config','preferredStats');
+    }
     renderResults();
   }
   renderSyncStatus();
@@ -2430,6 +2679,7 @@ async function syncChampionMode(mode) {
     onProgress:({done,total})=>{
       syncState.message=`正在更新 冠军实机 ${modes[mode]}（${done}/${total}）…`;
       renderDataUpdate();
+      renderDataAvailabilityDialog();
     },
     onCheckpoint:current=>stored(current,`champions/${mode}`).catch(()=>{}),
   });
@@ -2461,8 +2711,16 @@ document.addEventListener('click', event => {
     renderDexSearch();
   }
   const button = event.target.closest('button');
-  if (!button) return;
+  if (!button || button.disabled) return;
   const d = button.dataset;
+  if (d.availabilityResync!==undefined) {
+    const {issues}=evaluateDataAvailability({snapshot:data,championCache,engine});
+    const targets=syncSourcesForIssues(issues,Object.keys(syncSources));
+    if (!targets.length) return;
+    availabilityDialogState.synced=true;
+    void syncData(targets,'availability');
+    return;
+  }
   if (button.id==='header-team-trigger') {
     const nextOpen=headerTeamMenu.hidden;
     headerTeamMenu.hidden=!nextOpen;
@@ -2883,8 +3141,17 @@ document.addEventListener('click', event => {
     renderResults();
   }
   if (d.speedScope) {
+    if ((d.speedScope==='doubles' || d.speedScope==='singles') && !hasSpeedScopeUsage(d.speedScope)) return;
     speedState.scope=speedState.scope===d.speedScope?null:d.speedScope;
-    document.querySelectorAll('[data-speed-scope]').forEach(chip=>chip.setAttribute('aria-pressed',String(chip.dataset.speedScope===speedState.scope)));
+    const {hasTierUsage}=reconcileSpeedState();
+    document.querySelectorAll('[data-speed-scope]').forEach(chip=>chip.setAttribute('aria-pressed',String(!chip.disabled && chip.dataset.speedScope===speedState.scope)));
+    const usageTierBtn=document.querySelector('[data-speed-tier="usage"]');
+    if (usageTierBtn) {
+      usageTierBtn.disabled=!hasTierUsage;
+      usageTierBtn.setAttribute('aria-pressed',String(hasTierUsage && speedState.tiers.has('usage')));
+    }
+    const minUsageInput=document.querySelector('#speed-min-usage');
+    if (minUsageInput) minUsageInput.disabled=!hasTierUsage;
     speedState.expanded=false;
     renderSpeedList();
   }
@@ -2999,6 +3266,10 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const e=event.target;
+  if (e.id==='data-availability-dismiss') {
+    applyDismissedAvailability(e.checked);
+    return;
+  }
   if (e.id==='weekly-sync') {
     settings.weeklySync=e.checked;
     saveSettings();
@@ -3284,7 +3555,7 @@ async function syncData(sources,trigger='background') {
   if (syncState.running || !sources.length) return;
   Object.assign(syncState,{running:true,pending:'',message:'',sources,completed:0,issues:{}});
   for (const source of sources) delete syncState.results[source];
-  if (trigger!=='background') {
+  if (trigger!=='background' && trigger!=='availability') {
     dataUpdateDialog.querySelector('h2').textContent=trigger==='first-run'?'首次数据更新':'数据更新';
     dataUpdateDialog.showModal();
   }
@@ -3300,6 +3571,10 @@ async function syncData(sources,trigger='background') {
       saveSettings();
     }
     Object.assign(syncState,{running:false,pending:'',message:''});
+    if (dataAvailabilityDialog?.open) {
+      const dismissBox=dataAvailabilityDialog.querySelector('#data-availability-dismiss');
+      if (dismissBox?.checked) applyDismissedAvailability(true);
+    }
     renderSyncStatus();
     scheduleWeeklySync();
   }
@@ -3387,7 +3662,11 @@ try {
   else app.innerHTML='<p>图鉴数据尚未就绪，请在设置中同步 Pokémon Showdown。</p>';
   renderSyncStatus();
 }
-if (!settings.initialized) void syncData(Object.keys(syncSources),'first-run');
+if (!settings.initialized) {
+  settings.initialized=true;
+  saveSettings();
+}
+checkStartupDataAvailability();
 document.addEventListener('visibilitychange',scheduleWeeklySync);
 window.addEventListener('online',scheduleWeeklySync);
 window.addEventListener('online',()=>{

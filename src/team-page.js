@@ -99,8 +99,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       const nature=dex().natures[String(member.nature).toLowerCase()];
       const numbers=entry(member)?stats(member):{};
       const ability=term(resource('abilities',member.ability),'无特性');
-      const abilityCharacters=[...ability];
-      const abilityLabel=abilityCharacters.length>6?`${abilityCharacters.slice(0,5).join('')}…`:ability;
       const item=term(resource('items',member.item),'无道具');
       const moves=member.moves.map(id=>{
         const move=resource('moves',id);
@@ -113,7 +111,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       });
       return `<article class="team-showcase-member"><div class="team-member-summary">
         <div class="team-member-identity">${scrollText(label(member),'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></div>
-        <div class="team-member-effects">${gender(member,entry(member))}${scrollText(abilityLabel,'span',ability)}${scrollText(item)}</div></div>
+        <div class="team-member-effects">${gender(member,entry(member))}${scrollText(ability,'span',ability)}${scrollText(item)}</div></div>
         <div class="team-member-details"><div class="team-move-grid" aria-label="招式">${moves.join('')}</div><div class="team-stat-grid" aria-label="能力">${values.join('')}</div></div></article>`;
     });
     const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`队伍码 ${team.code || '—'}`)}</small><small>${scrollText(`分享人 ${team.sharer || '—'}`)}</small></div>`:
@@ -177,9 +175,12 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   }
 
   function paintBrowseList() {
+    const otherMode=browseMode==='doubles'?'singles':'doubles';
+    if (!browseResults?.[browseMode]?.format && browseResults?.[otherMode]?.format) browseMode=otherMode;
     const mode=browseMode==='doubles'?'双打':'单打';
     const toggle=dialog.querySelector('[data-team-browse-mode]');
     toggle.textContent=mode;
+    toggle.disabled=!browseResults?.[browseMode==='doubles'?'singles':'doubles']?.format;
     toggle.setAttribute('aria-label',`当前${mode}，切换到${browseMode==='doubles'?'单打':'双打'}`);
     const {format,teams=[],rankings,failed}=browseResults[browseMode] || {};
     const ruleText=format?format.name.replace(/^\[[^\]]+\]\s*/,'')+(failed?' · 读取失败':''):'暂无已公布规则';

@@ -149,13 +149,22 @@ function commonSpeeds(stats, data, minUsage, tiers) {
   });
 }
 
+export function speedUsageReport(data, scope, preferredMode = 'doubles') {
+  if (!data) return undefined;
+  if (scope === 'doubles' || scope === 'singles') {
+    return usageForFormat(data.usage?.[scope], data.formats?.[scope]);
+  }
+  return usageForFormat(data.usage?.[preferredMode], data.formats?.[preferredMode]) ||
+    ['doubles', 'singles'].map(mode => usageForFormat(data.usage?.[mode], data.formats?.[mode])).find(Boolean);
+}
+
 export function speedGroups(data, {scope, mode, tiers, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=80}) {
   const {Generations,Pokemon,Stats}=engine.api;
   const champions=Generations.get(0);
   const catalog=speedEffectCatalog(data);
   const presets=speedTierPresets(data);
   const rankedMode = scope === 'all' ? mode : scope;
-  const report = usageForFormat(data.usage?.[rankedMode],data.formats?.[rankedMode]);
+  const report = speedUsageReport(data, scope, mode);
   const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
   const ranks = new Map(ranked.map(([id],i)=>[id,i+1]));
   const groups = new Map();
