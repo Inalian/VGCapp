@@ -3,7 +3,7 @@ import {investmentLimits} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
-import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,statsId,statsSources} from './battle-data.js';
+import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,sameChampionReport,statsId,statsSources,syncChampionDetails} from './battle-data.js';
 import {nextBattleForm} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,rankMoveChoices,renderPokemonSettings} from './pokemon-settings.js';
 import {createChampionRecommendations,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
@@ -15,6 +15,7 @@ import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
 import {dexKindIcon} from './dex-icons.js';
+import {matchRelevance, nextSortOrder, sortMoveEntries, sortOwnerSpecies} from './dex-sort.js';
 import './launcher-icon.js';
 import './style.css';
 
@@ -40,8 +41,9 @@ let teamMemberEditor;
 const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
 const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
-const dexKinds={pokemon:'宝可梦',...Object.fromEntries(Object.entries(resourceKinds).map(([kind,{label}])=>[kind,label]))};
-const resourceState={kind:'pokemon',query:''};
+const dexKinds={all:'全部',pokemon:'宝可梦',...Object.fromEntries(Object.entries(resourceKinds).map(([kind,{label}])=>[kind,label]))};
+const resourceState={kind:'pokemon'};
+let allDexExpanded=false;
 const cycleIcon='<span class="cycle-icon" aria-hidden="true">↻</span>';
 const isChampionCalculator=()=>state.rule==='champions' && state.scope==='champions';
 function refreshEngineContext() {
@@ -52,7 +54,6 @@ function refreshEngineContext() {
 const championCache={doubles:{details:{}},singles:{details:{}}};
 const championPending=new Map();
 const championErrors=new Map();
-const cacheAge=12*60*60*1000;
 
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
 const settings = {theme:'green',nightMode:true,showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:false,
@@ -554,14 +555,22 @@ function moveLearningSources(entry,id,national) {
 }
 
 const moveSortFields={
-  type:{label:'属性',value:move=>typeNames[move.type] || move.type},
-  category:{label:'类别',value:move=>categories[move.category] || move.category},
-  power:{label:'威力',value:move=>move.basePower>0?move.basePower:null},
-  accuracy:{label:'命中',value:move=>Number.isFinite(move.accuracy)?move.accuracy:null},
-  version:{label:'版本',value:(_,id)=>Number(resourceScope('moves',id)==='champions')},
+  type:{label:'属性'},
+  category:{label:'类别'},
+  power:{label:'威力'},
+  accuracy:{label:'命中'},
+  version:{label:'版本'},
+  usage:{label:'使用率'},
 };
-const moveSort={pool:{key:'',order:0},'resource-list':{key:'',order:0}};
+const moveSort={pool:{key:'',order:0},'resource-list':{key:'',order:0},'effect-choices':{key:'',order:0},'dex-stat-moves':{key:'',order:0}};
 const moveSortDirection=(target,key)=>key===moveSort[target].key?moveSort[target].order:0;
+const moveSortOptions=(preserveOrder=false)=>({
+  typeLabel:type=>typeNames[type] || type,
+  categoryLabel:category=>categories[category] || category,
+  termLabel:move=>term(move),
+  scopeOf:id=>resourceScope('moves',id),
+  preserveOrder,
+});
 
 function moveListHeader(target,center) {
   const sort=key=>`<button type="button" data-pool-sort="${key}" data-sort-target="${target}" data-order="${moveSortDirection(target,key)}" aria-pressed="${Boolean(moveSortDirection(target,key))}" aria-controls="${target}" title="${moveSortFields[key].label}排序">${moveSortFields[key].label}</button>`;
@@ -579,21 +588,9 @@ function resourceMatches(row,query) {
 const resourceScope=(table,id)=>(!id && table==='items') || Object.hasOwn(resourceCatalog(data,'champions')[table],id)?'champions':'national';
 
 function moveRows(rows,target) {
-  const {key,order}=moveSort[target];
-  const field=moveSortFields[key];
-  rows.sort(([aId,a],[bId,b])=>{
-    if (field && order) {
-      const left=field.value(a,aId), right=field.value(b,bId);
-      if ((left==null)!==(right==null)) return left==null?1:-1;
-      if (left!=null && right!=null) {
-        const comparison=typeof left==='number'?left-right:left.localeCompare(right,'zh-CN');
-        if (comparison) return comparison*order;
-      }
-    }
-    return term(a).localeCompare(term(b),'zh-CN');
-  });
-  if (!rows.length) return '<p>没有匹配的招式。</p>';
-  return `<div class="dex-moves">${rows.map(([id,move])=>
+  const sorted=sortMoveEntries(rows,moveSort[target],moveSortOptions());
+  if (!sorted.length) return '<p>没有匹配的招式。</p>';
+  return `<div class="dex-moves">${sorted.map(([id,move])=>
     `<button class="effect-option" data-dex-move="${escape(id)}" aria-haspopup="dialog">${moveSummary(move,true,undefined,resourceScope('moves',id))}</button>`).join('')}</div>`;
 }
 
@@ -610,30 +607,82 @@ const dexScope=()=>settings.showNational?'national':'champions';
 const dexScopeLabel=()=>calcChoices.scope[dexScope()];
 
 function renderDex() {
-  const {kind,query}=resourceState;
+  const {kind}=resourceState;
   const pokemon=kind==='pokemon';
   const label=dexKinds[kind];
+  const placeholder=kind==='all'?'搜索宝可梦、招式、特性或道具':`搜索${label}`;
   app.innerHTML=`<section class="panel dex-lookup" aria-label="${label}图鉴"><div class="dex-lookup-bar">
     <button type="button" id="dex-kind" aria-label="图鉴类别 · ${label}" title="图鉴类别 · ${label}" aria-haspopup="dialog" aria-controls="dex-kind-picker">
       ${dexKindIcon(kind)}<svg class="dex-kind-arrow" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
     </button>
-    <input id="${pokemon?'dex-search':'resource-search'}" type="search" aria-label="搜索${label}" aria-controls="${pokemon?'dex-search-results':'resource-list'}" placeholder="搜索${label}" value="${escape(pokemon?state.dexQuery:query)}">
+    <input id="${pokemon?'dex-search':'resource-search'}" type="search" aria-label="${placeholder}" aria-controls="${pokemon?'dex-search-results':'resource-list'}" placeholder="${placeholder}" value="${escape(state.dexQuery)}">
     <button data-dex-national>${dexScopeLabel()}</button></div>
     ${pokemon?`<div id="dex-search-results" class="species-results" ${state.dexSearching?'':'hidden'}></div>`:''}</section>
     ${pokemon?`<section class="panel detail" id="dex-detail">${dexDetail()}</section>`:`<section class="panel resource-dex" aria-label="${label}图鉴结果">
       ${kind==='move'?moveListHeader('resource-list','<span class="resource-move-name">招式</span>'):''}
-      <div id="resource-list" class="resource-list" aria-label="${label}列表">${resourceRows()}</div></section>`}`;
+      <div id="resource-list" class="resource-list" aria-label="${label}列表">${kind==='all'?allDexRows():resourceRows()}</div></section>`}`;
   if (pokemon) renderDexSearch();
 }
 
 function resourceRows() {
-  const {kind,query}=resourceState;
-  const needle=fold(query);
+  const {kind}=resourceState;
+  const needle=fold(state.dexQuery);
   const {label,table}=resourceKinds[kind];
   const rows=Object.entries(resourceCatalog(data,dexScope())[table]).filter(([,row])=>resourceMatches(row,needle));
   if (kind==='move') return moveRows(rows,'resource-list');
   return rows.sort(([,a],[,b])=>term(a).localeCompare(term(b),'zh-CN')).map(([id,row])=>
     `<button class="effect-option resource-effect-row" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog"><strong>${escape(term(row))}</strong>${sourceBadge(resourceScope(table,id))}</button>`).join('') || `<p>没有匹配的${label}。</p>`;
+}
+
+function allDexRows() {
+  const scope=dexScope();
+  const catalog=resourceCatalog(data,scope);
+  const needle=fold(state.dexQuery);
+  const speciesHits=new Map();
+  for (const [id,entry] of ordered) {
+    if (scope!=='national' && !entry.champions) continue;
+    const key=canonical(id);
+    const numMatch=/^#?\d+$/.test(needle) && Number(needle.replace('#',''))===entry.num;
+    const relevance=needle?(numMatch?0:matchRelevance(name(entry),entry.name,needle)):0;
+    if (relevance<0) continue;
+    const prev=speciesHits.get(key);
+    if (!prev || relevance<prev.relevance) speciesHits.set(key,{id:key,entry:data.species[key] || entry,relevance});
+  }
+  if (!needle) {
+    return `<p class="subtle">输入关键词一次搜索全部${dexScopeLabel()}图鉴内容（宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}）。</p>`;
+  }
+  const matches=[];
+  for (const {id,entry,relevance} of speciesHits.values()) {
+    matches.push({kind:'pokemon',order:0,relevance,id,row:entry});
+  }
+  const kindOrder={move:1,ability:2,item:3};
+  for (const [kind,{table}] of Object.entries(resourceKinds)) {
+    for (const [id,row] of Object.entries(catalog[table])) {
+      const relevance=matchRelevance(term(row),row.name,needle);
+      if (relevance>=0) matches.push({kind,order:kindOrder[kind],relevance,id,row});
+    }
+  }
+  matches.sort((a,b)=>a.relevance-b.relevance || a.order-b.order ||
+    (a.kind==='pokemon'?a.row.num-b.row.num || a.row.name.localeCompare(b.row.name):term(a.row).localeCompare(term(b.row),'zh-CN')));
+  if (!matches.length) return '<p>没有匹配的结果。</p>';
+  const limit=allDexExpanded?matches.length:150;
+  const rows=matches.slice(0,limit).map(({kind,id,row})=>{
+    const tag=`<span class="dex-kind-tag" data-kind="${kind}">${dexKinds[kind]}</span>`;
+    if (kind==='pokemon') {
+      const scopeBadge=sourceBadge(row.champions?'champions':'national',row);
+      return `<button type="button" class="effect-option all-dex-row all-dex-pokemon" data-all-species="${escape(id)}">${tag}<span class="all-dex-body"><small class="all-dex-num">${String(row.num).padStart(4,'0')}</small><span class="all-dex-name">${dexName(row)}</span>${typeColumn(row)}</span>${scopeBadge}</button>`;
+    }
+    const {table}=resourceKinds[kind];
+    const scopeBadge=sourceBadge(resourceScope(table,id));
+    if (kind==='move') {
+      const meta=`${categories[row.category] || '—'} · ${row.basePower || '—'} · ${Number.isFinite(row.accuracy)?`${row.accuracy}%`:'—'}`;
+      return `<button type="button" class="effect-option all-dex-row all-dex-move" data-dex-move="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><span class="move-type">${types({types:[row.type || '未知']})}</span><strong class="all-dex-name">${escape(term(row))}</strong><span class="all-dex-move-meta">${escape(meta)}</span></span>${scopeBadge}</button>`;
+    }
+    const desc=description(row)?.text || '';
+    return `<button type="button" class="effect-option all-dex-row all-dex-${kind}" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><strong class="all-dex-name">${escape(term(row))}</strong>${desc?`<small class="all-dex-desc">${escape(desc)}</small>`:''}</span>${scopeBadge}</button>`;
+  });
+  const expand=limit<matches.length?`<button type="button" class="all-dex-expand" data-all-dex-expand>显示剩余 ${matches.length-limit} 项（共 ${matches.length} 项）</button>`:'';
+  return `<div class="all-dex-list">${rows.join('')}${expand}</div>`;
 }
 
 function statsRule(source,mode,report) {
@@ -650,7 +699,7 @@ function statsContextInfo({source,mode},target) {
   const date=updated?syncTime(updated):source==='showdown' && report?.month || '暂无';
   const rule=statsRule(source,mode,report);
   const weighting=source==='showdown'?' · 1630 加权档':'';
-  const cached=report?.stale || (detail && (!sameChampionReport(detail,report) || Date.now()-detail.updated>=cacheAge));
+  const cached=Boolean(report?.stale || (detail && report && !sameChampionReport(detail,report)));
   const lines=[`来源：${statsSources[source]}${weighting}`,`模式：${modes[mode]}${rule?` · ${rule}`:''}`,
     `更新：${date}${cached?'（缓存）':''}`];
   return lines.map((line,i)=>`<span${i===0?' class="stats-source-line"':''} title="${escape(line)}">${escape(line)}</span>`).join('');
@@ -699,11 +748,16 @@ function statSpreadTable(stats,includeNature) {
 }
 
 function statMoveTable(stats,dex) {
-  const rows=sortedRates(stats.moveRates).filter(([id])=>dex.moves[id]?.name);
-  if (!rows.length) return [];
-  const headings=['属性','招式','类别','威力','命中','使用率'];
-  return [`<table class="dex-move-table" aria-label="招式使用率"><thead><tr>${headings.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${rows.map(([id,rate])=>{
-    const move=dex.moves[id];
+  const rawRows=sortedRates(stats.moveRates).filter(([id])=>dex.moves[id]?.name).map(([id,rate])=>[id,dex.moves[id],rate]);
+  if (!rawRows.length) return [];
+  const rows=sortMoveEntries(rawRows,moveSort['dex-stat-moves'],moveSortOptions(true));
+  const heading=(key,label)=>{
+    if (!key) return `<th scope="col">${label}</th>`;
+    const dir=moveSortDirection('dex-stat-moves',key);
+    return `<th scope="col"><button type="button" class="table-sort-btn" data-pool-sort="${key}" data-sort-target="dex-stat-moves" data-order="${dir}" aria-pressed="${Boolean(dir)}" title="${label}排序">${label}</button></th>`;
+  };
+  const headings=[['type','属性'],[null,'招式'],['category','类别'],['power','威力'],['accuracy','命中'],['usage','使用率']];
+  return [`<table class="dex-move-table" aria-label="招式使用率"><thead><tr>${headings.map(([key,label])=>heading(key,label)).join('')}</tr></thead><tbody>${rows.map(([id,move,rate])=>{
     const values=[categories[move.category] || '—',move.basePower || '—',Number.isFinite(move.accuracy)?`${move.accuracy}%`:'—',rateLabel(rate)];
     return `<tr><td>${types({types:[move.type]})}</td><th scope="row"><button data-dex-move="${escape(id)}" aria-haspopup="dialog">${escape(term(move))}</button></th>${values.map(value=>`<td>${escape(value)}</td>`).join('')}</tr>`;
   }).join('')}</tbody></table>`];
@@ -846,8 +900,11 @@ function renderSyncStatus() {
   const focused=document.activeElement?.dataset;
   document.querySelector('[data-sync="all"]').disabled=syncState.running;
   const championStatus=mode=>{
-    const date=championCache[mode].ranking?.updated;
-    return date?localDay(new Date(date)).slice(0,7):'暂无统计';
+    const ranking=championCache[mode].ranking;
+    const date=ranking?.updated;
+    const total=ranking?.rankings?.length || 0;
+    const count=Object.keys(championCache[mode].details || {}).length;
+    return date?`${localDay(new Date(date)).slice(0,7)} · ${count}${total?`/${total}`:''}`:'暂无统计';
   };
   const statusLines={
     showdown:[data?.commit?.slice(0,7) || '暂无数据'],
@@ -877,9 +934,10 @@ function applySettings() {
   const dexToggle=document.querySelector('[data-dex-national]');
   if (dexToggle) {
     dexToggle.textContent=dexScopeLabel();
+    allDexExpanded=false;
     renderDexSearch();
     const list=document.querySelector('#resource-list');
-    if (list) list.innerHTML=resourceRows();
+    if (list) list.innerHTML=resourceState.kind==='all'?allDexRows():resourceRows();
   }
   if (picker.open) pickerList(pickerSearch.value);
 }
@@ -1153,11 +1211,14 @@ function effectDetail(info) {
   return `<small class="effect-detail"${info.english?' lang="en"':''}>${escape(info.text)}</small>`;
 }
 
-function moveSummary(move,showStats=true,rate,version) {
+const priorityLabel = value => Number.isFinite(value)?(value>0?`+${value}`:String(value).replace('-','−')):'—';
+
+function moveSummary(move,showStats=true,rate,version,showPriority=false) {
   if (!move) return '<span class="move-title"><span class="move-type"></span><strong>选择招式</strong></span>';
   const accuracy=showStats && Number.isFinite(move.accuracy)?`${move.accuracy}%`:'—';
   const metric=(key,label,value)=>`<span class="move-metric move-${key}"><small>${label}</small><b>${escape(value)}</b></span>`;
-  return `<span class="move-title${isRate(rate)?' with-rate':''}${version?' with-version':''}"><span class="move-type">${types({types:[move.type || '未知']})}</span><strong>${escape(term(move))}</strong>${metric('category','类别',showStats?categories[move.category] || '—':'—')}${metric('power','威力',showStats?move.basePower || '—':'—')}${metric('accuracy','命中',accuracy)}${version?sourceBadge(version):isRate(rate)?metric('rate','使用率',rateLabel(rate)):''}</span>`;
+  const priority=showPriority?metric('priority','先制',showStats?priorityLabel(move.priority):'—'):'';
+  return `<span class="move-title${showPriority?' with-priority':''}${isRate(rate)?' with-rate':''}${version?' with-version':''}"><span class="move-type">${types({types:[move.type || '未知']})}</span><strong>${escape(term(move))}</strong>${priority}${metric('category','类别',showStats?categories[move.category] || '—':'—')}${metric('power','威力',showStats?move.basePower || '—':'—')}${metric('accuracy','命中',accuracy)}${version?sourceBadge(version):isRate(rate)?metric('rate','使用率',rateLabel(rate)):''}</span>`;
 }
 
 function moveButton(side,slot,move) {
@@ -1210,7 +1271,8 @@ function renderMoveChoices(i,slot) {
   const entry=calcEntry(moveSetSpecies(side));
   const moves=commonMoves(side);
   const query=fold(effectSearch.value);
-  const rows=moves.map(id=>[id,calcMoveData(entry,id)]).filter(([,move])=>move && (!query || fold(`${term(move)} ${move.name}`).includes(query)));
+  const filtered=moves.map(id=>[id,calcMoveData(entry,id)]).filter(([,move])=>move && (!query || fold(`${term(move)} ${move.name}`).includes(query)));
+  const rows=sortMoveEntries(filtered,moveSort['effect-choices'],moveSortOptions(true));
   const empty=query?'':`<button class="effect-option move-option" data-move-choice="" aria-pressed="${!side.moves[slot]}"><strong>清空此招式</strong></button>`;
   effectChoices.innerHTML=empty+(rows.length?rows.map(([id,move])=>`<button class="effect-option move-option" data-move-choice="${escape(id)}" aria-pressed="${side.moves[slot]===id}">${moveSummary(move,true,undefined,resourceScope('moves',id))}${effectDetail(description(move))}</button>`).join(''):'<p class="effect-empty">没有符合条件的招式。</p>');
 }
@@ -1362,6 +1424,14 @@ function dexResourceLink(kind,id,label) {
   return `<button class="dex-resource-link" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${escape(label)}</button>`;
 }
 
+let activeOwnerContext=null;
+const ownerSort={key:'',order:0};
+const ownerSortButtons=[
+  ['version','版本',-1],['type','属性',1],['bst','总和',-1],
+  ['hp','HP',-1],['atk','攻击',-1],['def','防御',-1],
+  ['spa','特攻',-1],['spd','特防',-1],['spe','速度',-1],
+];
+
 function openDexResource(kind,id) {
   const {label,table}=resourceKinds[kind];
   const fromCatalog=state.page==='dex' && resourceState.kind!=='pokemon';
@@ -1370,9 +1440,12 @@ function openDexResource(kind,id) {
   const dex=fromCatalog?resourceCatalog(data,dexScope()):national?data.national:dexFor(entry);
   const row=kind==='item' && !id?{zh:'无道具'}:
     dex[table][id] || (!fromCatalog && kind!=='move'?data.national[table][id]:undefined);
+  ownerSort.key='';
+  ownerSort.order=0;
+  activeOwnerContext=fromCatalog && (kind==='move' || kind==='ability')?{catalog:dex,table,resource:id,kind}:null;
   const title=`${label}详情`;
-  const content=kind==='move' && row?moveSummary(row):`<strong>${escape(term(row,title))}</strong>`;
-  const details=fromCatalog && (kind==='move' || kind==='ability')?resourceOwners(dex,table,id,kind):
+  const content=kind==='move' && row?moveSummary(row,true,undefined,undefined,true):`<strong>${escape(term(row,title))}</strong>`;
+  const details=activeOwnerContext?resourceOwners(dex,table,id,kind):
     !fromCatalog && kind==='move'?moveLearningSources(entry,id,national):'';
   document.querySelector('#dex-resource-content').innerHTML=`<div class="resource-detail-heading">${content}${sourceBadge(resourceScope(table,id))}</div>${effectDetail(description(row))}${details}`;
   dexResourceDetail.setAttribute('aria-label',title);
@@ -1383,18 +1456,38 @@ function resourceOwners(catalog,table,resource,kind) {
   const owners=new Set(catalog.owners[table].get(resource));
   const champions=resourceCatalog(data,'champions');
   const championOwners=new Set(champions[table][resource] && champions.owners[table].get(resource));
-  const entries=ordered.filter(([id])=>owners.has(id));
+  const entries=sortOwnerSpecies(ordered.filter(([id])=>owners.has(id)),ownerSort,{
+    championIds:championOwners,
+    typeLabel:type=>typeNames[type] || type,
+    totalStats:total,
+  });
   const title=kind==='move'?'可学习的宝可梦':'拥有该特性的宝可梦';
-  return `<section class="resource-owners"><h3>${title}${entries.length?` <small>${entries.length}</small>`:''}</h3>${entries.length?
+  const sortBar=entries.length?`<div class="owner-sort-bar" role="group" aria-label="排序方式">${ownerSortButtons.map(([key,label,def])=>{
+    const dir=ownerSort.key===key?ownerSort.order:0;
+    return `<button type="button" data-owner-sort="${key}" data-default-order="${def}" data-order="${dir}" aria-pressed="${Boolean(dir)}" title="${label}排序">${label}</button>`;
+  }).join('')}</div>`:'';
+  const showStat=ownerSort.order && (ownerSort.key==='bst' || axes.includes(ownerSort.key));
+  return `<section class="resource-owners"><h3>${title}${entries.length?` <small>${entries.length}</small>`:''}</h3>${sortBar}${entries.length?
     `<div class="species-results">${entries.map(([id,entry])=>speciesRow(id,entry,{pickAttribute:'data-resource-species',
-      label:sourceBadge(championOwners.has(id)?'champions':'national',entry)})).join('')}</div>`:
+      label:sourceBadge(championOwners.has(id)?'champions':'national',entry),
+      statValue:showStat?(ownerSort.key==='bst'?total(entry.baseStats):entry.baseStats[ownerSort.key]):undefined})).join('')}</div>`:
     '<p>当前范围暂无对应宝可梦</p>'}</section>`;
 }
 
 function openEffectPicker(target,title) {
   effectTarget=target;
   const item=!target.group && target.key==='item';
-  const search=item || target.key==='move';
+  const isMove=!target.group && target.key==='move';
+  const search=item || isMove;
+  const moveSortBar=document.querySelector('#effect-move-sort');
+  if (isMove) {
+    moveSort['effect-choices']={key:'',order:0};
+    moveSortBar.innerHTML=moveListHeader('effect-choices','<span class="resource-move-name">招式</span>');
+    moveSortBar.hidden=false;
+  } else {
+    moveSortBar.hidden=true;
+    moveSortBar.replaceChildren();
+  }
   document.querySelector('#effect-picker-title').textContent=title;
   document.querySelector('#zero-stage').hidden=target.key!=='boost';
   document.querySelector('#effect-search-label').textContent=item?'搜索道具':'搜索招式';
@@ -1448,19 +1541,24 @@ function pokemonSettingsPanel(i) {
 
 function statEditor(side,i,points,pointLabel,modern) {
   const [minIV,maxIV]=engine.options[generation.num].bounds.ivs;
-  const headings=['能力',...(modern?['个体值']:[]),pointLabel,'实数',...(teamMemberEditor?[]:['等级'])];
+  const entry=activeForm(side);
+  const showBase=Boolean(teamMemberEditor);
+  const headings=['能力',...(showBase?['种族值']:[]),...(modern?['个体值']:[]),pointLabel,'实数',...(teamMemberEditor?[]:['等级'])];
   const rows=axes.map((axis,j)=>{
     const label=labels[j];
+    const baseValue=entry?.baseStats?.[axis];
+    const baseCell=showBase?`<span class="stat-base" style="--base-ratio:${Math.min(100,Math.round((Number(baseValue)||0)/255*100))}%">${baseValue ?? '—'}</span>`:'';
     const stage=stageLabel(battleStage(side,axis));
     const shortcuts=(kind,min,limit,label)=>[[min,min===0?'置零':'置最低'],[limit,'置满']].map(([value,text])=>
       `<button class="max-point" data-side="${i}" data-set-${kind}="${axis}" data-point-value="${value}" aria-label="${label}${text}">${text}</button>`).join('');
-    return `<div class="stat-control"><label class="${statModifier(side,axis)}" for="point-${i}-${axis}">${label}</label>
+    return `<div class="stat-control"><label class="${statModifier(side,axis)}" for="point-${i}-${axis}">${label}</label>${baseCell}
       ${modern?`<div class="point-editor"><input id="iv-${i}-${axis}" aria-label="${label}个体值" type="number" inputmode="numeric" min="${minIV}" max="${maxIV}" data-side="${i}" data-iv="${axis}" value="${validIV(side.ivs?.[axis])}">${shortcuts('iv',minIV,maxIV,`${label}个体值`)}</div>`:''}
       <div class="point-editor"><input id="point-${i}-${axis}" aria-label="${label}${pointLabel}" data-side="${i}" data-point="${axis}" type="number" inputmode="numeric" min="0" max="${maxPoint()}" value="${points[axis] || 0}">${shortcuts('point',0,maxPoint(),label)}</div>
       <b id="stat-${i}-${axis}">—</b>
       ${teamMemberEditor?'':j && engine.controls[generation.num].boostStages.length?`<button class="stage-button" aria-label="${label}能力等级 ${stage}" aria-haspopup="dialog" data-side="${i}" data-boost-picker="${axis}">${stage}</button>`:'<span></span>'}</div>`;
   });
-  return `<div class="stat-controls with-max${modern?' has-ivs':''}"><div class="stat-control stat-heading" aria-hidden="true">${headings.map(heading=>`<span>${heading}</span>`).join('')}</div>${rows.join('')}</div>`;
+  const summary=showBase?`<div class="stat-control stat-summary"><span>总计</span><span class="stat-base stat-base-total">${entry?.baseStats?total(entry.baseStats):'—'}</span><span class="stat-points-summary" id="stat-summary-${i}">已分配 ${total(points)} / ${pointBudget()}</span><span></span></div>`:'';
+  return `<div class="stat-controls with-max${modern?' has-ivs':''}${showBase?' has-base':''}"><div class="stat-control stat-heading" aria-hidden="true">${headings.map(heading=>`<span>${heading}</span>`).join('')}</div>${rows.join('')}${summary}</div>`;
 }
 
 function statModifier(side,axis) {
@@ -1483,19 +1581,8 @@ function pokemonRecommendationsContent(side,i) {
     loading:state.preferredStats==='champions' && championPending.has(`${state.mode}/${species}`)});
 }
 
-function preparePokemonRecommendations(i) {
-  if (!editor.open || editorTab==='environment' || !navigator.onLine) return;
-  const mode=state.mode;
-  const id=moveSetSpecies(state.sides[i]);
-  const refresh=()=>{
-    if (!editor.open || Number(editorTab)!==i || state.mode!==mode || moveSetSpecies(state.sides[i])!==id || state.preferredStats!=='champions') return;
-    const target=document.getElementById(`recommended-${i}`);
-    if (target) target.innerHTML=pokemonRecommendationsContent(state.sides[i],i);
-  };
-  const pending=championRecommendations.ensure(mode,id);
-  if (!pending) return;
-  refresh();
-  void pending.then(refresh,refresh);
+function preparePokemonRecommendations() {
+  // 冠军实机推荐配置仅使用本地缓存数据，除非用户点击更新否则不自动加载在线数据
 }
 
 function sideEffectCategory(key) {
@@ -1649,8 +1736,10 @@ function renderResults(moves) {
     const side=state.sides[0];
     if (!side) return;
     const points=document.querySelector('#total-0');
+    const pointSummary=document.querySelector('#stat-summary-0');
     const source=document.querySelector('[data-config-source="0"]');
     if (points) points.textContent=`${total(side.points)} / ${pointBudget()}`;
+    if (pointSummary) pointSummary.textContent=`已分配 ${total(side.points)} / ${pointBudget()}`;
     if (source) source.innerHTML=configurationBadge(side);
     const numbers=teamStats(side);
     for (const axis of axes) {
@@ -1990,8 +2079,8 @@ function render() {
 let pickerTarget = 0;
 const picker = document.querySelector('#picker');
 const pickerSearch = document.querySelector('#picker-search');
-function speciesRow(id,entry,{pickAttribute,label,pressed,richName=true}) {
-  return `<button type="button" class="dex-row picker-row" ${pickAttribute}="${escape(id)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}><small>${String(entry.num).padStart(4,'0')}</small><span class="picker-name">${richName?dexName(entry):escape(name(entry))}</span>${typeColumn(entry)}${label}</button>`;
+function speciesRow(id,entry,{pickAttribute,label,pressed,richName=true,statValue}) {
+  return `<button type="button" class="dex-row picker-row${statValue===undefined?'':' with-stat'}" ${pickAttribute}="${escape(id)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}><small>${String(entry.num).padStart(4,'0')}</small><span class="picker-name">${richName?dexName(entry):escape(name(entry))}</span>${statValue===undefined?'':`<span class="owner-stat-chip">${escape(statValue)}</span>`}${typeColumn(entry)}${label}</button>`;
 }
 
 function speciesRows(query, target) {
@@ -2038,7 +2127,10 @@ function renderDexSearch() {
 }
 
 function selectDex(id) {
-  if (id!==state.dexId) collapsedStats.clear();
+  if (id!==state.dexId) {
+    collapsedStats.clear();
+    moveSort['dex-stat-moves']={key:'',order:0};
+  }
   state.dexId = id;
   state.dexQuery = '';
   state.dexSearching = false;
@@ -2050,7 +2142,10 @@ function selectDex(id) {
 }
 
 function openDexStats(id,context) {
-  if (id!==state.dexId) collapsedStats.clear();
+  if (id!==state.dexId) {
+    collapsedStats.clear();
+    moveSort['dex-stat-moves']={key:'',order:0};
+  }
   state.dexId=id;
   state.dexStats=true;
   state.dexContext={...context};
@@ -2078,18 +2173,13 @@ function paintVisibleStats() {
   renderSyncStatus();
 }
 
-function sameChampionReport(entry,ranking) {
-  return ['season','regulation','dataVersion'].every(key=>!ranking?.[key] || ranking[key]===entry[key]);
-}
-
 function loadChampion(mode,key='ranking',force=false,quiet=false) {
   const cache=championCache[mode];
   const ranking=key==='ranking';
   const storedEntry=ranking?cache.ranking:cache.details[key];
   const token=`${mode}/${key}`;
   if (championPending.has(token)) return championPending.get(token);
-  if (!force && storedEntry && Date.now()-storedEntry.updated<cacheAge &&
-    (ranking || sameChampionReport(storedEntry,cache.ranking))) return Promise.resolve();
+  if (!force && storedEntry && (ranking || sameChampionReport(storedEntry,cache.ranking))) return Promise.resolve();
   championErrors.delete(token);
   const task=(async()=>{
     try {
@@ -2100,7 +2190,7 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
       }
       await stored(cache,`champions/${mode}`).catch(()=>{throw new Error('离线缓存写入失败');});
     } catch (err) {
-      championErrors.set(token,err.message==='HTTP 404'?'本赛季暂无该宝可梦的冠军统计。':`冠军数据获取失败（${err.message}）`);
+      championErrors.set(token,err.status===404 || err.message==='HTTP 404'?'本赛季暂无该宝可梦的冠军统计。':`冠军数据获取失败（${err.message}）`);
       throw err;
     } finally {
       championPending.delete(token);
@@ -2113,12 +2203,18 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
 
 async function syncChampionMode(mode) {
   await loadChampion(mode,'ranking',true,true);
-  const ids=championPresetIds(data,mode,championCache[mode].ranking,[state.dexId,...state.sides.map(side=>side.id)]);
-  let missing=0;
-  for (const id of ids) {
-    await loadChampion(mode,id,false,true).catch(()=>{missing++;});
-  }
-  return missing;
+  const cache=championCache[mode];
+  const ids=[...championPresetIds(data,mode,cache.ranking,[state.dexId,...state.sides.map(side=>side.id)])];
+  const result=await syncChampionDetails({
+    request,mode,snapshot:data,ranking:cache.ranking,cache,ids,concurrency:4,
+    onProgress:({done,total})=>{
+      syncState.message=`正在更新 冠军实机 ${modes[mode]}（${done}/${total}）…`;
+      renderDataUpdate();
+    },
+    onCheckpoint:current=>stored(current,`champions/${mode}`).catch(()=>{}),
+  });
+  await stored(cache,`champions/${mode}`).catch(()=>{throw new Error('离线缓存写入失败');});
+  return {mode,total:ids.length,cached:Object.keys(cache.details).length,failed:result.failed.length};
 }
 
 function requestVisibleStats() {
@@ -2173,10 +2269,25 @@ document.addEventListener('click', event => {
     dexKindPicker.close();
     if (d.dexKind!==resourceState.kind) {
       resourceState.kind=d.dexKind;
-      resourceState.query='';
-      state.dexSearching=false;
+      allDexExpanded=false;
+      state.dexSearching=d.dexKind==='pokemon' && Boolean(fold(state.dexQuery));
       renderDex();
     }
+    return;
+  }
+  if (d.allDexExpand!==undefined) {
+    allDexExpanded=true;
+    const list=document.querySelector('#resource-list');
+    if (list) list.innerHTML=allDexRows();
+    return;
+  }
+  if (d.allSpecies && data.species[d.allSpecies]) {
+    collapsedStats.clear();
+    moveSort['dex-stat-moves']={key:'',order:0};
+    resourceState.kind='pokemon';
+    Object.assign(state,{page:'dex',dexId:d.allSpecies,dexStats:false,dexSearching:false});
+    render();
+    window.scrollTo(0,0);
     return;
   }
   if (d.teamSaveMember!==undefined && teamMemberEditor && state.sides[0]) {
@@ -2208,8 +2319,9 @@ document.addEventListener('click', event => {
   if (d.resourceSpecies && data.species[d.resourceSpecies]) {
     dexResourceDetail.close();
     collapsedStats.clear();
+    moveSort['dex-stat-moves']={key:'',order:0};
     resourceState.kind='pokemon';
-    Object.assign(state,{page:'dex',dexId:d.resourceSpecies,dexStats:false,dexQuery:'',dexSearching:false,
+    Object.assign(state,{page:'dex',dexId:d.resourceSpecies,dexStats:false,dexSearching:false,
       dexNationalMoves:settings.showNational});
     render();
     window.scrollTo(0,0);
@@ -2273,15 +2385,38 @@ document.addEventListener('click', event => {
     button.setAttribute('aria-label',attacking?'攻击方，切换为防守方':'防守方，切换为攻击方');
     return;
   }
+  if (d.ownerSort && activeOwnerContext) {
+    const key=d.ownerSort;
+    const defaultOrder=Number(d.defaultOrder) || -1;
+    ownerSort.order=nextSortOrder(ownerSort,key,defaultOrder);
+    ownerSort.key=key;
+    const section=document.querySelector('#dex-resource-content .resource-owners');
+    if (section) {
+      const {catalog,table,resource,kind}=activeOwnerContext;
+      section.outerHTML=resourceOwners(catalog,table,resource,kind);
+      document.querySelector(`#dex-resource-content [data-owner-sort="${key}"]`)?.focus({preventScroll:true});
+    }
+    return;
+  }
   if (d.poolSort) {
     const {poolSort:key,sortTarget:target}=d;
     const sort=moveSort[target];
-    sort.order=sort.key!==key?1:sort.order===1?-1:sort.order===-1?0:1;
+    sort.order=nextSortOrder(sort,key,1);
     sort.key=key;
+    if (target==='dex-stat-moves') {
+      document.querySelector('#dex-statistics').innerHTML=dexStatistics();
+      document.querySelector(`[data-sort-target="dex-stat-moves"][data-pool-sort="${key}"]`)?.focus({preventScroll:true});
+      return;
+    }
     for (const control of document.querySelectorAll(`[data-sort-target="${target}"]`)) {
       const direction=moveSortDirection(target,control.dataset.poolSort);
       control.dataset.order=direction;
       control.setAttribute('aria-pressed',String(Boolean(direction)));
+    }
+    if (target==='effect-choices' && effectTarget?.key==='move') {
+      renderMoveChoices(effectTarget.i,effectTarget.slot);
+      effectChoices.scrollTop=0;
+      return;
     }
     document.getElementById(target).innerHTML=target==='pool'?
       moveTable(data.species[state.dexId],document.querySelector('#pool-filter').value):resourceRows();
@@ -2545,8 +2680,9 @@ document.addEventListener('input', event => {
   }
   if (e.id==='pool-filter') document.querySelector('#pool').innerHTML=moveTable(data.species[state.dexId],e.value);
   if (e.id==='resource-search') {
-    resourceState.query=e.value;
-    document.querySelector('#resource-list').innerHTML=resourceRows();
+    state.dexQuery=e.value;
+    allDexExpanded=false;
+    document.querySelector('#resource-list').innerHTML=resourceState.kind==='all'?allDexRows():resourceRows();
   }
   if (e.id==='picker-search') pickerList(e.value);
   if (e===effectSearch) {renderEffectChoices();effectChoices.scrollTop=0;}
@@ -2682,7 +2818,9 @@ async function request(url, options) {
   const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(30000),...options});
   if (!response.ok) {
     const problem=await response.json().catch(()=>null);
-    throw new Error(problem?.error || `HTTP ${response.status}`);
+    const error=new Error(problem?.error || `HTTP ${response.status}`);
+    error.status=response.status;
+    throw error;
   }
   return response.json();
 }
@@ -2784,12 +2922,19 @@ async function syncSource(source) {
       }
     } else if (source==='champions') {
       if (!data) throw new Error('请先更新 Pokémon Showdown 图鉴');
-      const results=await Promise.allSettled(Object.keys(modes).map(syncChampionMode));
+      const results=[];
+      for (const mode of Object.keys(modes)) {
+        try {results.push({status:'fulfilled',mode,value:await syncChampionMode(mode)});}
+        catch (reason) {results.push({status:'rejected',mode,reason});}
+      }
       paintVisibleStats();
       if (results.every(result=>result.status==='rejected')) throw results[0].reason;
-      if (results.some(result=>result.status==='rejected' || result.value)) {
+      const summary=results.map(result=>result.status==='fulfilled'
+        ?`${modes[result.mode]} ${result.value.cached}/${result.value.total}${result.value.failed?`（${result.value.failed} 失败）`:''}`
+        :`${modes[result.mode]} 失败`);
+      syncState.results[source]=summary.join(' · ');
+      if (results.some(result=>result.status==='rejected' || result.value.failed)) {
         syncState.issues[source]='partial';
-        syncState.results[source]='部分榜单或配置未能更新';
       }
     } else {
       const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:AbortSignal.timeout(30000)});

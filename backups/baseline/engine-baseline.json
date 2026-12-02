@@ -1,0 +1,1741 @@
+{
+  "backedUpAt": "2026-12-02T05:49:23.837Z",
+  "calcVersion": "0.12.0",
+  "smogonFieldDefaults": {
+    "revision": "d7a69cf40616057ef40faf7623df7a628e58b535",
+    "generations": {
+      "0": {
+        "weather": {
+          "Drought": "Sun",
+          "Orichalcum Pulse": "Sun",
+          "Drizzle": "Rain",
+          "Sand Stream": "Sand",
+          "Snow Warning": "Snow",
+          "Desolate Land": "Harsh Sunshine",
+          "Primordial Sea": "Heavy Rain",
+          "Delta Stream": "Strong Winds"
+        },
+        "terrain": {
+          "Electric Surge": "Electric",
+          "Hadron Engine": "Electric",
+          "Grassy Surge": "Grassy",
+          "Misty Surge": "Misty",
+          "Psychic Surge": "Psychic"
+        }
+      },
+      "9": {
+        "weather": {
+          "Drought": "Sun",
+          "Orichalcum Pulse": "Sun",
+          "Drizzle": "Rain",
+          "Sand Stream": "Sand",
+          "Snow Warning": "Snow",
+          "Desolate Land": "Harsh Sunshine",
+          "Primordial Sea": "Heavy Rain",
+          "Delta Stream": "Strong Winds"
+        },
+        "terrain": {
+          "Electric Surge": "Electric",
+          "Hadron Engine": "Electric",
+          "Grassy Surge": "Grassy",
+          "Misty Surge": "Misty",
+          "Psychic Surge": "Psychic"
+        }
+      }
+    },
+    "controls": {
+      "0": {
+        "spikes": {
+          "name": "Spikes",
+          "doubles": false
+        },
+        "isSR": {
+          "name": "Stealth Rock",
+          "doubles": false
+        },
+        "isReflect": {
+          "name": "Reflect",
+          "doubles": false
+        },
+        "isLightScreen": {
+          "name": "Light Screen",
+          "doubles": false
+        },
+        "isProtected": {
+          "name": "Protect",
+          "doubles": false
+        },
+        "isSeeded": {
+          "name": "Leech Seed",
+          "doubles": false
+        },
+        "isNightmared": {
+          "name": "Nightmare",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isSaltCured": {
+          "name": "Salt Cure",
+          "doubles": false
+        },
+        "isCharge": {
+          "name": "Charge",
+          "doubles": false,
+          "generations": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isTailwind": {
+          "name": "Tailwind",
+          "doubles": false
+        },
+        "isHelpingHand": {
+          "name": "Helping Hand",
+          "doubles": false,
+          "ally": true
+        },
+        "isPowerTrick": {
+          "name": "Power Trick",
+          "doubles": false
+        },
+        "isFriendGuard": {
+          "name": "Friend Guard",
+          "doubles": false,
+          "ally": true
+        },
+        "isAuroraVeil": {
+          "name": "Aurora Veil",
+          "doubles": false,
+          "ally": true
+        },
+        "isSwitching": {
+          "name": "Switching Out",
+          "doubles": false
+        },
+        "isMagicRoom": {
+          "name": "Magic Room",
+          "doubles": false,
+          "group": "rooms"
+        },
+        "isWonderRoom": {
+          "name": "Wonder Room",
+          "doubles": false,
+          "group": "rooms"
+        },
+        "isGravity": {
+          "name": "Gravity",
+          "doubles": false
+        }
+      },
+      "9": {
+        "spikes": {
+          "name": "Spikes",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isSR": {
+          "name": "Stealth Rock",
+          "doubles": false,
+          "generations": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "steelsurge": {
+          "name": "Steelsurge",
+          "doubles": false,
+          "generations": [
+            8
+          ]
+        },
+        "vinelash": {
+          "name": "Vine Lash",
+          "doubles": false,
+          "generations": [
+            8
+          ]
+        },
+        "wildfire": {
+          "name": "Wildfire",
+          "doubles": false,
+          "generations": [
+            8
+          ]
+        },
+        "cannonade": {
+          "name": "Cannonade",
+          "doubles": false,
+          "generations": [
+            8
+          ]
+        },
+        "volcalith": {
+          "name": "Volcalith",
+          "doubles": false,
+          "generations": [
+            8
+          ]
+        },
+        "isReflect": {
+          "name": "Reflect",
+          "doubles": false
+        },
+        "isLightScreen": {
+          "name": "Light Screen",
+          "doubles": false
+        },
+        "isProtected": {
+          "name": "Protect",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isSeeded": {
+          "name": "Leech Seed",
+          "doubles": false
+        },
+        "isNightmared": {
+          "name": "Nightmare",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isSaltCured": {
+          "name": "Salt Cure",
+          "doubles": false,
+          "generations": [
+            9
+          ]
+        },
+        "isForesight": {
+          "name": "Foresight",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isCharge": {
+          "name": "Charge",
+          "doubles": false,
+          "generations": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isTailwind": {
+          "name": "Tailwind",
+          "doubles": false,
+          "generations": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isHelpingHand": {
+          "name": "Helping Hand",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isFlowerGift": {
+          "name": "Flower Gift",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isPowerTrick": {
+          "name": "Power Trick",
+          "doubles": false,
+          "generations": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isSteelySpirit": {
+          "name": "Steely Spirit",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            8,
+            9
+          ]
+        },
+        "isFriendGuard": {
+          "name": "Friend Guard",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isAuroraVeil": {
+          "name": "Aurora Veil",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            7,
+            8,
+            9
+          ]
+        },
+        "isBattery": {
+          "name": "Battery",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            7,
+            8,
+            9
+          ]
+        },
+        "isPowerSpot": {
+          "name": "Power Spot",
+          "doubles": false,
+          "ally": true,
+          "generations": [
+            8,
+            9
+          ]
+        },
+        "isSwitching": {
+          "name": "Switching Out",
+          "doubles": false,
+          "generations": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isBeadsOfRuin": {
+          "name": "Beads",
+          "doubles": true,
+          "group": "ruin",
+          "generations": [
+            9
+          ]
+        },
+        "isTabletsOfRuin": {
+          "name": "Tablets",
+          "doubles": true,
+          "group": "ruin",
+          "generations": [
+            9
+          ]
+        },
+        "isSwordOfRuin": {
+          "name": "Sword",
+          "doubles": true,
+          "group": "ruin",
+          "generations": [
+            9
+          ]
+        },
+        "isVesselOfRuin": {
+          "name": "Vessel of Ruin",
+          "doubles": true,
+          "group": "ruin",
+          "generations": [
+            9
+          ]
+        },
+        "isMagicRoom": {
+          "name": "Magic Room",
+          "doubles": false,
+          "group": "rooms",
+          "generations": [
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isWonderRoom": {
+          "name": "Wonder Room",
+          "doubles": false,
+          "group": "rooms",
+          "generations": [
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        },
+        "isGravity": {
+          "name": "Gravity",
+          "doubles": false,
+          "generations": [
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        }
+      }
+    },
+    "counters": {
+      "0": {
+        "Pokemon": {
+          "toxicCounter": {
+            "status": "tox",
+            "values": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15
+            ]
+          }
+        },
+        "Move": {
+          "timesUsedWithMetronome": {
+            "values": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          }
+        }
+      },
+      "9": {
+        "Pokemon": {
+          "toxicCounter": {
+            "status": "tox",
+            "values": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15
+            ]
+          }
+        },
+        "Move": {
+          "timesUsedWithMetronome": {
+            "values": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          }
+        }
+      }
+    },
+    "options": {
+      "0": {
+        "weather": [
+          {
+            "value": "",
+            "doubles": false
+          },
+          {
+            "value": "Sun",
+            "doubles": false
+          },
+          {
+            "value": "Rain",
+            "doubles": false
+          },
+          {
+            "value": "Sand",
+            "doubles": false
+          },
+          {
+            "value": "Snow",
+            "doubles": false
+          }
+        ],
+        "terrain": [
+          {
+            "value": "Electric",
+            "doubles": false
+          },
+          {
+            "value": "Grassy",
+            "doubles": false
+          },
+          {
+            "value": "Misty",
+            "doubles": false
+          },
+          {
+            "value": "Psychic",
+            "doubles": false
+          }
+        ],
+        "status": [
+          {
+            "value": "",
+            "label": "Healthy"
+          },
+          {
+            "value": "psn",
+            "label": "Poisoned"
+          },
+          {
+            "value": "tox",
+            "label": "Badly Poisoned"
+          },
+          {
+            "value": "brn",
+            "label": "Burned"
+          },
+          {
+            "value": "par",
+            "label": "Paralyzed"
+          },
+          {
+            "value": "slp",
+            "label": "Asleep"
+          },
+          {
+            "value": "frz",
+            "label": "Frozen"
+          }
+        ],
+        "alliesFainted": [
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2
+          },
+          {
+            "value": 3
+          },
+          {
+            "value": 4
+          },
+          {
+            "value": 5
+          }
+        ],
+        "boostedStat": [],
+        "bounds": {
+          "level": [
+            0,
+            100
+          ],
+          "base": [
+            1,
+            255
+          ],
+          "evs": [
+            0,
+            252
+          ],
+          "ivs": [
+            0,
+            31
+          ],
+          "dvs": [
+            0,
+            15
+          ],
+          "sps": [
+            0,
+            32
+          ],
+          "move-bp": [
+            0,
+            65535
+          ]
+        }
+      },
+      "9": {
+        "weather": [
+          {
+            "value": "",
+            "doubles": false
+          },
+          {
+            "value": "Sun",
+            "doubles": false
+          },
+          {
+            "value": "Rain",
+            "doubles": false
+          },
+          {
+            "value": "Sand",
+            "doubles": false
+          },
+          {
+            "value": "Snow",
+            "doubles": false
+          },
+          {
+            "value": "Harsh Sunshine",
+            "doubles": false
+          },
+          {
+            "value": "Heavy Rain",
+            "doubles": false
+          },
+          {
+            "value": "Strong Winds",
+            "doubles": false
+          }
+        ],
+        "terrain": [
+          {
+            "value": "Electric",
+            "doubles": false
+          },
+          {
+            "value": "Grassy",
+            "doubles": false
+          },
+          {
+            "value": "Misty",
+            "doubles": false
+          },
+          {
+            "value": "Psychic",
+            "doubles": false
+          }
+        ],
+        "status": [
+          {
+            "value": "",
+            "label": "Healthy"
+          },
+          {
+            "value": "psn",
+            "label": "Poisoned"
+          },
+          {
+            "value": "tox",
+            "label": "Badly Poisoned"
+          },
+          {
+            "value": "brn",
+            "label": "Burned"
+          },
+          {
+            "value": "par",
+            "label": "Paralyzed"
+          },
+          {
+            "value": "slp",
+            "label": "Asleep"
+          },
+          {
+            "value": "frz",
+            "label": "Frozen"
+          }
+        ],
+        "alliesFainted": [
+          {
+            "value": 0
+          },
+          {
+            "value": 1
+          },
+          {
+            "value": 2
+          },
+          {
+            "value": 3
+          },
+          {
+            "value": 4
+          },
+          {
+            "value": 5
+          }
+        ],
+        "boostedStat": [
+          {
+            "value": "auto"
+          },
+          {
+            "value": ""
+          },
+          {
+            "value": "atk"
+          },
+          {
+            "value": "def"
+          },
+          {
+            "value": "spa"
+          },
+          {
+            "value": "spd"
+          },
+          {
+            "value": "spe"
+          }
+        ],
+        "bounds": {
+          "level": [
+            0,
+            100
+          ],
+          "base": [
+            1,
+            255
+          ],
+          "evs": [
+            0,
+            252
+          ],
+          "ivs": [
+            0,
+            31
+          ],
+          "dvs": [
+            0,
+            15
+          ],
+          "sps": [
+            0,
+            32
+          ],
+          "move-bp": [
+            0,
+            65535
+          ]
+        }
+      }
+    }
+  },
+  "showdownOptionDefaults": {
+    "commit": "118e8f7f55c0e7723f3cf52872ec30d795948684",
+    "teraTypes": {
+      "ogerpon": "Grass",
+      "ogerponwellspring": "Water",
+      "ogerponhearthflame": "Fire",
+      "ogerponcornerstone": "Rock",
+      "ogerpontealtera": "Grass",
+      "ogerponwellspringtera": "Water",
+      "ogerponhearthflametera": "Fire",
+      "ogerponcornerstonetera": "Rock",
+      "terapagos": "Stellar",
+      "terapagosterastal": "Stellar",
+      "terapagosstellar": "Stellar"
+    },
+    "cannotDynamax": [
+      "zacian",
+      "zaciancrowned",
+      "zamazenta",
+      "zamazentacrowned",
+      "eternatus",
+      "eternatuseternamax"
+    ],
+    "evTotal": 510
+  },
+  "controls": {
+    "0": {
+      "abilityOn": [
+        "Analytic",
+        "Electromorphosis",
+        "Flash Fire",
+        "Intimidate",
+        "Minus",
+        "Plus",
+        "Slow Start",
+        "Stakeout",
+        "Unburden"
+      ],
+      "alliesFainted": [
+        "Supreme Overlord"
+      ],
+      "field": [
+        "attackerSide",
+        "defenderSide",
+        "gameType",
+        "hasTerrain",
+        "hasWeather",
+        "isDarkAura",
+        "isFairyAura",
+        "isGravity",
+        "isMagicRoom",
+        "isWonderRoom",
+        "terrain",
+        "weather"
+      ],
+      "side": [
+        "cannonade",
+        "isAuroraVeil",
+        "isCharge",
+        "isFriendGuard",
+        "isHelpingHand",
+        "isLightScreen",
+        "isNightmared",
+        "isPowerTrick",
+        "isProtected",
+        "isReflect",
+        "isSR",
+        "isSaltCured",
+        "isSeeded",
+        "isSwitching",
+        "isTailwind",
+        "spikes",
+        "steelsurge",
+        "vinelash",
+        "volcalith",
+        "wildfire"
+      ],
+      "inputs": {
+        "Pokemon": {
+          "level": {
+            "kind": "number"
+          },
+          "abilityOn": {
+            "kind": "boolean"
+          },
+          "dynamaxLevel": {
+            "kind": "number"
+          },
+          "alliesFainted": {
+            "kind": "number"
+          },
+          "boostedStat": {
+            "kind": "choice",
+            "values": [
+              "atk",
+              "def",
+              "spa",
+              "spd",
+              "spe",
+              "auto"
+            ]
+          },
+          "gender": {
+            "kind": "choice",
+            "values": [
+              "M",
+              "F",
+              "N"
+            ]
+          },
+          "nature": {
+            "kind": "choice",
+            "values": [
+              "Adamant",
+              "Bashful",
+              "Bold",
+              "Brave",
+              "Calm",
+              "Careful",
+              "Docile",
+              "Gentle",
+              "Hardy",
+              "Hasty",
+              "Impish",
+              "Jolly",
+              "Lax",
+              "Lonely",
+              "Mild",
+              "Modest",
+              "Naive",
+              "Naughty",
+              "Quiet",
+              "Quirky",
+              "Rash",
+              "Relaxed",
+              "Sassy",
+              "Serious",
+              "Timid"
+            ]
+          },
+          "originalCurHP": {
+            "kind": "number"
+          },
+          "status": {
+            "kind": "choice",
+            "values": [
+              "slp",
+              "psn",
+              "brn",
+              "frz",
+              "par",
+              "tox",
+              ""
+            ]
+          },
+          "teraType": {
+            "kind": "choice",
+            "values": [
+              "Normal",
+              "Fighting",
+              "Flying",
+              "Poison",
+              "Ground",
+              "Rock",
+              "Bug",
+              "Ghost",
+              "Steel",
+              "Fire",
+              "Water",
+              "Grass",
+              "Electric",
+              "Psychic",
+              "Ice",
+              "Dragon",
+              "Dark",
+              "Fairy",
+              "Stellar",
+              "???"
+            ]
+          },
+          "toxicCounter": {
+            "kind": "number"
+          }
+        },
+        "Move": {
+          "useZ": {
+            "kind": "boolean"
+          },
+          "isCrit": {
+            "kind": "boolean"
+          },
+          "isStellarFirstUse": {
+            "kind": "boolean"
+          },
+          "hits": {
+            "kind": "number"
+          },
+          "timesUsed": {
+            "kind": "number"
+          },
+          "timesUsedWithMetronome": {
+            "kind": "number"
+          }
+        },
+        "Field": {
+          "gameType": {
+            "kind": "choice",
+            "values": [
+              "Singles",
+              "Doubles"
+            ]
+          },
+          "weather": {
+            "kind": "choice",
+            "values": [
+              "Sand",
+              "Sun",
+              "Rain",
+              "Hail",
+              "Snow",
+              "Harsh Sunshine",
+              "Heavy Rain",
+              "Strong Winds"
+            ]
+          },
+          "terrain": {
+            "kind": "choice",
+            "values": [
+              "Electric",
+              "Grassy",
+              "Psychic",
+              "Misty"
+            ]
+          },
+          "isMagicRoom": {
+            "kind": "boolean"
+          },
+          "isWonderRoom": {
+            "kind": "boolean"
+          },
+          "isGravity": {
+            "kind": "boolean"
+          },
+          "isAuraBreak": {
+            "kind": "boolean"
+          },
+          "isFairyAura": {
+            "kind": "boolean"
+          },
+          "isDarkAura": {
+            "kind": "boolean"
+          },
+          "isBeadsOfRuin": {
+            "kind": "boolean"
+          },
+          "isSwordOfRuin": {
+            "kind": "boolean"
+          },
+          "isTabletsOfRuin": {
+            "kind": "boolean"
+          },
+          "isVesselOfRuin": {
+            "kind": "boolean"
+          }
+        },
+        "Side": {
+          "spikes": {
+            "kind": "number"
+          },
+          "steelsurge": {
+            "kind": "boolean"
+          },
+          "vinelash": {
+            "kind": "boolean"
+          },
+          "wildfire": {
+            "kind": "boolean"
+          },
+          "cannonade": {
+            "kind": "boolean"
+          },
+          "volcalith": {
+            "kind": "boolean"
+          },
+          "isSR": {
+            "kind": "boolean"
+          },
+          "isReflect": {
+            "kind": "boolean"
+          },
+          "isLightScreen": {
+            "kind": "boolean"
+          },
+          "isProtected": {
+            "kind": "boolean"
+          },
+          "isSeeded": {
+            "kind": "boolean"
+          },
+          "isNightmared": {
+            "kind": "boolean"
+          },
+          "isSaltCured": {
+            "kind": "boolean"
+          },
+          "isForesight": {
+            "kind": "boolean"
+          },
+          "isCharge": {
+            "kind": "boolean"
+          },
+          "isTailwind": {
+            "kind": "boolean"
+          },
+          "isHelpingHand": {
+            "kind": "boolean"
+          },
+          "isFlowerGift": {
+            "kind": "boolean"
+          },
+          "isPowerTrick": {
+            "kind": "boolean"
+          },
+          "isFriendGuard": {
+            "kind": "boolean"
+          },
+          "isAuroraVeil": {
+            "kind": "boolean"
+          },
+          "isBattery": {
+            "kind": "boolean"
+          },
+          "isPowerSpot": {
+            "kind": "boolean"
+          },
+          "isSteelySpirit": {
+            "kind": "boolean"
+          },
+          "isSwitching": {
+            "kind": "choice",
+            "values": [
+              "out",
+              "in"
+            ]
+          }
+        }
+      },
+      "moveCounterItems": {
+        "timesUsedWithMetronome": [
+          "Metronome"
+        ]
+      },
+      "switchingValues": [
+        "out"
+      ],
+      "boostStages": [
+        -6,
+        -5,
+        -4,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "effectSources": {
+        "isCharge": [
+          "Electromorphosis"
+        ],
+        "weather": [
+          "Mega Sol"
+        ],
+        "isFairyAura": [
+          "Fairy Aura"
+        ],
+        "isDarkAura": [
+          "Dark Aura"
+        ],
+        "vinelash": [
+          "G-Max Vine Lash"
+        ],
+        "wildfire": [
+          "G-Max Wildfire"
+        ],
+        "cannonade": [
+          "G-Max Cannonade"
+        ],
+        "volcalith": [
+          "G-Max Volcalith"
+        ]
+      },
+      "effectPrerequisites": {},
+      "auraFields": [
+        "isFairyAura",
+        "isDarkAura"
+      ],
+      "hazards": [
+        "isSR",
+        "steelsurge",
+        "spikes"
+      ],
+      "typedHazards": {
+        "isSR": {
+          "type": "rock",
+          "divisor": 8
+        },
+        "steelsurge": {
+          "type": "steel",
+          "divisor": 8
+        }
+      },
+      "spikeLayers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "screens": [
+        "isReflect",
+        "isLightScreen",
+        "isAuroraVeil"
+      ],
+      "boostedStat": [
+        "Protosynthesis",
+        "Quark Drive"
+      ],
+      "speedAbilities": [
+        "Chlorophyll",
+        "Quick Feet",
+        "Sand Rush",
+        "Slow Start",
+        "Slush Rush",
+        "Surge Surfer",
+        "Swift Swim",
+        "Unburden",
+        "Protosynthesis",
+        "Quark Drive"
+      ],
+      "speedItems": [
+        "Choice Scarf",
+        "Iron Ball",
+        "Macho Brace",
+        "Power Anklet",
+        "Power Band",
+        "Power Belt",
+        "Power Bracer",
+        "Power Lens",
+        "Power Weight",
+        "Quick Powder"
+      ]
+    },
+    "9": {
+      "abilityOn": [
+        "Analytic",
+        "Dauntless Shield",
+        "Electromorphosis",
+        "Flash Fire",
+        "Intimidate",
+        "Intrepid Sword",
+        "Minus",
+        "Plus",
+        "Slow Start",
+        "Stakeout",
+        "Teraform Zero",
+        "Unburden"
+      ],
+      "alliesFainted": [
+        "Supreme Overlord"
+      ],
+      "field": [
+        "attackerSide",
+        "defenderSide",
+        "gameType",
+        "hasTerrain",
+        "hasWeather",
+        "isAuraBreak",
+        "isBeadsOfRuin",
+        "isDarkAura",
+        "isFairyAura",
+        "isGravity",
+        "isMagicRoom",
+        "isSwordOfRuin",
+        "isTabletsOfRuin",
+        "isVesselOfRuin",
+        "isWonderRoom",
+        "terrain",
+        "weather"
+      ],
+      "side": [
+        "cannonade",
+        "isAuroraVeil",
+        "isBattery",
+        "isCharge",
+        "isFlowerGift",
+        "isForesight",
+        "isFriendGuard",
+        "isHelpingHand",
+        "isLightScreen",
+        "isNightmared",
+        "isPowerSpot",
+        "isPowerTrick",
+        "isProtected",
+        "isReflect",
+        "isSR",
+        "isSaltCured",
+        "isSeeded",
+        "isSteelySpirit",
+        "isSwitching",
+        "isTailwind",
+        "spikes",
+        "steelsurge",
+        "vinelash",
+        "volcalith",
+        "wildfire"
+      ],
+      "inputs": {
+        "Pokemon": {
+          "level": {
+            "kind": "number"
+          },
+          "abilityOn": {
+            "kind": "boolean"
+          },
+          "dynamaxLevel": {
+            "kind": "number"
+          },
+          "alliesFainted": {
+            "kind": "number"
+          },
+          "boostedStat": {
+            "kind": "choice",
+            "values": [
+              "atk",
+              "def",
+              "spa",
+              "spd",
+              "spe",
+              "auto"
+            ]
+          },
+          "gender": {
+            "kind": "choice",
+            "values": [
+              "M",
+              "F",
+              "N"
+            ]
+          },
+          "nature": {
+            "kind": "choice",
+            "values": [
+              "Adamant",
+              "Bashful",
+              "Bold",
+              "Brave",
+              "Calm",
+              "Careful",
+              "Docile",
+              "Gentle",
+              "Hardy",
+              "Hasty",
+              "Impish",
+              "Jolly",
+              "Lax",
+              "Lonely",
+              "Mild",
+              "Modest",
+              "Naive",
+              "Naughty",
+              "Quiet",
+              "Quirky",
+              "Rash",
+              "Relaxed",
+              "Sassy",
+              "Serious",
+              "Timid"
+            ]
+          },
+          "originalCurHP": {
+            "kind": "number"
+          },
+          "status": {
+            "kind": "choice",
+            "values": [
+              "slp",
+              "psn",
+              "brn",
+              "frz",
+              "par",
+              "tox",
+              ""
+            ]
+          },
+          "teraType": {
+            "kind": "choice",
+            "values": [
+              "Normal",
+              "Fighting",
+              "Flying",
+              "Poison",
+              "Ground",
+              "Rock",
+              "Bug",
+              "Ghost",
+              "Steel",
+              "Fire",
+              "Water",
+              "Grass",
+              "Electric",
+              "Psychic",
+              "Ice",
+              "Dragon",
+              "Dark",
+              "Fairy",
+              "Stellar",
+              "???"
+            ]
+          },
+          "toxicCounter": {
+            "kind": "number"
+          }
+        },
+        "Move": {
+          "useZ": {
+            "kind": "boolean"
+          },
+          "isCrit": {
+            "kind": "boolean"
+          },
+          "isStellarFirstUse": {
+            "kind": "boolean"
+          },
+          "hits": {
+            "kind": "number"
+          },
+          "timesUsed": {
+            "kind": "number"
+          },
+          "timesUsedWithMetronome": {
+            "kind": "number"
+          }
+        },
+        "Field": {
+          "gameType": {
+            "kind": "choice",
+            "values": [
+              "Singles",
+              "Doubles"
+            ]
+          },
+          "weather": {
+            "kind": "choice",
+            "values": [
+              "Sand",
+              "Sun",
+              "Rain",
+              "Hail",
+              "Snow",
+              "Harsh Sunshine",
+              "Heavy Rain",
+              "Strong Winds"
+            ]
+          },
+          "terrain": {
+            "kind": "choice",
+            "values": [
+              "Electric",
+              "Grassy",
+              "Psychic",
+              "Misty"
+            ]
+          },
+          "isMagicRoom": {
+            "kind": "boolean"
+          },
+          "isWonderRoom": {
+            "kind": "boolean"
+          },
+          "isGravity": {
+            "kind": "boolean"
+          },
+          "isAuraBreak": {
+            "kind": "boolean"
+          },
+          "isFairyAura": {
+            "kind": "boolean"
+          },
+          "isDarkAura": {
+            "kind": "boolean"
+          },
+          "isBeadsOfRuin": {
+            "kind": "boolean"
+          },
+          "isSwordOfRuin": {
+            "kind": "boolean"
+          },
+          "isTabletsOfRuin": {
+            "kind": "boolean"
+          },
+          "isVesselOfRuin": {
+            "kind": "boolean"
+          }
+        },
+        "Side": {
+          "spikes": {
+            "kind": "number"
+          },
+          "steelsurge": {
+            "kind": "boolean"
+          },
+          "vinelash": {
+            "kind": "boolean"
+          },
+          "wildfire": {
+            "kind": "boolean"
+          },
+          "cannonade": {
+            "kind": "boolean"
+          },
+          "volcalith": {
+            "kind": "boolean"
+          },
+          "isSR": {
+            "kind": "boolean"
+          },
+          "isReflect": {
+            "kind": "boolean"
+          },
+          "isLightScreen": {
+            "kind": "boolean"
+          },
+          "isProtected": {
+            "kind": "boolean"
+          },
+          "isSeeded": {
+            "kind": "boolean"
+          },
+          "isNightmared": {
+            "kind": "boolean"
+          },
+          "isSaltCured": {
+            "kind": "boolean"
+          },
+          "isForesight": {
+            "kind": "boolean"
+          },
+          "isCharge": {
+            "kind": "boolean"
+          },
+          "isTailwind": {
+            "kind": "boolean"
+          },
+          "isHelpingHand": {
+            "kind": "boolean"
+          },
+          "isFlowerGift": {
+            "kind": "boolean"
+          },
+          "isPowerTrick": {
+            "kind": "boolean"
+          },
+          "isFriendGuard": {
+            "kind": "boolean"
+          },
+          "isAuroraVeil": {
+            "kind": "boolean"
+          },
+          "isBattery": {
+            "kind": "boolean"
+          },
+          "isPowerSpot": {
+            "kind": "boolean"
+          },
+          "isSteelySpirit": {
+            "kind": "boolean"
+          },
+          "isSwitching": {
+            "kind": "choice",
+            "values": [
+              "out",
+              "in"
+            ]
+          }
+        }
+      },
+      "moveCounterItems": {
+        "timesUsedWithMetronome": [
+          "Metronome"
+        ]
+      },
+      "switchingValues": [
+        "out"
+      ],
+      "boostStages": [
+        -6,
+        -5,
+        -4,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "effectSources": {
+        "isCharge": [
+          "Electromorphosis"
+        ],
+        "isFairyAura": [
+          "Fairy Aura"
+        ],
+        "isDarkAura": [
+          "Dark Aura"
+        ],
+        "isAuraBreak": [
+          "Aura Break"
+        ],
+        "isTabletsOfRuin": [
+          "Tablets of Ruin"
+        ],
+        "isVesselOfRuin": [
+          "Vessel of Ruin"
+        ],
+        "isSwordOfRuin": [
+          "Sword of Ruin"
+        ],
+        "isBeadsOfRuin": [
+          "Beads of Ruin"
+        ],
+        "vinelash": [
+          "G-Max Vine Lash"
+        ],
+        "wildfire": [
+          "G-Max Wildfire"
+        ],
+        "cannonade": [
+          "G-Max Cannonade"
+        ],
+        "volcalith": [
+          "G-Max Volcalith"
+        ]
+      },
+      "effectPrerequisites": {
+        "isAuraBreak": [
+          "isFairyAura",
+          "isDarkAura"
+        ]
+      },
+      "auraFields": [
+        "isFairyAura",
+        "isDarkAura",
+        "isAuraBreak"
+      ],
+      "hazards": [
+        "isSR",
+        "steelsurge",
+        "spikes"
+      ],
+      "typedHazards": {
+        "isSR": {
+          "type": "rock",
+          "divisor": 8
+        },
+        "steelsurge": {
+          "type": "steel",
+          "divisor": 8
+        }
+      },
+      "spikeLayers": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "screens": [
+        "isReflect",
+        "isLightScreen",
+        "isAuroraVeil"
+      ],
+      "boostedStat": [
+        "Protosynthesis",
+        "Quark Drive"
+      ],
+      "speedAbilities": [
+        "Chlorophyll",
+        "Quick Feet",
+        "Sand Rush",
+        "Slow Start",
+        "Slush Rush",
+        "Surge Surfer",
+        "Swift Swim",
+        "Unburden",
+        "Protosynthesis",
+        "Quark Drive"
+      ],
+      "speedItems": [
+        "Choice Scarf",
+        "Iron Ball",
+        "Macho Brace",
+        "Power Anklet",
+        "Power Band",
+        "Power Belt",
+        "Power Bracer",
+        "Power Lens",
+        "Power Weight",
+        "Quick Powder"
+      ]
+    }
+  }
+}

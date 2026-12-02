@@ -50,16 +50,59 @@ export function championStatsSpecies(snapshot,id) {
   return [mon.preMega,mon.base].find(value=>value && value!==id && snapshot.species[value]?.champions) || id;
 }
 
-export function championPresetIds(snapshot,mode,ranking,otherIds=[defaultDexSpecies]) {
-  const ranked=ranking.rankings.slice(0,12).map(row=>row.id);
-  return new Set([...defaultCalcSpecies,...otherIds,...ranked]
-    .filter(Boolean).map(id=>championStatsSpecies(snapshot,id)).filter(id=>snapshot.species[id]?.legal[mode]));
+export function championPresetIds(snapshot,mode,ranking,otherIds=[]) {
+  const ranked=(ranking?.rankings || []).map(row=>row.id);
+  return new Set([...ranked,...otherIds]
+    .filter(Boolean).map(id=>championStatsSpecies(snapshot,id)).filter(id=>snapshot.species[id]?.champions && snapshot.species[id]?.legal?.[mode]));
+}
+
+export function sameChampionReport(entry,ranking) {
+  if (!entry) return false;
+  if (!['season','regulation','dataVersion'].every(key=>!ranking?.[key] || ranking[key]===entry[key])) return false;
+  if (ranking?.generatedAt && entry.rankingGeneratedAt && ranking.generatedAt!==entry.rankingGeneratedAt) return false;
+  return true;
 }
 
 export async function championCacheEntry(request,mode,id,snapshot,ranking) {
   const {season,regulation,dataVersion}=ranking || {};
   const data=await championDetails(request,mode,id,snapshot.natures,investmentLimits(snapshot,'champions'));
-  return {data,updated:Date.now(),season,regulation,dataVersion};
+  return {data,updated:Date.now(),season,regulation,dataVersion,rankingGeneratedAt:ranking?.generatedAt || null};
+}
+
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const isNotFoundError=error=>error?.status===404 || /\b404\b/.test(String(error?.message || ''));
+const isRateLimitError=error=>error?.status===429 || /\b429\b/.test(String(error?.message || ''));
+
+export async function syncChampionDetails({request,mode,snapshot,ranking,cache,ids,force=false,concurrency=4,onProgress,onCheckpoint}) {
+  const list=[...new Set(ids)].filter(id=>force || !sameChampionReport(cache.details?.[id],ranking));
+  const total=list.length;
+  const notFound=[];
+  const failed=[];
+  if (!total) return {total:0,fetched:0,skipped:ids.length,notFound,failed};
+  let cursor=0, done=0, fetched=0;
+  const workers=Array.from({length:Math.min(concurrency,total)},async()=>{
+    while (cursor<total) {
+      const id=list[cursor++];
+      let saved=false;
+      for (let attempt=0;attempt<3;attempt++) {
+        try {
+          cache.details[id]=await championCacheEntry(request,mode,id,snapshot,ranking);
+          fetched++;
+          saved=true;
+          if (fetched%30===0) await onCheckpoint?.(cache);
+          break;
+        } catch (error) {
+          if (isNotFoundError(error)) {notFound.push(id);saved=true;break;}
+          if (attempt<2) await pause((isRateLimitError(error)?1200:500)*(attempt+1));
+        }
+      }
+      if (!saved) failed.push(id);
+      done++;
+      onProgress?.({done,total,fetched,id});
+    }
+  });
+  await Promise.all(workers);
+  return {total,fetched,skipped:Math.max(0,ids.length-total),notFound,failed};
 }
 
 export function mergeChampionCache(cache,stored) {

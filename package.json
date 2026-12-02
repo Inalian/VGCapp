@@ -6,7 +6,9 @@
   "scripts": {
     "build": "vite build",
     "start": "node server.mjs",
-    "sync": "node scripts/sync.mjs"
+    "sync": "node scripts/sync.mjs",
+    "backup:create": "node scripts/backup-sync-data.mjs",
+    "backup:compare": "node scripts/compare-sync-backup.mjs"
   },
   "dependencies": {
     "@babel/parser": "7.29.15",
