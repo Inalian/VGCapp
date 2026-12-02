@@ -89,6 +89,22 @@ const effectPicker = document.querySelector('#effect-picker');
 const effectSearch = document.querySelector('#effect-search');
 const effectChoices = document.querySelector('#effect-choices');
 const dexKindPicker=document.querySelector('#dex-kind-picker');
+let kindBackdropPressed=false;
+dexKindPicker.addEventListener('pointerdown',event=>{
+  kindBackdropPressed=event.target===dexKindPicker;
+});
+dexKindPicker.addEventListener('click',event=>{
+  if (event.target!==dexKindPicker) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (kindBackdropPressed) dexKindPicker.close();
+},true);
+document.addEventListener('click',event=>{
+  if (!dexKindPicker.open || dexKindPicker.contains(event.target)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  dexKindPicker.close();
+},true);
 dexKindPicker.addEventListener('close',()=>{
   if (!dexKindPicker.open && state.page==='dex') app.querySelector('#dex-kind')?.focus({preventScroll:true});
 });
@@ -657,16 +673,16 @@ function allDexRows() {
   }
   const matches=[];
   for (const {id,entry,relevance} of speciesHits.values()) {
-    matches.push({kind:'pokemon',order:0,relevance,id,row:entry});
+    matches.push({kind:'pokemon',order:0,champions:Boolean(entry.champions),relevance,id,row:entry});
   }
   const kindOrder={move:1,ability:2,item:3};
   for (const [kind,{table}] of Object.entries(resourceKinds)) {
     for (const [id,row] of Object.entries(catalog[table])) {
       const relevance=matchRelevance(term(row),row.name,needle);
-      if (relevance>=0) matches.push({kind,order:kindOrder[kind],relevance,id,row});
+      if (relevance>=0) matches.push({kind,order:kindOrder[kind],champions:resourceScope(table,id)==='champions',relevance,id,row});
     }
   }
-  matches.sort((a,b)=>a.relevance-b.relevance || a.order-b.order ||
+  matches.sort((a,b)=>a.order-b.order || Number(b.champions)-Number(a.champions) || a.relevance-b.relevance ||
     (a.kind==='pokemon'?a.row.num-b.row.num || a.row.name.localeCompare(b.row.name):term(a.row).localeCompare(term(b.row),'zh-CN')));
   if (!matches.length) return '<p>没有匹配的结果。</p>';
   const limit=allDexExpanded?matches.length:150;
@@ -1686,15 +1702,15 @@ const teamDropdownTime=new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-d
 
 function loadedTeamBox(team,kind) {
   if (!team) return '';
-  const pills=team.members.slice(0,6).map((member,slot)=>{
+  const items=team.members.slice(0,6).map((member,slot)=>{
     if (!member) return '';
     const entry=data?.species?.[member.id];
     const label=escape(entry?name(entry):member.id);
     const pressed=kind==='calc'?headerTeamState.calcSelectedSlot===slot:Boolean(speedState.imports[`team:${team.id}:${slot}`]);
     const attr=kind==='calc'?`data-calc-team-member="${slot}"`:`data-speed-team-member="${slot}"`;
-    return `<button type="button" class="loaded-team-pill" ${attr} aria-pressed="${pressed}" title="${label}">${label}</button>`;
+    return `<button type="button" class="loaded-team-item" ${attr} data-type-count="${entry?.types?.length || 0}" aria-pressed="${pressed}" title="${label}"><span class="result-name loaded-team-name"><strong>${label}</strong></span><span class="loaded-team-types">${entry?types(entry):''}</span></button>`;
   }).filter(Boolean).join('');
-  return `<section class="panel loaded-team-box" aria-label="已加载队伍 ${escape(team.name)}"><div class="loaded-team-header"><span class="result-name loaded-team-title" title="${escape(team.name)}"><strong>${escape(team.name)}</strong></span><small class="loaded-team-time">${escape(teamBoxTime.format(team.updated))}</small></div>${pills?`<div class="loaded-team-grid">${pills}</div>`:'<p class="subtle">当前队伍暂无宝可梦。</p>'}</section>`;
+  return `<section class="panel loaded-team-box" aria-label="已加载队伍 ${escape(team.name)}"><div class="loaded-team-header"><span class="result-name loaded-team-title" title="${escape(team.name)}"><strong>${escape(team.name)}</strong></span><small class="loaded-team-time">${escape(teamBoxTime.format(team.updated))}</small></div>${items?`<div class="loaded-team-grid">${items}</div>`:'<p class="subtle">当前队伍暂无宝可梦。</p>'}</section>`;
 }
 
 function updateCalcTeamSelection() {
@@ -2217,10 +2233,12 @@ function renderHeaderTeamBar() {
   const labelSpan=headerTeamTrigger.querySelector('.team-dropdown-label');
   if (labelSpan) labelSpan.textContent=selected?selected.name:'选择当前队伍';
   headerTeamTrigger.title=selected?selected.name:'选择当前队伍';
-  headerTeamMenu.innerHTML=teams.length?teams.map(team=>`<button type="button" class="team-dropdown-option" role="option" data-header-team-option="${escape(team.id)}" aria-selected="${team.id===headerTeamState.selectedId}">
+  const clearOption=selected?'<button type="button" class="team-dropdown-option team-dropdown-clear" role="option" data-header-team-option="" aria-selected="false"><span class="team-dropdown-option-name">移除当前队伍</span><small class="team-dropdown-option-time">清空</small></button>':'';
+  const teamOptions=teams.map(team=>`<button type="button" class="team-dropdown-option" role="option" data-header-team-option="${escape(team.id)}" aria-selected="${team.id===headerTeamState.selectedId}">
     <span class="team-dropdown-option-name">${escape(team.name)}</span>
     <small class="team-dropdown-option-time">${escape(teamDropdownTime.format(team.updated))}</small>
-  </button>`).join(''):'<p class="subtle team-dropdown-empty">暂无队伍</p>';
+  </button>`).join('');
+  headerTeamMenu.innerHTML=teams.length?`${clearOption}${teamOptions}`:'<p class="subtle team-dropdown-empty">暂无队伍</p>';
   if (!selected) {
     headerTeamAction.hidden=true;
     delete headerTeamAction.dataset.headerTeamAction;
