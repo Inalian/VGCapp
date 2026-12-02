@@ -292,7 +292,7 @@ const total = points => axes.reduce((sum, axis) => sum + (points[axis] || 0), 0)
 const dexFor = entry => entry.champions ? data.champions : data.historical?.[entry.poolSource] || data.national;
 const calcDex = entry => state.rule==='gen9'?data.national:dexFor(entry);
 const showdownOptions = () => data?.battleOptions || (data?.commit===showdownOptionDefaults.commit?showdownOptionDefaults:undefined);
-const allowedCalcForm = entry => !!entry && (state.scope==='national' ||
+const allowedCalcForm = (entry,scope=state.scope) => !!entry && (scope==='national' ||
   (entry.champions && (state.rule!=='gen9' || !!entry.national || !!generation.species.get(statsId(entry.name)))));
 const calcEntry = id => {
   const entry=data.species[id];
@@ -623,7 +623,8 @@ function moveTable(entry, query) {
 }
 
 const dexScope=()=>settings.showNational?'national':'champions';
-const dexScopeLabel=()=>calcChoices.scope[dexScope()];
+const otherDexScope=scope=>scope==='champions'?'national':'champions';
+const scopeToggleLabel=scope=>`当前${calcChoices.scope[scope]}图鉴，切换到${calcChoices.scope[otherDexScope(scope)]}图鉴`;
 
 function renderDex() {
   const {kind}=resourceState;
@@ -635,7 +636,7 @@ function renderDex() {
       ${dexKindIcon(kind)}<svg class="dex-kind-arrow" width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 4 4 4 4-4"/></svg>
     </button>
     <input id="${pokemon?'dex-search':'resource-search'}" type="search" aria-label="${placeholder}" aria-controls="${pokemon?'dex-search-results':'resource-list'}" placeholder="${placeholder}" value="${escape(state.dexQuery)}">
-    <button data-dex-national>${dexScopeLabel()}</button></div>
+    <button type="button" class="search-scope-toggle" data-dex-national aria-label="${scopeToggleLabel(dexScope())}">${calcChoices.scope[dexScope()]}</button></div>
     ${pokemon?`<div id="dex-search-results" class="species-results" ${state.dexSearching?'':'hidden'}></div>`:''}</section>
     ${pokemon?`<section class="panel detail" id="dex-detail">${dexDetail()}</section>`:`<section class="panel resource-dex" aria-label="${label}图鉴结果">
       ${kind==='move'?moveListHeader('resource-list','<span class="resource-move-name">招式</span>'):''}
@@ -668,7 +669,7 @@ function allDexRows() {
     if (!prev || relevance<prev.relevance) speciesHits.set(key,{id:key,entry:data.species[key] || entry,relevance});
   }
   if (!needle) {
-    return `<p class="subtle all-dex-hint"><span>输入关键词一次搜索全部${dexScopeLabel()}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
+    return `<p class="subtle all-dex-hint"><span>输入关键词一次搜索全部${calcChoices.scope[dexScope()]}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
   }
   const matches=[];
   for (const {id,entry,relevance} of speciesHits.values()) {
@@ -953,7 +954,8 @@ function applySettings() {
   document.querySelectorAll('[data-national]').forEach(input=>{input.checked=settings.showNational;});
   const dexToggle=document.querySelector('[data-dex-national]');
   if (dexToggle) {
-    dexToggle.textContent=dexScopeLabel();
+    dexToggle.textContent=calcChoices.scope[dexScope()];
+    dexToggle.setAttribute('aria-label',scopeToggleLabel(dexScope()));
     allDexExpanded=false;
     renderDexSearch();
     const list=document.querySelector('#resource-list');
@@ -2285,8 +2287,11 @@ function render() {
 }
 
 let pickerTarget = 0;
+let pickerScope = 'champions';
+let speedPickerScope;
 const picker = document.querySelector('#picker');
 const pickerSearch = document.querySelector('#picker-search');
+const pickerScopeToggle = picker.querySelector('[data-picker-scope]');
 function speciesRow(id,entry,{pickAttribute,label,pressed,richName=true,statValue}) {
   const display=richName?dexName(entry):escape(name(entry));
   const nameCell=statValue===undefined?`<span class="picker-name">${display}</span>`:
@@ -2294,14 +2299,14 @@ function speciesRow(id,entry,{pickAttribute,label,pressed,richName=true,statValu
   return `<button type="button" class="dex-row picker-row" ${pickAttribute}="${escape(id)}"${pressed===undefined?'':` aria-pressed="${pressed}"`}><small>${String(entry.num).padStart(4,'0')}</small>${nameCell}${typeColumn(entry)}${label}</button>`;
 }
 
-function speciesRows(query, target) {
+function speciesRows(query, target, scope=dexScope()) {
   const q = fold(query);
   const hits = new Set();
   for (const [id,entry] of ordered) {
     const number = /^#?\d+$/.test(q) && Number(q.replace('#','')) === entry.num;
     if (!q || number || fold(`${name(entry)} ${entry.name}`).includes(q)) hits.add(canonical(id));
   }
-  const result = ordered.filter(([id,entry]) => hits.has(id) && (typeof target==='number'?allowedCalcForm(entry):settings.showNational || entry.champions));
+  const result = ordered.filter(([id,entry]) => hits.has(id) && (typeof target==='number'?allowedCalcForm(entry,scope):scope==='national' || entry.champions));
   const inDex = target === 'dex';
   if (!inDex) result.sort(([,a],[,b]) => Number(b.champions)-Number(a.champions));
   const selected = inDex ? state.dexId : state.sides[target]?.id;
@@ -2313,15 +2318,16 @@ function speciesRows(query, target) {
 
 function pickerList(query) {
   const results=document.querySelector('#picker-results');
-  results.innerHTML=speciesRows(query,pickerTarget);
+  pickerScopeToggle.textContent=calcChoices.scope[pickerScope];
+  pickerScopeToggle.setAttribute('aria-label',scopeToggleLabel(pickerScope));
+  results.innerHTML=speciesRows(query,pickerTarget,pickerScope);
   results.scrollTop=0;
 }
 
 function openPokemonPicker(target) {
   pickerTarget=target;
+  pickerScope=target==='speed'?speedPickerScope || dexScope():state.scope;
   pickerSearch.value='';
-  document.querySelector('#show-national').checked=teamMemberEditor?state.scope==='national':settings.showNational;
-  document.querySelector('#show-national').closest('label').hidden=!teamMemberEditor && pickerTarget!=='speed';
   pickerList('');
   picker.showModal();
   pickerSearch.focus();
@@ -2821,8 +2827,19 @@ document.addEventListener('click', event => {
   if (d.picker !== undefined) {
     openPokemonPicker(d.picker==='speed'?'speed':Number(d.picker));
   }
+  if (d.pickerScope!==undefined) {
+    pickerScope=otherDexScope(pickerScope);
+    if (pickerTarget==='speed') speedPickerScope=pickerScope;
+    pickerList(pickerSearch.value);
+    return;
+  }
   if (d.picked) {
     if (pickerTarget==='speed') {picker.close();speedState.added.add(d.picked);renderSpeedList();return;}
+    if (pickerScope!==state.scope && (teamMemberEditor || !allowedCalcForm(data.species[d.picked]))) {
+      state.scope=pickerScope;
+      refreshEngineContext();
+      state.sides.forEach(side=>refreshMoves(side,{retain:true}));
+    }
     if (teamMemberEditor) {
       const member=state.sides[pickerTarget];
       const forms=member && data.battleForms?.[data.species[member.id].champions?'champions':'national']?.[member.id];
@@ -3013,10 +3030,8 @@ document.addEventListener('change', event => {
     return;
   }
   if (e.hasAttribute('data-national')) {
-    if (teamMemberEditor) {
-      state.scope=e.checked?'national':'champions';
-      refreshEngineContext();state.sides.forEach(side=>refreshMoves(side));renderCalc();pickerList(pickerSearch.value);
-    } else {settings.showNational=e.checked;applySettings();}
+    settings.showNational=e.checked;
+    applySettings();
     return;
   }
   if (!data) return;

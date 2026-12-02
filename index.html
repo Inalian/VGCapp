@@ -59,16 +59,22 @@ SOFTWARE.
     <div id="editor-content"></div>
   </dialog>
   <dialog id="picker" aria-labelledby="picker-title">
-    <form method="dialog"><button aria-label="关闭">关闭</button></form>
-    <h2 id="picker-title">选择宝可梦</h2>
-    <label class="search-label">搜索<input type="search" id="picker-search" placeholder="中文名或图鉴编号"></label>
-    <label class="toggle picker-filter" hidden><input id="show-national" data-national type="checkbox">显示全国图鉴</label>
+    <div class="dialog-heading">
+      <h2 id="picker-title">选择宝可梦</h2>
+      <form method="dialog"><button aria-label="关闭">关闭</button></form>
+    </div>
+    <div class="picker-search-bar">
+      <input type="search" id="picker-search" aria-label="搜索宝可梦" aria-controls="picker-results" placeholder="中文名或图鉴编号">
+      <button type="button" class="search-scope-toggle" data-picker-scope aria-controls="picker-results">冠军</button>
+    </div>
     <div id="picker-results"></div>
   </dialog>
   <dialog id="effect-picker" aria-labelledby="effect-picker-title">
     <div class="editor-bar">
-      <div class="effect-dialog-actions"><button id="zero-stage" data-stage-choice="0" hidden>置零</button><form method="dialog"><button aria-label="关闭选项">关闭</button></form></div>
-      <h2 id="effect-picker-title">选择选项</h2>
+      <div class="dialog-heading">
+        <h2 id="effect-picker-title">选择选项</h2>
+        <div class="effect-dialog-actions"><button id="zero-stage" data-stage-choice="0" hidden>置零</button><form method="dialog"><button aria-label="关闭选项">关闭</button></form></div>
+      </div>
       <label id="effect-search-row" class="search-label"><span id="effect-search-label">搜索道具</span><input id="effect-search" type="search" placeholder="名称"></label>
       <div id="effect-move-sort" hidden></div>
     </div>
@@ -88,9 +94,9 @@ SOFTWARE.
     </div>
   </dialog>
   <dialog id="app-update-dialog" aria-labelledby="app-update-title">
-    <div class="editor-bar">
-      <form method="dialog"><button autofocus>关闭</button></form>
+    <div class="editor-bar dialog-heading">
       <h2 id="app-update-title">应用更新</h2>
+      <form method="dialog"><button autofocus>关闭</button></form>
     </div>
     <div class="app-update-body">
       <p class="subtle">当前版本 <span data-current-version></span></p>
@@ -103,9 +109,9 @@ SOFTWARE.
     </div>
   </dialog>
   <dialog id="help-dialog" aria-labelledby="help-title">
-    <div class="editor-bar">
-      <form method="dialog"><button autofocus>关闭</button></form>
+    <div class="editor-bar dialog-heading">
       <h2 id="help-title">帮助</h2>
+      <form method="dialog"><button autofocus>关闭</button></form>
     </div>
     <div class="help-questions" aria-label="常见问题">
       <details>
@@ -141,9 +147,9 @@ SOFTWARE.
     </div>
   </dialog>
   <dialog id="about-dialog" aria-labelledby="about-title">
-    <div class="editor-bar">
-      <form method="dialog"><button aria-label="关闭关于">关闭</button></form>
+    <div class="editor-bar dialog-heading">
       <h2 id="about-title">关于</h2>
+      <form method="dialog"><button aria-label="关闭关于">关闭</button></form>
     </div>
     <div class="about-body">
       <section>
@@ -175,9 +181,9 @@ SOFTWARE.
     </div>
   </dialog>
   <dialog id="launcher-icon-editor" aria-labelledby="launcher-icon-title">
-    <div class="editor-bar">
-      <form method="dialog"><button aria-label="关闭图标设置">关闭</button></form>
+    <div class="editor-bar dialog-heading">
       <h2 id="launcher-icon-title">应用图标</h2>
+      <form method="dialog"><button aria-label="关闭图标设置">关闭</button></form>
     </div>
     <div class="launcher-icon-body">
       <div class="launcher-icon-controls">
