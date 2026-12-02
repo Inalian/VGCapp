@@ -23,7 +23,7 @@ export function sameTeamMembers(left,right) {
   const configuration=member=>[member.id,member.gender || '',member.ability || '',member.item || '',
     statsId(member.nature || 'Hardy'),member.level ?? 50,member.moves.filter(Boolean),values(member.points,0),
     member.evs?values(member.evs,0):null,values(member.ivs,31),statsId(member.teraType),member.extras || []];
-  return JSON.stringify(left.map(configuration))===JSON.stringify(right.map(configuration));
+  return JSON.stringify(left.filter(Boolean).map(configuration))===JSON.stringify(right.filter(Boolean).map(configuration));
 }
 
 export function teamMember(snapshot,id,fields={}) {
@@ -65,6 +65,7 @@ export function startingTeamMember(snapshot,member) {
 export function championTeam(snapshot,members) {
   const species=new Set(), items=new Set();
   return members.every(member=>{
+    if (!member) return true;
     const entry=snapshot.species[member.id];
     const family=entry?.base || member.id;
     if (!entry || species.has(family) || member.item && items.has(member.item) ||

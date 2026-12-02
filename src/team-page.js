@@ -95,7 +95,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   }
 
   function showcase(team,online=false) {
-    const cards=team.members.map(member=>{
+    const cards=team.members.filter(Boolean).map(member=>{
       const nature=dex().natures[String(member.nature).toLowerCase()];
       const numbers=entry(member)?stats(member):{};
       const ability=term(resource('abilities',member.ability),'无特性');
@@ -304,14 +304,21 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   }
 
   function editSlot(team,slot) {
+    if (!Number.isInteger(slot) || slot<0 || slot>=teamSize) return;
     editMember(team.members[slot],member=>{
-      if (!Number.isInteger(slot) || slot<0 || slot>=teamSize) return false;
       try {
         const normalized=startingTeamMember(dex(),member);
-        const members=[...team.members];
+        const previous=teams.find(row=>row.id===team.id);
+        const members=[...(previous?.members || [])];
         members[slot]=normalized.member;
-        if (team===draft) draft.members=members;
-        else update(team,{members});
+        const saved=update(previous || {
+          id:team.id,
+          name:team.name.trim().slice(0,teamNameLimit) || defaultTeamName(new Date(),teams.map(row=>row.name)),
+        },{members});
+        if (draft?.id===saved.id) {
+          draft.members[slot]=normalized.member;
+          draft.badge=source(draft);
+        }
         return normalized.from?`已将${name(dex().species[normalized.from])}保存为${label(normalized.member)}${normalized.member.item?`，携带${term(resource('items',normalized.member.item))}`:''}`:'已保存宝可梦';
       } catch(error) {notify(error.message,true);return false;}
     });
@@ -370,7 +377,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     if (!draft || !requestedName) {notify('请输入队伍名称',true);return;}
     try {
       const {badge,...team}=draft;
-      update(team,{name:requestedName,members:team.members.filter(Boolean)});
+      const previous=teams.find(row=>row.id===team.id);
+      update(previous || team,{name:requestedName,members:team.members.filter(Boolean)});
       draft=undefined;
       render();notify('已保存队伍');
     } catch(error) {notify(error.message,true);}

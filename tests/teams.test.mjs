@@ -16,6 +16,7 @@ test('team naming formats local date with duplicate suffixes and comparison igno
   assert.equal(sameTeamMembers([original],[{...original,item:'venusaurite'}]),false);
   assert.equal(sameTeamMembers([original],[{...original,points:{...original.points,hp:1}}]),false);
   assert.equal(sameTeamMembers([original],[]),false);
+  assert.ok(sameTeamMembers([null,original], [original]));
 });
 
 test('Showdown round trip retains sets, gender, and national investment while stripping nicknames',()=>{
@@ -42,6 +43,7 @@ test('battle-only members return to their starting form with the required item',
   assert.equal(member.ability,'overgrow');
   assert.equal(member.item,'venusaurite');
   assert.equal(championTeam(snapshot,[member]),true);
+  assert.equal(championTeam(snapshot,[null,member]),true);
   assert.equal(championTeam(snapshot,[{...member,item:'rustedsword'}]),false);
   assert.equal(championTeam(snapshot,[member,member]),false);
   assert.equal(startingTeamMember(snapshot,teamMember(snapshot,'aegislashblade')).member.id,'aegislash');
