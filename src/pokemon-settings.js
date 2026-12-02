@@ -51,6 +51,52 @@ export function championConfiguration(snapshot, side, learnsetId = side.id) {
     side.moves.every(id => !id || dex.moves[id]?.available && source.pool.includes(id)));
 }
 
+export function pokemonSettingsOptions({rule = 'champions', isTeamEditor = false, showMax = false, hasBoostStages = true} = {}) {
+  const modern = rule === 'gen9';
+  return {
+    pointLabel: modern ? '努力值' : '能力点数',
+    showBaseStats: Boolean(isTeamEditor),
+    showIVs: modern,
+    showStages: !isTeamEditor && Boolean(hasBoostStages),
+    showCondition: !isTeamEditor,
+    showHP: !isTeamEditor,
+    showTera: modern,
+    showMax: Boolean(showMax && !isTeamEditor),
+  };
+}
+
+export function renderStatControls({
+  slot, axes, labels, baseStats, points, ivs, ivBounds = [0, 31], maxPoint, pointLabel,
+  showBaseStats = false, showIVs = false, showStages = true, statModifier = () => '', stageLabel = () => '0',
+}) {
+  const [minIV, maxIV] = ivBounds;
+  const headings = [
+    '能力',
+    ...(showBaseStats ? ['种族值'] : []),
+    ...(showIVs ? ['个体值'] : []),
+    pointLabel,
+    '实数',
+    ...(showStages ? ['等级'] : []),
+  ];
+  const shortcuts = (axis, kind, min, limit, label) => [[min, min === 0 ? '置零' : '置最低'], [limit, '置满']].map(([value, text]) =>
+    `<button class="max-point" data-side="${slot}" data-set-${kind}="${axis}" data-point-value="${value}" aria-label="${label}${text}">${text}</button>`).join('');
+  const rows = axes.map((axis, j) => {
+    const label = labels[j];
+    const baseCell = showBaseStats ? `<span class="stat-base">${baseStats?.[axis] ?? '—'}</span>` : '';
+    const ivCell = showIVs
+      ? `<div class="point-editor"><input id="iv-${slot}-${axis}" aria-label="${label}个体值" type="number" inputmode="numeric" min="${minIV}" max="${maxIV}" data-side="${slot}" data-iv="${axis}" value="${ivs(axis)}">${shortcuts(axis, 'iv', minIV, maxIV, `${label}个体值`)}</div>`
+      : '';
+    const pointCell = `<div class="point-editor"><input id="point-${slot}-${axis}" aria-label="${label}${pointLabel}" data-side="${slot}" data-point="${axis}" type="number" inputmode="numeric" min="0" max="${maxPoint}" value="${points[axis] || 0}">${shortcuts(axis, 'point', 0, maxPoint, label)}</div>`;
+    const stage = stageLabel(axis);
+    const stageCell = showStages
+      ? (j ? `<button class="stage-button" aria-label="${label}能力等级 ${stage}" aria-haspopup="dialog" data-side="${slot}" data-boost-picker="${axis}">${stage}</button>` : '<span></span>')
+      : '';
+    return `<div class="stat-control"><label class="${statModifier(axis)}" for="point-${slot}-${axis}">${label}</label>${baseCell}${ivCell}${pointCell}<b id="stat-${slot}-${axis}">—</b>${stageCell}</div>`;
+  });
+  const classes = ['stat-controls', 'with-max', showBaseStats ? 'has-base' : '', showIVs ? 'has-ivs' : '', showStages ? 'has-stages' : ''].filter(Boolean).join(' ');
+  return `<div class="${classes}"><div class="stat-control stat-heading" aria-hidden="true">${headings.map(heading => `<span>${heading}</span>`).join('')}</div>${rows.join('')}</div>`;
+}
+
 export function renderPokemonSettings({slot, name, gender, scope, types, weight, source, warning,
   level, effects, hp, recommendations, investment, moves}) {
   return `<section class="panel side pokemon-settings side-${slot}" aria-label="宝可梦配置">

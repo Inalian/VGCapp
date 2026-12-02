@@ -67,6 +67,8 @@ test('sortOwnerSpecies supports version, type, total, and individual base stats'
   const championIds = new Set(['pikachu', 'blastoise']);
   const opts = {championIds, typeLabel, totalStats};
 
+  assert.deepEqual(sortOwnerSpecies(species, {key: 'num', order: -1}, opts).map(([id]) => id), ['pikachu', 'blastoise', 'charizard']);
+  assert.deepEqual(sortOwnerSpecies(species, {key: 'num', order: 1}, opts).map(([id]) => id), ['charizard', 'blastoise', 'pikachu']);
   assert.deepEqual(sortOwnerSpecies(species, {key: 'version', order: -1}, opts).map(([id]) => id), ['blastoise', 'pikachu', 'charizard']);
   assert.deepEqual(sortOwnerSpecies(species, {key: 'spe', order: -1}, opts).map(([id]) => id), ['charizard', 'pikachu', 'blastoise']);
   assert.deepEqual(sortOwnerSpecies(species, {key: 'bst', order: -1}, opts).map(([id]) => id), ['charizard', 'blastoise', 'pikachu']);

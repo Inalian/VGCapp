@@ -45,7 +45,10 @@ export function sortOwnerSpecies(entries, sortState, {championIds, typeLabel, to
   const sorted = [...entries];
   sorted.sort(([aId, a], [bId, b]) => {
     if (key && order) {
-      if (key === 'version') {
+      if (key === 'num') {
+        const diff = (a.num - b.num) * order;
+        if (diff) return diff;
+      } else if (key === 'version') {
         const diff = (Number(championIds.has(aId)) - Number(championIds.has(bId))) * order;
         if (diff) return diff;
       } else if (key === 'type') {
