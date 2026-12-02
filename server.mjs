@@ -34,11 +34,11 @@ function upstreamUrl(route) {
   const championsHtml=/^\/upstream\/calc\/source\/([0-9a-f]{40})\.champions\.html$/.exec(route);
   if (championsHtml) return `https://raw.githubusercontent.com/smogon/damage-calc/${championsHtml[1]}/src/champions.html`;
   if (calcHtml) return `https://raw.githubusercontent.com/smogon/damage-calc/${calcHtml[1]}/src/index.html`;
-  const csvRoot='https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv';
   if (route==='/upstream/showdown-head') return 'https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack';
-  if (route==='/upstream/names') return `${csvRoot}/pokemon_species_names.csv`;
+  if (route==='/upstream/pokeapi-head') return 'https://github.com/PokeAPI/pokeapi.git/info/refs?service=git-upload-pack';
   if (/^\/upstream\/showdown\/[0-9a-f]{40}\/sim\/(dex-formats|team-validator)\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;
-  if (/^\/upstream\/pokeapi\/(pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\.csv$/.test(route)) return `${csvRoot}/${route.slice('/upstream/pokeapi/'.length)}`;
+  const csv=/^\/upstream\/pokeapi\/([0-9a-f]{40})\/(pokemon_species_names|pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\.csv$/.exec(route);
+  if (csv) return `https://raw.githubusercontent.com/PokeAPI/pokeapi/${csv[1]}/data/v2/csv/${csv[2]}.csv`;
   if (/^\/upstream\/showdown\/[0-9a-f]{40}\/(config\/formats|data\/aliases|data\/tags|data\/(mods\/[a-z0-9]+\/|text\/(zh-cn\/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;
   if (route==='/upstream/stats/' || /^\/upstream\/stats\/20\d{2}-(0[1-9]|1[0-2])\/chaos\/(?:gen\d+champions[a-z0-9]+|gen9nationaldex(?:doubles)?)-1630\.json$/.test(route)) return `https://www.smogon.com${route.slice('/upstream'.length)}`;
   if (/^\/upstream\/battle-data\/rankings\/(Singles|Doubles)$/.test(route)) return `https://championsbattledata.com/api/rankings?format=${route.split('/').at(-1)}`;

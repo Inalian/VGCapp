@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {championPresetIds, sameChampionReport, syncChampionDetails} from '../src/battle-data.js';
+import {championCacheEntry, championPresetIds, mergeChampionCache, sameChampionReport, syncChampionDetails} from '../src/battle-data.js';
 
 const snapshot = {
   natures: {adamant: {name: 'Adamant', plus: 'atk', minus: 'spa'}},
@@ -27,6 +27,20 @@ test('sameChampionReport checks season, regulation, dataVersion, and rankingGene
   assert.equal(sameChampionReport({season: 'Current', regulation: 'M-A', dataVersion: '20261201', rankingGeneratedAt: 2000}, ranking), false);
   assert.equal(sameChampionReport({season: 'Current', regulation: 'M-A', dataVersion: '20261202', rankingGeneratedAt: 1000}, ranking), false);
   assert.equal(sameChampionReport(undefined, ranking), false);
+  assert.equal(sameChampionReport({season:ranking.season,regulation:ranking.regulation,dataVersion:ranking.dataVersion},ranking),false);
+});
+
+test('merging offline details prefers the active season over a later cache timestamp',async()=>{
+  const ranking={season:'New Season',generatedAt:2000,updated:2500,rankings:[{id:'incineroar'}]};
+  const current={data:{},season:ranking.season,rankingGeneratedAt:2000,updated:2500};
+  const old={data:{},season:'Previous Season',rankingGeneratedAt:1000,updated:3000};
+  const cache={ranking,details:{incineroar:current}};
+  mergeChampionCache(cache,{ranking:{...ranking,generatedAt:1000,updated:3000},details:{incineroar:old}});
+  assert.equal(cache.ranking,ranking);
+  assert.equal(cache.details.incineroar,current);
+  await assert.rejects(championCacheEntry(async()=>({
+    showdownId:'incineroar',format:'Doubles',season:old.season,rows:[{category:'move',name:'Protect',percentage_value:50}],
+  }),'doubles','incineroar',snapshot,ranking),/版本与榜单不一致/);
 });
 
 test('syncChampionDetails skips up-to-date cache, retries 429, and ignores 404 without blocking others', async () => {

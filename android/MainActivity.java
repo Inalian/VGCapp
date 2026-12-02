@@ -119,11 +119,12 @@ public class MainActivity extends Activity {
         if (path.equals("/upstream/showdown-head")) {
             return "https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack";
         }
-        if (path.equals("/upstream/names")) {
-            return "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/pokemon_species_names.csv";
+        if (path.equals("/upstream/pokeapi-head")) {
+            return "https://github.com/PokeAPI/pokeapi.git/info/refs?service=git-upload-pack";
         }
-        if (path.matches("/upstream/pokeapi/(pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\\.csv")) {
-            return "https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/" + path.substring("/upstream/pokeapi/".length());
+        if (path.matches("/upstream/pokeapi/[0-9a-f]{40}/(pokemon_species_names|pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\\.csv")) {
+            String revision = path.substring("/upstream/pokeapi/".length(), path.lastIndexOf('/'));
+            return "https://raw.githubusercontent.com/PokeAPI/pokeapi/" + revision + "/data/v2/csv" + path.substring(path.lastIndexOf('/'));
         }
         if (path.matches("/upstream/showdown/[0-9a-f]{40}/(config/formats|sim/(dex-formats|team-validator)|data/aliases|data/tags|data/(mods/[a-z0-9]+/|text/(zh-cn/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\\.ts")) {
             return "https://raw.githubusercontent.com/smogon/pokemon-showdown/" + path.substring("/upstream/showdown/".length());
@@ -155,7 +156,7 @@ public class MainActivity extends Activity {
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(25000);
             connection.setRequestProperty("User-Agent", "VGCCompanion/0.3");
-            if (path.equals("/upstream/showdown-head")) {
+            if (path.equals("/upstream/showdown-head") || path.equals("/upstream/pokeapi-head")) {
                 connection.setRequestProperty("Accept", "application/x-git-upload-pack-advertisement");
             }
             int status = connection.getResponseCode();

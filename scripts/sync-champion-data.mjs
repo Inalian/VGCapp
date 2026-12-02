@@ -19,8 +19,8 @@ export async function syncChampionSnapshot(snapshot) {
     const cache={details:{}};
     mergeChampionCache(cache,previous[mode]);
     try {
-      const ranking=await championRankings(request,mode);
-      mergeChampionCache(cache,{ranking});
+      mergeChampionCache(cache,{ranking:await championRankings(request,mode)});
+      const {ranking}=cache;
       const ids=[...championPresetIds(snapshot,mode,ranking)];
       const result=await syncChampionDetails({request,mode,snapshot,ranking,cache,ids,concurrency:4});
       console.log('冠军实机',modes[mode],ranking.rankings.length,'个排名',Object.keys(cache.details).length,'个配置',

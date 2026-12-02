@@ -13,8 +13,9 @@
   - 查询 `adb devices` 中所有状态为 `device` 的已连接设备，对每个设备**只执行一次** `adb -s <serial> install -r <apk>`。
   - **只执行一次，不要思考、排查或重试**；若无法构建 APK 或无法安装就直接跳过并简明告知结果。
 
-## 3. 新需求前推送上一版修改
-- 每当用户提出新的需求时，先将上一版的修改结果提交（`git add` / `git commit`）并推送（`git push origin main`）到 GitHub，然后再开始处理新需求。
+## 3. 每次完成后提交并推送
+- 每次完成项目改动后，将本次相关改动提交（`git add` / `git commit`）并推送（`git push origin main`）到 GitHub。
+- 开始新需求前，先处理上一版尚未完成的提交与推送。
 
 ## 4. 本机工具路径参考
 - `node`: `C:\Tools\node\v22.22.2\node.exe`

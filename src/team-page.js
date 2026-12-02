@@ -149,14 +149,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}<button type="submit">确认</button></div></form>`, 'textarea');
   }
 
-  function formatLabel(format) {
-    const rule=format.replace(/^gen[0-9]+champions/,'');
-    const regulation=/^(?:vgc(\d{4})|bss)reg(m)([a-z]+)$/.exec(rule);
-    if (!regulation) return `冠军 ${rule.toUpperCase()}`.trim();
-    const [,year,series,version]=regulation;
-    return `${year?`双打 VGC ${year}`:'单打 BSS'} · 规则 ${series.toUpperCase()}-${version.toUpperCase()}`;
-  }
-
   function showBrowseList(focus='[data-team-browse-mode]',scroll=0) {
     showDialog(`<div class="team-browse-header"><div class="team-browse-bar">
       <div class="team-browse-summary"><span id="team-workflow-title" class="team-browse-note">仅支持查询最新前 20 个队伍</span><span class="team-browse-rule" data-team-browse-rule></span></div>
@@ -189,8 +181,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     const toggle=dialog.querySelector('[data-team-browse-mode]');
     toggle.textContent=mode;
     toggle.setAttribute('aria-label',`当前${mode}，切换到${browseMode==='doubles'?'单打':'双打'}`);
-    const {format,teams=[],rankings,failed}=browseResults[browseMode];
-    const ruleText=failed?`${formatLabel(format.id)} · 读取失败`:formatLabel(format.id);
+    const {format,teams=[],rankings,failed}=browseResults[browseMode] || {};
+    const ruleText=format?format.name.replace(/^\[[^\]]+\]\s*/,'')+(failed?' · 读取失败':''):'暂无已公布规则';
     dialog.querySelector('[data-team-browse-rule]').innerHTML=scrollText(ruleText);
     const rows=teams.slice(0,browseLimit).map(team=>browseCard(team,rankings?.get(team.author)));
     const empty=`当前实机${mode}赛制暂无公开队伍。`;
@@ -222,8 +214,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     try {
       const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:controller.signal});
       const {loadChampionRankedFormats}=await import('./upstream.js');
-      const formats=Object.entries(await loadChampionRankedFormats(get));
-      const ladders=Promise.allSettled(formats.map(([,format])=>loadShowdownLadder(get,format.id)));
+      const formats=Object.entries(await loadChampionRankedFormats(get,dex()?.formats));
+      const ladders=Promise.allSettled(formats.map(([,format])=>format.ladder?loadShowdownLadder(get,format.id):undefined));
       const teams=await Promise.allSettled(formats.map(([,format])=>loadShowdownTeams(get,format.id)));
       if (browseRequest!==controller || !dialog.open) return;
       browseResults=Object.fromEntries(formats.map(([mode,format],index)=>[mode,{format,

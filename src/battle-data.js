@@ -56,16 +56,19 @@ export function championPresetIds(snapshot,mode,ranking,otherIds=[]) {
     .filter(Boolean).map(id=>championStatsSpecies(snapshot,id)).filter(id=>snapshot.species[id]?.champions && snapshot.species[id]?.legal?.[mode]));
 }
 
+export function sameChampionSeason(entry,ranking) {
+  return Boolean(entry && ['season','regulation'].every(key=>!ranking?.[key] || ranking[key]===entry[key]));
+}
+
 export function sameChampionReport(entry,ranking) {
-  if (!entry) return false;
-  if (!['season','regulation','dataVersion'].every(key=>!ranking?.[key] || ranking[key]===entry[key])) return false;
-  if (ranking?.generatedAt && entry.rankingGeneratedAt && ranking.generatedAt!==entry.rankingGeneratedAt) return false;
-  return true;
+  return sameChampionSeason(entry,ranking) &&
+    (!ranking?.dataVersion || ranking.dataVersion===entry.dataVersion) &&
+    (!ranking?.generatedAt || ranking.generatedAt===entry.rankingGeneratedAt);
 }
 
 export async function championCacheEntry(request,mode,id,snapshot,ranking) {
   const {season,regulation,dataVersion}=ranking || {};
-  const data=await championDetails(request,mode,id,snapshot.natures,investmentLimits(snapshot,'champions'));
+  const data=await championDetails(request,mode,id,snapshot.natures,investmentLimits(snapshot,'champions'),ranking);
   return {data,updated:Date.now(),season,regulation,dataVersion,rankingGeneratedAt:ranking?.generatedAt || null};
 }
 
@@ -86,7 +89,9 @@ export async function syncChampionDetails({request,mode,snapshot,ranking,cache,i
       let saved=false;
       for (let attempt=0;attempt<3;attempt++) {
         try {
-          cache.details[id]=await championCacheEntry(request,mode,id,snapshot,ranking);
+          const entry=await championCacheEntry(request,mode,id,snapshot,ranking);
+          if (!sameChampionReport(entry,cache.ranking)) {saved=true;break;}
+          cache.details[id]=entry;
           fetched++;
           saved=true;
           if (fetched%30===0) await onCheckpoint?.(cache);
@@ -107,28 +112,39 @@ export async function syncChampionDetails({request,mode,snapshot,ranking,cache,i
 
 export function mergeChampionCache(cache,stored) {
   if (Array.isArray(stored?.ranking?.rankings)) {
-    const stamp=ranking=>ranking.generatedAt || ranking.updated;
-    if (!cache.ranking || stamp(stored.ranking)>stamp(cache.ranking)) cache.ranking=stored.ranking;
+    const newest=stored.ranking;
+    const current=cache.ranking;
+    const order=(newest.generatedAt || newest.updated)-(current?.generatedAt || current?.updated);
+    const sameVersion=current && ['generatedAt','season','regulation','dataVersion'].every(key=>current[key]===newest[key]);
+    const sameRanking=sameVersion && JSON.stringify(current.rankings)===JSON.stringify(newest.rankings);
+    if (!current || !sameRanking && (order>0 || order===0 && newest.updated>current.updated)) cache.ranking=newest;
   }
+  const score=value=>sameChampionReport(value,cache.ranking)?2:sameChampionSeason(value,cache.ranking)?1:0;
   for (const [id,entry] of Object.entries(stored?.details || {})) {
-    if (entry?.data && entry.updated>(cache.details[id]?.updated || 0)) cache.details[id]=entry;
+    if (!entry?.data) continue;
+    const cached=cache.details[id];
+    const order=score(entry)-score(cached) || entry.updated-(cached?.updated || 0);
+    if (!cached || order>0) cache.details[id]=entry;
   }
 }
 
 export async function championRankings(request,mode) {
   const payload=await request(`/upstream/battle-data/rankings/${apiMode(mode)}`);
-  if (!Array.isArray(payload.rankings)) throw new Error('冠军榜单格式有误');
+  if (!Array.isArray(payload.rankings) || payload.format && payload.format!==apiMode(mode)) throw new Error('冠军榜单格式有误');
   const rankings=payload.rankings.map(({showdownId,position,name})=>({id:statsId(showdownId),rank:Number(position),name}))
     .filter(row=>row.id && Number.isInteger(row.rank) && row.rank>0).sort((a,b)=>a.rank-b.rank);
   if (!rankings.length) throw new Error('冠军榜单为空');
-  const rule=String(payload.regulation || '').match(/\bM[-‑– ]([A-Z])\b/i);
-  const regulation=rule?`M-${rule[1].toUpperCase()}`:null;
+  const regulation=String(payload.regulation ?? '').trim() || null;
   return {season:String(payload.season || 'Current'),regulation,rankings,updated:Date.now(),
     generatedAt:Date.parse(payload.generatedAt) || null,dataVersion:payload.dataVersion?String(payload.dataVersion):null};
 }
 
-export async function championDetails(request,mode,id,natures,limits) {
+export async function championDetails(request,mode,id,natures,limits,ranking) {
   const payload=await request(`/upstream/battle-data/battle/${apiMode(mode)}/${id}`);
-  if (!Array.isArray(payload.rows) || statsId(payload.showdownId || payload.pokemon)!==id) throw new Error('冠军个体统计格式有误');
+  if (!Array.isArray(payload.rows) || !payload.rows.length || statsId(payload.showdownId || payload.pokemon)!==id ||
+    payload.format && payload.format!==apiMode(mode)) throw new Error('冠军个体统计格式有误');
+  if (['season','regulation','dataVersion'].some(key=>payload[key] && ranking?.[key] && String(payload[key]).trim()!==ranking[key])) {
+    throw new Error('冠军个体统计版本与榜单不一致');
+  }
   return {...normalizeChampionRows(payload.rows,natures,limits),generatedAt:Date.parse(payload.generatedAt) || null};
 }

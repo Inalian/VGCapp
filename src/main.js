@@ -3,7 +3,7 @@ import {investmentLimits} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
-import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,sameChampionReport,statsId,statsSources,syncChampionDetails} from './battle-data.js';
+import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,sameChampionReport,sameChampionSeason,statsId,statsSources,syncChampionDetails} from './battle-data.js';
 import {nextBattleForm} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
 import {createChampionRecommendations,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
@@ -265,8 +265,7 @@ const championSpecies=id=>championStatsSpecies(data,id);
 function championStatsEntry(mode,id) {
   const {details,ranking}=championCache[mode];
   const entry=details[championSpecies(id)];
-  if (entry?.regulation && ranking?.regulation && entry.regulation!==ranking.regulation) return undefined;
-  return entry;
+  return sameChampionSeason(entry,ranking)?entry:undefined;
 }
 const statsFor = (source,mode,id) => source==='showdown'?reportFor(source,mode)?.data[id]:championStatsEntry(mode,id)?.data;
 const championRecommendations=createChampionRecommendations({snapshot:()=>data,read:championStatsEntry,
@@ -362,7 +361,7 @@ function calcSpeciesBadge(entry, showRankedStatus=false) {
 }
 
 function validSnapshot(next) {
-  return next?.schema===2 && next.natures && next.formats?.doubles?.id && next.formats?.singles?.id &&
+  return next?.schema===2 && next.natures && (next.formats?.doubles?.id || next.formats?.singles?.id) &&
     ['champions','national'].every(key=>['moves','items','abilities'].every(table=>next[key]?.[table])) &&
     Object.keys(next.species || {}).length>=1000 && Object.values(next.species).every(entry=>
       typeof entry?.name==='string' && Array.isArray(entry.types) && Array.isArray(entry.pool) && entry.legal &&
@@ -705,9 +704,9 @@ function allDexRows() {
 }
 
 function statsRule(source,mode,report) {
-  const name=data.formats[mode].name?.replace(/^\[Gen \d+ Champions\]\s*/i,'');
+  const name=data.formats[mode]?.name?.replace(/^\[[^\]]+\]\s*/,'');
   if (source==='showdown') return name || '';
-  return report?.regulation?`规则 ${report.regulation}`:'';
+  return report?.regulation || '';
 }
 
 function statsContextInfo({source,mode},target) {
@@ -871,17 +870,20 @@ const syncTime = stamp => {
   return stamp?`${localDay(date)} ${date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}`:'暂无';
 };
 
-function smogonUpdateLines(snapshot,updatedOnly=false) {
+function smogonUpdateLines(snapshot) {
   const groups=[
     ['冠军','冠军','formats','usage'],
     ['冠军','全国','championNationalFormats','championNationalUsage'],
     ['Gen9','全国','nationalFormats','nationalUsage'],
   ];
   return groups.flatMap(([rule,scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
-    const report=usageForFormat(snapshot?.[reports]?.[mode],snapshot?.[formats]?.[mode]);
-    if (!report?.month || updatedOnly && report.stale) return [];
-    const month=report.month+(report.stale?'（缓存）':'');
-    return rule+'引擎 · '+scope+'图鉴 · '+modes[mode]+' '+month;
+    const format=snapshot?.[formats]?.[mode];
+    if (!format) return [];
+    const saved=snapshot?.[reports]?.[mode];
+    const report=usageForFormat(saved,format);
+    const date=report?.month?report.month+(report.stale?'（缓存）':''):
+      '暂无'+(saved?.month?` · 上期缓存 ${saved.month} ${saved.format}`:'');
+    return rule+'引擎 · '+scope+'图鉴 · '+modes[mode]+' '+date;
   }));
 }
 
@@ -916,17 +918,19 @@ function renderSyncStatus() {
   const focused=document.activeElement?.dataset;
   document.querySelector('[data-sync="all"]').disabled=syncState.running;
   const championStatus=mode=>{
-    const ranking=championCache[mode].ranking;
-    const date=ranking?.updated;
-    const total=ranking?.rankings?.length || 0;
-    const count=Object.keys(championCache[mode].details || {}).length;
-    return date?`${localDay(new Date(date)).slice(0,7)} · ${count}${total?`/${total}`:''}`:'暂无统计';
+    const {ranking,details}=championCache[mode];
+    if (!ranking) return '暂无统计';
+    const date=ranking.generatedAt || ranking.updated;
+    const ids=data?championPresetIds(data,mode,ranking):new Set();
+    const count=[...ids].filter(id=>sameChampionReport(details[id],ranking)).length;
+    return `${localDay(new Date(date))} · ${count}/${ids.size}`;
   };
   const statusLines={
-    showdown:[data?.commit?.slice(0,7) || '暂无数据'],
+    showdown:[data?.commit?.slice(0,7) || '暂无数据',...Object.entries(data?.formats || {}).map(([mode,format])=>
+      `${modes[mode]} ${format.name}${format.ladder===false?' · 天梯未开放':''}`)],
     smogon:smogonUpdateLines(data),
     champions:[`单打 ${championStatus('singles')}`,`双打 ${championStatus('doubles')}`],
-    pokeapi:[],engine:[`v${engine.version}`],
+    pokeapi:[data?.sources?.pokeapi?.revision?.slice(0,7)].filter(Boolean),engine:[`v${engine.version}`],
   };
   diagnostics.innerHTML=Object.entries(syncSources).map(([key,[label,description]])=>{
     const updated=Math.max(settings.syncTimes[key] || 0,key==='champions'?championUpdate:0);
@@ -2387,9 +2391,11 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
   const task=(async()=>{
     try {
       if (ranking) {
-        cache.ranking=await championRankings(request,mode);
+        mergeChampionCache(cache,{ranking:await championRankings(request,mode)});
       } else {
-        cache.details[key]=await championCacheEntry(request,mode,key,data,cache.ranking);
+        const entry=await championCacheEntry(request,mode,key,data,cache.ranking);
+        if (!sameChampionReport(entry,cache.ranking)) return;
+        cache.details[key]=entry;
       }
       await stored(cache,`champions/${mode}`).catch(()=>{throw new Error('离线缓存写入失败');});
     } catch (err) {
@@ -2405,8 +2411,9 @@ function loadChampion(mode,key='ranking',force=false,quiet=false) {
 }
 
 async function syncChampionMode(mode) {
-  await loadChampion(mode,'ranking',true,true);
   const cache=championCache[mode];
+  const previous=cache.ranking;
+  await loadChampion(mode,'ranking',true,true);
   const ids=[...championPresetIds(data,mode,cache.ranking,[state.dexId,...state.sides.map(side=>side.id)])];
   const result=await syncChampionDetails({
     request,mode,snapshot:data,ranking:cache.ranking,cache,ids,concurrency:4,
@@ -2417,7 +2424,8 @@ async function syncChampionMode(mode) {
     onCheckpoint:current=>stored(current,`champions/${mode}`).catch(()=>{}),
   });
   await stored(cache,`champions/${mode}`).catch(()=>{throw new Error('离线缓存写入失败');});
-  return {mode,total:ids.length,cached:Object.keys(cache.details).length,failed:result.failed.length};
+  return {mode,total:ids.length,cached:ids.filter(id=>sameChampionReport(cache.details[id],cache.ranking)).length,
+    failed:result.failed.length,changed:previous!==cache.ranking || result.fetched>0};
 }
 
 function requestVisibleStats() {
@@ -3208,22 +3216,35 @@ async function syncSource(source) {
       if (results.some(result=>result.status==='rejected' || result.value.failed)) {
         syncState.issues[source]='partial';
       }
+      if (!results.some(result=>result.value?.changed)) return;
     } else {
       const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:AbortSignal.timeout(30000)});
-      const {syncUpstream,usageFor,syncPokeApi}=await import('./upstream.js');
+      const {syncUpstream,syncSmogon,syncPokeApi}=await import('./upstream.js');
       if (!data && source!=='showdown') throw new Error('请先更新 Pokémon Showdown 图鉴');
-      let next;
+      let next, changed;
       if (source==='smogon') {
-        const [stats,national,championNational]=await Promise.all([
-          usageFor(get,data.formats,data.natures,data.usage,data.investmentLimits),
-          usageFor(get,data.nationalFormats || {},data.natures,data.nationalUsage,data.investmentLimits),
-          usageFor(get,data.championNationalFormats || {},data.natures,data.championNationalUsage,data.investmentLimits)]);
-        next={...data,...stats,nationalUsage:national.usage,championNationalUsage:championNational.usage,updated:new Date().toISOString()};
-        const updatedLines=smogonUpdateLines(next,true);
-        if (!updatedLines.length) throw new Error('暂无当前规则的 Smogon 月报，或下载失败');
-        syncState.results[source]=['已更新：',...updatedLines].join('\n');
+        const stats=await syncSmogon(get,data);
+        next=stats.snapshot;
+        changed=stats.reports.some(report=>report.updated);
+        const counts={updated:0,current:0,missing:0,failed:0,partial:0};
+        for (const {status} of stats.reports) counts[status]++;
+        const labels={updated:'已更新',current:'已是最新月报',missing:'暂无月报',failed:'下载失败',partial:'使用较早月报'};
+        syncState.results[source]=Object.entries(counts).filter(([,count])=>count).map(([status,count])=>labels[status]+' '+count).join(' · ');
+        if (counts.failed===stats.reports.length && counts.failed) syncState.issues[source]='failed';
+        else if (counts.failed || counts.partial) syncState.issues[source]='partial';
       } else if (source==='pokeapi') next=await syncPokeApi(get,data);
-      else next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();},'showdown');
+      else {
+        next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();});
+        const missing=Object.keys(modes).filter(mode=>!next.formats[mode]);
+        if (missing.length) {
+          syncState.issues[source]='partial';
+          syncState.results[source]=missing.map(mode=>modes[mode]+'暂无已公布规则').join(' · ');
+        }
+      }
+      if (next===data) {
+        syncState.results[source] ||= '已是当前版本';
+        return;
+      }
       updateData(next);
       try {await stored(next);}
       catch {
@@ -3231,6 +3252,7 @@ async function syncSource(source) {
         syncState.results[source]='离线缓存写入失败 · 本次更新仅在当前会话有效';
         return;
       }
+      if (changed===false) return;
     }
     settings.syncTimes[source]=checked;
   } catch (err) {
