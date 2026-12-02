@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {championTeam,defaultTeamName,encodeTeamCode,exportShowdownTeam,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
-import {exportChampionShowdownTeam,loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam,readChampionShowdownBackup,showdownTeamSpecies} from '../src/showdown-teams.js';
+import {loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam} from '../src/showdown-teams.js';
 import {loadChampionRankedFormats} from '../src/upstream.js';
 
 const snapshot=JSON.parse(readFileSync(new URL('../public/snapshot.json',import.meta.url)));
@@ -16,15 +16,17 @@ test('team naming pads local date and time fields and comparison ignores editor 
   assert.equal(sameTeamMembers([original],[]),false);
 });
 
-test('Showdown round trip retains sets, gender, nickname and national investment',()=>{
+test('Showdown round trip retains sets, gender, and national investment while stripping nicknames',()=>{
   const input='Flash (Pikachu) (F) @ Light Ball\nAbility: Static\nLevel: 50\nEVs: 252 SpA / 252 Spe / 4 HP\nTimid Nature\nIVs: 0 Atk\nTera Type: Electric\n- Thunderbolt\n- Protect';
   const config=parseShowdownTeam(snapshot,input);
   assert.equal(config[0].gender,'F');
-  assert.equal(config[0].nickname,'Flash');
+  assert.equal(config[0].nickname,undefined);
   assert.equal(config[0].evs.spa,252);
   assert.equal(config[0].points.spa,32);
   assert.equal(config[0].ivs.atk,0);
-  assert.deepEqual(parseShowdownTeam(snapshot,exportShowdownTeam(snapshot,config)),config);
+  const exported=exportShowdownTeam(snapshot,config);
+  assert.doesNotMatch(exported,/Flash/);
+  assert.deepEqual(parseShowdownTeam(snapshot,exported),config);
   assert.equal(championTeam(snapshot,config),false);
   assert.throws(()=>parseShowdownTeam(snapshot,Array(7).fill(input).join('\n\n')),/1–6/);
   assert.throws(()=>parseShowdownTeam(snapshot,input+'\n- Protect'),/不能重复/);
@@ -51,28 +53,7 @@ test('App share codes round trip the original public code and sharing name offli
   await assert.rejects(resolveTeamCode('9H3B4FM9RF','http://example.com'),/HTTPS/);
 });
 
-test('readable Showdown backups preserve Champion formats and use the existing points parser',()=>{
-  const format=snapshot.formats.doubles.id;
-  const member=teamMember(snapshot,'venusaur',{item:'venusaurite',moves:['protect'],points:{hp:32,atk:0,def:0,spa:24,spd:0,spe:10}});
-  const team={name:'Team / VGC',members:[member]};
-  const config=exportChampionShowdownTeam(snapshot,team,format);
-  assert.match(config,/^Venusaur @ Venusaurite/);
-  assert.match(config,/EVs: 32 HP \/ 24 SpA \/ 10 Spe/);
-  const readable=`=== [${format}] Team / VGC ===\r\n\r\n${config}`;
-  const other='=== [gen9championsou] Other ===\r\n\r\nVenusaur\r\n- Protect';
-  const invalid=`=== [${format}] Invalid ===\r\n\r\nPikachu\r\nEVs: 252 Spe\r\n- Protect`;
-  const result=readChampionShowdownBackup(snapshot,[readable,other,invalid].join('\r\n\r\n'));
-  assert.equal(result.skipped,1);
-  assert.equal(result.rejected,1);
-  assert.equal(result.teams.length,1);
-  assert.equal(result.teams[0].showdown.format,format);
-  assert.equal(result.teams[0].members[0].item,'venusaurite');
-  assert.equal(result.teams[0].members[0].points.spe,10);
-  assert.throws(()=>exportChampionShowdownTeam(snapshot,team,'gen9ou'),/冠军规则/);
-  assert.throws(()=>exportChampionShowdownTeam(snapshot,{...team,members:[]},format),/冠军规则/);
-});
-
-test('public teams use the active in-game rules and retain uploader metadata and Champions stat points',async()=>{
+test('public teams use the active in-game rules and retain uploader metadata and Champions stat points without nicknames',async()=>{
   const history=[];
   const commit='a'.repeat(40);
   const packed='Flower|VenusaurMega|Venusaurite|ThickFat|Protect|Modest|12,,,32,,2|F||||';
@@ -101,11 +82,10 @@ test('public teams use the active in-game rules and retain uploader metadata and
   assert.equal(teams[0].author,row.ownerid);
   assert.equal(teams[0].uploaded,Date.parse(row.date));
   assert.deepEqual(ladder.get(row.ownerid),{username:'Team Creator',elo:1766,rank:1});
-  assert.deepEqual([...showdownTeamSpecies(snapshot,teams[0])],['venusaurmega','venusaur']);
   const {members,changed}=prepareShowdownTeam(snapshot,teams[0]);
   assert.equal(changed,1);
   assert.equal(members[0].item,'venusaurite');
   assert.equal(members[0].points.spa,32);
   assert.equal(members[0].gender,'F');
-  assert.equal(members[0].nickname,'Flower');
+  assert.equal(members[0].nickname,undefined);
 });

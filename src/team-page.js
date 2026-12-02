@@ -1,6 +1,6 @@
 import {championTeam, defaultTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
-import {exportChampionShowdownTeam, loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam, readChampionShowdownBackup, showdownTeamsSearch, showdownTeamSpecies, showdownTeambuilder} from './showdown-teams.js';
+import {loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam} from './showdown-teams.js';
 
 const storageKey='vgc-teams-v1';
 const updatedTime=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short'});
@@ -19,17 +19,16 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     if (Array.isArray(saved)) teams=saved.filter(team=>typeof team?.id==='string' && typeof team.name==='string' && Array.isArray(team.members));
   } catch { /* The page can still open without a previous saved roster. */ }
   let screen='list', activeId='';
-  let draft, browseRequest, browseResults, preview, upload;
+  let draft, browseRequest, browseResults, preview;
   let browseMode='doubles';
   let browseLimit=browsePageSize;
-  const browseSpecies=new Set();
   const browseObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     if (entries.some(row=>row.isIntersecting && row.target.isConnected)) loadMoreTeams();
   },{root:dialog,rootMargin:'0px 0px 48px 0px'}):null;
   const active=()=>teams.find(team=>team.id===activeId);
   const dex=()=>data();
   const entry=member=>dex().species[member.id];
-  const label=member=>member.nickname || (entry(member)?name(entry(member)):member.id);
+  const label=member=>entry(member)?name(entry(member)):member.id;
   const source=team=>badge(championTeam(dex(),team.members)?'champions':'national');
   const resource=(table,id)=>dex().champions[table][id] || dex().national[table][id];
   const scrollText=(text,tag='span',title=text)=>`<span class="team-overflow result-name" title="${escape(title)}"><${tag}>${escape(text)}</${tag}></span>`;
@@ -118,16 +117,14 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     });
     const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`队伍码 ${team.code || '—'}`)}</small><small>${scrollText(`分享人 ${team.sharer || '—'}`)}</small></div>`:
       team.showdown?.author?`<div class="team-share-meta"><small>${scrollText(`上传者 ${team.showdown.author}`)}</small>${Number.isFinite(team.showdown.uploaded)?`<small>${scrollText(`上传 ${updatedTime.format(team.showdown.uploaded)}`)}</small>`:''}</div>`:'';
-    const canUpload=team.members.length && championTeam(dex(),team.members);
     const actions=online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
-      `<div class="team-showcase-actions">${back}${canUpload?'<button type="button" data-team-upload aria-haspopup="dialog">上传到 Showdown</button>':''}</div>`;
+      `<div class="team-showcase-actions">${back}</div>`;
     return `<section class="panel team-showcase"><div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
 
   const closeButton='<button type="button" data-team-dialog-close>取消</button>';
   const title=text=>`<h2 id="team-workflow-title" tabindex="-1">${text}</h2>`;
-  const externalLink=(url,text)=>`<a class="team-showdown-link" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   function showDialog(content,focus='#team-workflow-title') {
     browseObserver?.disconnect();
     dialog.innerHTML=content;
@@ -142,7 +139,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     showDialog(`${title('新增队伍')}<div class="team-add-options">
       <button type="button" data-team-new>新建队伍</button><button type="button" data-team-text>使用配置文本导入队伍</button>
       <button type="button" disabled>使用队伍码导入队伍 <small>暂不可用</small></button><button type="button" data-team-browse>浏览Showdown队伍</button>
-      <button type="button" data-team-my-showdown>导入我的 Showdown 队伍</button>
       </div><div class="team-dialog-actions">${closeButton}</div>`, '[data-team-new]');
   }
 
@@ -150,65 +146,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     showDialog(`${title('使用配置文本导入队伍')}<form id="team-text-import">
       <textarea aria-label="Showdown 配置" name="input" rows="8" maxlength="30000" placeholder="支持 Showdown 格式的队伍配置" required></textarea>
       <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}<button type="submit">确认</button></div></form>`, 'textarea');
-  }
-
-  function openShowdownBackup() {
-    showDialog(`${title('导入我的 Showdown 队伍')}
-      <p>在 Showdown 队伍编辑器导出可读备份（Readable），复制后粘贴到这里。只导入冠军实机赛制的队伍。</p>
-      <p>${externalLink(showdownTeambuilder,'打开 Showdown 队伍编辑器')}</p>
-      <form id="team-showdown-backup"><textarea aria-label="Showdown 可读备份" name="input" rows="7" maxlength="500000" placeholder="=== [赛制 ID] 队伍名称 ===" required></textarea>
-      <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}<button type="submit">导入</button></div></form>`);
-  }
-
-  function importShowdownBackup(form) {
-    const status=form.querySelector('[role="status"]');
-    try {
-      const {teams:entries,skipped,rejected}=readChampionShowdownBackup(dex(),String(new FormData(form).get('input')));
-      const additions=[];
-      const updated=Date.now();
-      for (const {name,members,showdown} of entries) {
-        const duplicate=[...teams,...additions].some(team=>team.name===name && sameTeamMembers(team.members,members));
-        if (!duplicate) additions.push({id:crypto.randomUUID(),name,members,showdown,updated});
-      }
-      const report=[skipped?`跳过 ${skipped} 支其他赛制队伍`:'',rejected?`${rejected} 支配置无法导入`:'',
-        entries.length>additions.length?`跳过 ${entries.length-additions.length} 支重复队伍`:''].filter(Boolean);
-      if (!additions.length) {status.textContent=['暂无可导入的队伍',...report].join('，');return;}
-      save([...additions,...teams]);
-      dialog.close();
-      showList();
-      notify([`已导入 ${additions.length} 支冠军队伍`,...report].join('，'));
-    } catch(error) {status.textContent=error.message;}
-  }
-
-  async function openUpload(team) {
-    upload=undefined;
-    showDialog(`${title('上传到 Showdown')}<p data-team-upload-loading role="status">正在读取当前冠军赛制……</p>
-      <div class="team-dialog-actions">${closeButton}</div>`);
-    const loading=dialog.querySelector('[data-team-upload-loading]');
-    try {
-      const {loadChampionRankedFormats}=await import('./upstream.js');
-      const signal=AbortSignal.timeout(15000);
-      const formats=await loadChampionRankedFormats(path=>fetch(`/upstream/${path}`,{cache:'no-store',signal}));
-      if (!dialog.open || !loading.isConnected) return;
-      const savedFormat=team.showdown?.format;
-      const mode=savedFormat===formats.singles.id || savedFormat?.includes('championsbss')?'singles':'doubles';
-      upload={team,formats,mode};
-      showUpload();
-    } catch {
-      if (!dialog.open || !loading.isConnected) return;
-      showDialog(`${title('上传到 Showdown')}<p role="status">读取当前冠军赛制失败。</p>
-        <div class="team-dialog-actions">${closeButton}<button type="button" data-team-upload-retry>重试</button></div>`);
-    }
-  }
-
-  function showUpload(focus) {
-    const modes=Object.entries(upload.formats).map(([key,{id}])=>
-      `<button type="button" data-team-upload-mode="${key}" aria-pressed="${key===upload.mode}">${escape(formatLabel(id))}</button>`).join('');
-    showDialog(`${title('上传到 Showdown')}
-      <p>复制配置后，在 Showdown 新建队伍并选择相同赛制。粘贴到该队伍的导入区，再选择「Account」保存到账户。</p>
-      <div class="team-upload-modes" role="group" aria-label="冠军赛制">${modes}</div>
-      <p class="team-dialog-status" role="status"></p>
-      <div class="team-dialog-actions">${closeButton}${externalLink(showdownTeambuilder,'打开 Showdown')}<button type="button" data-team-copy-upload>复制配置</button></div>`,focus);
   }
 
   function formatLabel(format) {
@@ -219,13 +156,13 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     return `${year?`双打 VGC ${year}`:'单打 BSS'} · 规则 ${series.toUpperCase()}-${version.toUpperCase()}`;
   }
 
-  function showBrowseList(focus,scroll=0) {
-    showDialog(`<div class="team-browse-header"><div class="team-browse-title">${title('Showdown 公开队伍')}<button type="button" data-team-dialog-close>关闭</button></div>
-      <div class="team-browse-filter"><input type="search" id="team-browse-search" aria-label="搜索并添加宝可梦" placeholder="搜索并添加宝可梦" autocomplete="off">
-      <button type="button" data-team-browse-mode></button></div>
-      <div class="team-browse-species"></div><div class="team-browse-matches" hidden></div></div>
-      <p class="team-dialog-status subtle" data-team-browse-status role="status"></p>
-      <div class="team-browse-list"></div>`);
+  function showBrowseList(focus='[data-team-browse-mode]',scroll=0) {
+    showDialog(`<div class="team-browse-header"><div class="team-browse-bar">
+      <div class="team-browse-summary"><span id="team-workflow-title" class="team-browse-note">仅支持查询最新前 20 个队伍</span><span class="team-browse-rule" data-team-browse-rule></span></div>
+      <button type="button" data-team-browse-mode></button><button type="button" data-team-dialog-close>关闭</button>
+      </div></div>
+      <p class="team-dialog-status subtle" data-team-browse-error role="status"></p>
+      <div class="team-browse-list"></div>`, focus);
     paintBrowseList();
     dialog.scrollTop=scroll;
     if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
@@ -247,27 +184,18 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   }
 
   function paintBrowseList() {
-    const selected=[...browseSpecies];
     const mode=browseMode==='doubles'?'双打':'单打';
     const toggle=dialog.querySelector('[data-team-browse-mode]');
     toggle.textContent=mode;
     toggle.setAttribute('aria-label',`当前${mode}，切换到${browseMode==='doubles'?'单打':'双打'}`);
-    dialog.querySelector('.team-browse-species').innerHTML=selected.map(id=>{
-      const species=escape(name(dex().species[id]));
-      return `<span class="speed-pin"><strong>${species}</strong><button type="button" data-team-browse-remove="${escape(id)}" aria-label="移除${species}">×</button></span>`;
-    }).join('');
-    const status=dialog.querySelector('[data-team-browse-status]');
     const {format,teams=[],rankings,failed}=browseResults[browseMode];
-    status.textContent=failed?`${formatLabel(format.id)} · 读取失败`:(status.dataset.previewError || formatLabel(format.id));
-    const matching=teams.filter(team=>{
-      const roster=showdownTeamSpecies(dex(),team);
-      return selected.every(id=>roster.has(id));
-    });
-    const rows=matching.slice(0,browseLimit).map(team=>browseCard(team,rankings?.get(team.author)));
-    const empty=teams.length?'没有同时包含已选宝可梦的队伍。':`当前实机${mode}赛制暂无公开队伍。`;
-    const more=matching.length>browseLimit;
+    const ruleText=failed?`${formatLabel(format.id)} · 读取失败`:formatLabel(format.id);
+    dialog.querySelector('[data-team-browse-rule]').innerHTML=scrollText(ruleText);
+    const rows=teams.slice(0,browseLimit).map(team=>browseCard(team,rankings?.get(team.author)));
+    const empty=`当前实机${mode}赛制暂无公开队伍。`;
+    const more=teams.length>browseLimit;
     const footer=more?'<button type="button" data-team-browse-more>加载更多</button>':
-      `<div class="team-browse-end">${teams.length>=20?'<small>Showdown 匿名浏览最多返回最新 20 支</small>':''}${externalLink(showdownTeamsSearch(format.id),'在 Showdown 查看更多')}<button type="button" data-team-browse>${failed?'重试':'刷新'}</button></div>`;
+      `<div class="team-browse-end"><button type="button" data-team-browse>${failed?'重试':'刷新'}</button></div>`;
     const list=dialog.querySelector('.team-browse-list');
     browseObserver?.disconnect();
     list.innerHTML=(rows.join('') || (failed?'':`<p class="subtle">${empty}</p>`))+footer;
@@ -283,25 +211,13 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     dialog.scrollTop=scroll;
   }
 
-  function paintBrowseMatches(input) {
-    const query=input.value.normalize('NFKC').trim().toLowerCase();
-    const matches=dialog.querySelector('.team-browse-matches');
-    matches.hidden=!query;
-    if (!query) {matches.replaceChildren();return;}
-    const candidates=Object.entries(dex().species).filter(([id,entry])=>entry.champions && !browseSpecies.has(id) &&
-      (`${name(entry)} ${entry.name}`.toLowerCase().includes(query) || /^#?\d+$/.test(query) && Number(query.replace('#',''))===entry.num));
-    matches.innerHTML=candidates.slice(0,20).map(([id,entry])=>
-      `<button type="button" data-team-browse-pick="${escape(id)}"><span>${escape(name(entry))}</span><span class="team-member-types">${types(entry)}</span></button>`
-    ).join('') || '<p class="subtle">没有可添加的宝可梦。</p>';
-  }
-
   async function browse() {
     const controller=new AbortController();
     browseRequest?.abort();
     browseRequest=controller;
     const timeout=setTimeout(()=>controller.abort(),30000);
     browseLimit=browsePageSize;
-    showDialog(`${title('Showdown 公开队伍')}<p class="subtle" role="status">正在读取队伍……</p><div class="team-dialog-actions">${closeButton}</div>`);
+    showDialog(`<p id="team-workflow-title" class="subtle" role="status" tabindex="-1">正在读取 Showdown 最新公开队伍……</p><div class="team-dialog-actions">${closeButton}</div>`);
     try {
       const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:controller.signal});
       const {loadChampionRankedFormats}=await import('./upstream.js');
@@ -318,8 +234,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       if (dialog.querySelector('.team-browse-list')) paintBrowseList();
     } catch {
       if (browseRequest!==controller || !dialog.open) return;
-      showDialog(`${title('Showdown 公开队伍')}<p class="team-dialog-status" role="status">读取队伍失败，请检查网络后重试。</p>
-        <div class="team-dialog-actions">${closeButton}<button type="button" data-team-browse>重试</button></div>`);
+      showDialog(`<p id="team-workflow-title" class="team-dialog-status" role="status" tabindex="-1">读取队伍失败，请检查网络后重试。</p>
+        <div class="team-dialog-actions">${closeButton}<button type="button" data-team-browse>重试</button></div>`, '[data-team-browse]');
     } finally {
       clearTimeout(timeout);
       if (browseRequest===controller) browseRequest=undefined;
@@ -417,7 +333,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       if (d.teamBack!==undefined) showList();
       else if (d.teamAddMenu!==undefined) openAddMenu();
       else if (d.teamOpen) nav('show',d.teamOpen);
-      else if (d.teamUpload!==undefined && active()) void openUpload(active());
       else if (d.teamEdit) {
         const team=teams.find(team=>team.id===d.teamEdit);
         confirmSharedEdit(team,()=>startEditing(team));
@@ -471,10 +386,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     browseObserver?.disconnect();
     browseRequest?.abort();
     browseRequest=browseResults=preview=undefined;
-    upload=undefined;
     browseMode='doubles';
     browseLimit=browsePageSize;
-    browseSpecies.clear();
   }
 
   dialog.addEventListener('close',()=>{
@@ -493,15 +406,6 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       const now=new Date();
       startEditing({id:crypto.randomUUID(),name:defaultTeamName(now),members:[],updated:now.getTime()},{selectName:true});
     } else if (d.teamText!==undefined) openTextImport();
-    else if (d.teamMyShowdown!==undefined) openShowdownBackup();
-    else if (d.teamUploadRetry!==undefined && active()) void openUpload(active());
-    else if (d.teamUploadMode && upload) {
-      upload.mode=d.teamUploadMode;
-      showUpload(`[data-team-upload-mode="${upload.mode}"]`);
-    } else if (d.teamCopyUpload!==undefined && upload) {
-      const {team,formats,mode}=upload;
-      void copyTeam(button,()=>exportChampionShowdownTeam(dex(),team,formats[mode].id));
-    }
     else if (d.teamExportConfirm!==undefined && draft) void copyTeam(button,()=>exportShowdownTeam(dex(),draft.members.filter(Boolean)),true);
     else if (d.teamDeleteConfirm!==undefined && draft) {
       try {
@@ -515,21 +419,11 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     else if (d.teamBrowseMode!==undefined) {
       browseMode=browseMode==='doubles'?'singles':'doubles';
       browseLimit=browsePageSize;
-      dialog.querySelector('[data-team-browse-status]').dataset.previewError='';
+      const err=dialog.querySelector('[data-team-browse-error]');
+      if (err) err.textContent='';
       paintBrowseList();
     } else if (d.teamBrowseMore!==undefined) {
       loadMoreTeams();
-    } else if (d.teamBrowsePick || d.teamBrowseRemove) {
-      const search=dialog.querySelector('#team-browse-search');
-      if (d.teamBrowsePick) {
-        browseSpecies.add(d.teamBrowsePick);
-        search.value='';
-      } else browseSpecies.delete(d.teamBrowseRemove);
-      browseLimit=browsePageSize;
-      dialog.querySelector('[data-team-browse-status]').dataset.previewError='';
-      paintBrowseList();
-      paintBrowseMatches(search);
-      search.focus({preventScroll:true});
     }
     else if (d.teamBrowseRow!==undefined) {
       try {
@@ -540,8 +434,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
           showdown:{id,format,author:rankings?.get(author)?.username || author,uploaded}}};
         showDialog(showcase(preview.team,true));
       } catch(error) {
-        const status=dialog.querySelector('[data-team-browse-status]');
-        status.dataset.previewError=status.textContent=error.message;
+        const status=dialog.querySelector('[data-team-browse-error]');
+        if (status) status.textContent=error.message;
       }
     } else if (d.teamBrowseBack!==undefined && preview) {
       const {id,scroll}=preview;
@@ -553,23 +447,8 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     }
   });
 
-  dialog.addEventListener('input',event=>{
-    if (event.target.id==='team-browse-search') paintBrowseMatches(event.target);
-  });
-
-  dialog.addEventListener('keydown',event=>{
-    if (event.target.id!=='team-browse-search' || event.key!=='Enter' || event.isComposing) return;
-    event.preventDefault();
-    dialog.querySelector('[data-team-browse-pick]')?.click();
-  });
-
   dialog.addEventListener('submit',event=>{
     const form=event.target;
-    if (form.id==='team-showdown-backup') {
-      event.preventDefault();
-      importShowdownBackup(form);
-      return;
-    }
     if (form.id!=='team-text-import') return;
     event.preventDefault();
     try {

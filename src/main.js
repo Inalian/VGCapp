@@ -8,7 +8,6 @@ import {nextBattleForm} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
 import {createChampionRecommendations,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
 import {createTeamPage} from './team-page.js';
-import {showdownTeambuilder} from './showdown-teams.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
@@ -649,7 +648,7 @@ function allDexRows() {
     if (!prev || relevance<prev.relevance) speciesHits.set(key,{id:key,entry:data.species[key] || entry,relevance});
   }
   if (!needle) {
-    return `<p class="subtle">输入关键词一次搜索全部${dexScopeLabel()}图鉴内容（宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}）。</p>`;
+    return `<p class="subtle all-dex-hint"><span>输入关键词一次搜索全部${dexScopeLabel()}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
   }
   const matches=[];
   for (const {id,entry,relevance} of speciesHits.values()) {
@@ -826,9 +825,6 @@ function renderSettings() {
       </div></section>
     <section class="panel settings-panel"><h2>伤害计算器</h2>
       <label class="setting-row"><span>隐藏无直接伤害的招式结果</span><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}></label></section>
-    <section class="panel settings-panel"><h2>Showdown 登录</h2>
-      <a class="setting-link" href="${showdownTeambuilder}" target="_blank" rel="noopener noreferrer">在 Showdown 登录</a>
-      <p class="subtle">队伍通过官方队伍编辑器和配置备份导入或上传。登录由 Showdown 处理。</p></section>
     <section class="panel settings-panel"><h2>冠军速度线</h2>
       <div class="setting-with-hint">
         <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
@@ -1562,7 +1558,7 @@ function pokemonSettingsPanel(i) {
     hp:options.showHP?`<label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>`:'',
     recommendations:{open:!collapsedPresets().has(i),content:pokemonRecommendationsContent(side,i),
       source:`<button type="button" class="recommendation-source" data-choice-group="config" data-choice-key="preferredStats" data-cycle-choice aria-label="切换推荐配置来源，当前${statsSources[state.preferredStats]}">${statsSources[state.preferredStats]}</button>`},
-    investment:`<div class="side-section"><h3>${options.pointLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>${statTable}</div>`,
+    investment:`<div class="side-section"><h3>${options.sectionLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>${statTable}</div>`,
     moves:{source:sourceBadge(entry.poolSource==='champions'?'champions':'national'),
       slots:teamMemberEditor?side.moves.map((id,j)=>moveButton(i,j,calcMoveData(entry,id))):resultMoveOptions(side).map(({summary},j)=>moveButton(i,j,summary))},
   });
@@ -2300,8 +2296,8 @@ document.addEventListener('click', event => {
   }
   if (d.teamSaveMember!==undefined && teamMemberEditor && state.sides[0]) {
     const draft=state.sides[0];
-    const {id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,nickname,extras,formOrigin}=draft;
-    const notice=teamMemberEditor.save({id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,nickname,extras,formOrigin});
+    const {id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin}=draft;
+    const notice=teamMemberEditor.save({id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin});
     if (notice) {editor.close();teamNotice(notice);}
     return;
   }
@@ -2658,7 +2654,7 @@ document.addEventListener('toggle',event=>{
   else collapsedStats.add(title);
 },true);
 document.addEventListener('contextmenu',event=>event.preventDefault());
-document.addEventListener('copy',event=>{if (!event.target.closest?.('#team-text-import,#team-showdown-backup,.team-export-field')) event.preventDefault();});
+document.addEventListener('copy',event=>{if (!event.target.closest?.('#team-text-import,.team-export-field')) event.preventDefault();});
 
 document.addEventListener('focusin', event => {
   if (!data || event.target.id!=='dex-search' || state.dexSearching) return;

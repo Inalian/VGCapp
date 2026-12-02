@@ -15,7 +15,7 @@ export function defaultTeamName(date = new Date()) {
 
 export function sameTeamMembers(left,right) {
   const values=(stats,fallback)=>teamAxes.map(axis=>stats?.[axis] ?? fallback);
-  const configuration=member=>[member.id,member.nickname || '',member.gender || '',member.ability || '',member.item || '',
+  const configuration=member=>[member.id,member.gender || '',member.ability || '',member.item || '',
     statsId(member.nature || 'Hardy'),member.level ?? 50,member.moves.filter(Boolean),values(member.points,0),
     member.evs?values(member.evs,0):null,values(member.ivs,31),statsId(member.teraType),member.extras || []];
   return JSON.stringify(left.map(configuration))===JSON.stringify(right.map(configuration));
@@ -103,7 +103,7 @@ export function parseShowdownTeam(snapshot,text) {
     const namedSet=description.slice(0,gender?.index ?? description.length);
     const nickname=/^(.*?)\s+\(([^()]+)\)$/.exec(namedSet);
     const id=lookup(nickname?.[2] || namedSet,snapshot.species,'宝可梦');
-    const member=teamMember(snapshot,id,{gender:gender?.[1],nickname:nickname?.[1],item:item?lookup(item,dex.items,'道具'):'',extras:[]});
+    const member=teamMember(snapshot,id,{gender:gender?.[1],item:item?lookup(item,dex.items,'道具'):'',extras:[]});
     const moves=[];
     let investment, usingPoints;
     for (const line of lines) {
@@ -146,7 +146,7 @@ export function exportShowdownTeam(snapshot,members) {
   const stats=(values,base)=>teamAxes.flatMap((axis,index)=>values?.[axis]!==undefined && values[axis]!==base?[`${values[axis]} ${statNames[index]}`]:[]).join(' / ');
   return members.map(member=>{
     const species=snapshot.species[member.id]?.name || member.id;
-    const header=(member.nickname && member.nickname!==species?`${member.nickname} (${species})`:species)+
+    const header=species+
       (/^[MF]$/.test(member.gender)?` (${member.gender})`:'')+(member.item?` @ ${name('items',member.item)}`:'');
     const evs=stats(member.evs || member.points,0), ivs=stats(member.ivs,31);
     return [header,member.ability && `Ability: ${name('abilities',member.ability)}`,`Level: ${member.level || 50}`,

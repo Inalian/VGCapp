@@ -54,8 +54,9 @@ export function championConfiguration(snapshot, side, learnsetId = side.id) {
 export function pokemonSettingsOptions({rule = 'champions', isTeamEditor = false, showMax = false, hasBoostStages = true} = {}) {
   const modern = rule === 'gen9';
   return {
-    pointLabel: modern ? '努力值' : '能力点数',
-    showBaseStats: Boolean(isTeamEditor),
+    pointLabel: modern ? '努力' : '能力点数',
+    sectionLabel: modern ? '努力值' : '能力点数',
+    showBaseStats: true,
     showIVs: modern,
     showStages: !isTeamEditor && Boolean(hasBoostStages),
     showCondition: !isTeamEditor,
@@ -67,13 +68,13 @@ export function pokemonSettingsOptions({rule = 'champions', isTeamEditor = false
 
 export function renderStatControls({
   slot, axes, labels, baseStats, points, ivs, ivBounds = [0, 31], maxPoint, pointLabel,
-  showBaseStats = false, showIVs = false, showStages = true, statModifier = () => '', stageLabel = () => '0',
+  showBaseStats = true, showIVs = false, showStages = true, statModifier = () => '', stageLabel = () => '0',
 }) {
   const [minIV, maxIV] = ivBounds;
   const headings = [
     '能力',
-    ...(showBaseStats ? ['种族值'] : []),
-    ...(showIVs ? ['个体值'] : []),
+    ...(showBaseStats ? ['种族'] : []),
+    ...(showIVs ? ['个体'] : []),
     pointLabel,
     '实数',
     ...(showStages ? ['等级'] : []),

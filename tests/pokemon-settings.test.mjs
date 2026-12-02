@@ -48,17 +48,17 @@ test('Champion custom level and HP survive the calculator copying its combatants
 test('pokemonSettingsOptions and renderStatControls share one template driven by display flags', () => {
   const champCalc = pokemonSettingsOptions({rule: 'champions', isTeamEditor: false, showMax: false, hasBoostStages: true});
   assert.deepEqual(champCalc, {
-    pointLabel: '能力点数', showBaseStats: false, showIVs: false, showStages: true,
+    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showIVs: false, showStages: true,
     showCondition: true, showHP: true, showTera: false, showMax: false,
   });
   const gen9Calc = pokemonSettingsOptions({rule: 'gen9', isTeamEditor: false, showMax: true, hasBoostStages: true});
   assert.deepEqual(gen9Calc, {
-    pointLabel: '努力值', showBaseStats: false, showIVs: true, showStages: true,
+    pointLabel: '努力', sectionLabel: '努力值', showBaseStats: true, showIVs: true, showStages: true,
     showCondition: true, showHP: true, showTera: true, showMax: true,
   });
   const teamEdit = pokemonSettingsOptions({rule: 'champions', isTeamEditor: true, showMax: true, hasBoostStages: true});
   assert.deepEqual(teamEdit, {
-    pointLabel: '能力点数', showBaseStats: true, showIVs: false, showStages: false,
+    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showIVs: false, showStages: false,
     showCondition: false, showHP: false, showTera: false, showMax: false,
   });
 
@@ -69,13 +69,13 @@ test('pokemonSettingsOptions and renderStatControls share one template driven by
   };
   const teamHtml = renderStatControls({...baseArgs, pointLabel: teamEdit.pointLabel, showBaseStats: teamEdit.showBaseStats, showIVs: teamEdit.showIVs, showStages: teamEdit.showStages});
   assert.match(teamHtml, /class="stat-controls with-max has-base"/);
-  assert.match(teamHtml, /<span>种族值<\/span>/);
+  assert.match(teamHtml, /<span>种族<\/span>/);
   assert.match(teamHtml, /<span class="stat-base">80<\/span>/);
   assert.doesNotMatch(teamHtml, /data-boost-picker/);
 
   const gen9Html = renderStatControls({...baseArgs, pointLabel: gen9Calc.pointLabel, showBaseStats: gen9Calc.showBaseStats, showIVs: gen9Calc.showIVs, showStages: gen9Calc.showStages});
-  assert.match(gen9Html, /class="stat-controls with-max has-ivs has-stages"/);
-  assert.match(gen9Html, /<span>个体值<\/span>/);
+  assert.match(gen9Html, /class="stat-controls with-max has-base has-ivs has-stages"/);
+  assert.match(gen9Html, /<span>种族<\/span><span>个体<\/span><span>努力<\/span>/);
+  assert.match(gen9Html, /<span class="stat-base">80<\/span>/);
   assert.match(gen9Html, /data-boost-picker="spe"/);
-  assert.doesNotMatch(gen9Html, /stat-base/);
 });

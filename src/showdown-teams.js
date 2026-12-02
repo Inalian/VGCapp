@@ -1,37 +1,9 @@
 import {statsId} from './battle-data.js';
 import {investmentLimits,validInvestment} from './investment.js';
-import {championTeam,exportShowdownTeam,parseShowdownTeam,startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
+import {startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
 import {moveSlotCount} from './pokemon-settings.js';
 
 const championsFormat=/^gen[0-9]+champions[a-z0-9]*$/;
-const championRankedFormat=/^gen[0-9]+champions(?:bss|vgc[0-9]{4})reg[a-z][a-z0-9]{0,3}(?:bo3)?$/;
-export const showdownTeambuilder='https://play.pokemonshowdown.com/teambuilder';
-export const showdownTeamsSearch=format=>`https://teams.pokemonshowdown.com/search/?format=${encodeURIComponent(format)}&count=200`;
-
-export function readChampionShowdownBackup(snapshot,text) {
-  const blocks=[...text.matchAll(/^===[ \t]+(?:\[([^\]\r\n]+)\][ \t]+)?(.+?)[ \t]+===[ \t]*\r?$/gm)];
-  if (!blocks.length) throw Error('请从 Showdown 队伍编辑器复制包含赛制标题的可读备份。');
-  const teams=[];
-  let skipped=0, rejected=0;
-  for (const [index,header] of blocks.entries()) {
-    const [,format,title]=header;
-    if (!championRankedFormat.test(format)) {skipped++;continue;}
-    try {
-      const normalized=parseShowdownTeam(snapshot,text.slice(header.index+header[0].length,blocks[index+1]?.index)).map(member=>startingTeamMember(snapshot,member));
-      const members=normalized.map(row=>row.member);
-      if (!championTeam(snapshot,members)) throw Error('队伍配置不符合冠军规则。');
-      teams.push({name:title.trim().slice(0,teamNameLimit),members,showdown:{format},changed:normalized.filter(row=>row.from).length});
-    } catch {rejected++;}
-  }
-  return {teams,skipped,rejected};
-}
-
-export function exportChampionShowdownTeam(snapshot,team,format) {
-  if (!championRankedFormat.test(format) || !team.members.length || !championTeam(snapshot,team.members)) {
-    throw Error('只有冠军规则队伍可以生成上传配置。');
-  }
-  return exportShowdownTeam(snapshot,team.members);
-}
 
 function packedStats(field,defaultValue) {
   const values=field.split(',');
@@ -79,13 +51,6 @@ export async function loadShowdownLadder(get,format) {
     userid && Number.isFinite(elo)?[[userid,{username,elo:Math.round(elo),rank:index+1}]]:[]));
 }
 
-export function showdownTeamSpecies(snapshot,team) {
-  return new Set(team.sets.flatMap(set=>{
-    const id=statsId(set?.species);
-    return [id,...(snapshot.battleForms?.champions?.[id] || snapshot.battleForms?.national?.[id] || [])];
-  }));
-}
-
 export function prepareShowdownTeam(snapshot,team) {
   const limit=investmentLimits(snapshot,'champions');
   const lookup=(value,table,label)=>{
@@ -109,7 +74,7 @@ export function prepareShowdownTeam(snapshot,team) {
     if (set.nature && !snapshot.natures[statsId(set.nature)]) throw Error(`图鉴中没有找到性格「${set.nature}」。`);
     const member=teamMember(snapshot,id,{item,moves,gender:/^[MFN]$/.test(set.gender)?set.gender:undefined,
       nature:snapshot.natures[statsId(set.nature)]?.name || 'Hardy',
-      nickname:set.name && statsId(set.name)!==id?String(set.name):undefined,level:set.level ?? 50,
+      level:set.level ?? 50,
       points:Object.fromEntries(teamAxes.map((axis,index)=>[axis,values[index]])),ivs:set.ivs,teraType:set.teraType});
     if (ability) member.ability=ability;
     return startingTeamMember(snapshot,member);
