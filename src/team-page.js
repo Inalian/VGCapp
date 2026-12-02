@@ -12,7 +12,7 @@ const editIcon=icon('<path d="M12 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h8M11 16l.7-
 const exportIcon=icon('<path d="M12 15V3m-4 4 4-4 4 4M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>');
 const deleteIcon=icon('<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>');
 
-export function createTeamPage({root, dialog, data, escape, name, term, types, badge, stats, gender, editMember, notify, animate}) {
+export function createTeamPage({root, dialog, data, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange}) {
   let teams=[];
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey));
@@ -37,6 +37,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   function save(next) {
     localStorage.setItem(storageKey,JSON.stringify(next));
     teams=next;
+    onChange?.();
   }
 
   function update(team,fields) {
@@ -404,7 +405,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     else if (d.teamNew!==undefined) {
       dialog.close();
       const now=new Date();
-      startEditing({id:crypto.randomUUID(),name:defaultTeamName(now),members:[],updated:now.getTime()},{selectName:true});
+      startEditing({id:crypto.randomUUID(),name:defaultTeamName(now,teams.map(team=>team.name)),members:[],updated:now.getTime()},{selectName:true});
     } else if (d.teamText!==undefined) openTextImport();
     else if (d.teamExportConfirm!==undefined && draft) void copyTeam(button,()=>exportShowdownTeam(dex(),draft.members.filter(Boolean)),true);
     else if (d.teamDeleteConfirm!==undefined && draft) {
@@ -455,9 +456,9 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       const input=String(new FormData(form).get('input')).trim();
       const name=/^=== (?:\[[^\]\r\n]+\]\s+)?([^\r\n]+?) ===/.exec(input)?.[1]?.trim().slice(0,teamNameLimit);
       const normalized=parseShowdownTeam(dex(),input).map(member=>startingTeamMember(dex(),member));
-      importTeam({name:name || defaultTeamName(),members:normalized.map(row=>row.member),changed:normalized.filter(row=>row.from).length});
+      importTeam({name:name || defaultTeamName(new Date(),teams.map(team=>team.name)),members:normalized.map(row=>row.member),changed:normalized.filter(row=>row.from).length});
     } catch(error) {form.querySelector('[role="status"]').textContent=error.message;}
   });
 
-  return {render,showList,click};
+  return {render,showList,click,getTeams:()=>[...teams].sort((a,b)=>b.updated-a.updated),getTeam:id=>teams.find(team=>team.id===id),openTeam:id=>nav('show',id)};
 }

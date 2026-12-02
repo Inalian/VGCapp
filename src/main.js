@@ -20,6 +20,10 @@ import './style.css';
 
 const app = document.querySelector('#app');
 const syncSummary = document.querySelector('#sync-summary');
+const headerTeamAction = document.querySelector('#header-team-action');
+const headerTeamDropdown = document.querySelector('#header-team-dropdown');
+const headerTeamTrigger = document.querySelector('#header-team-trigger');
+const headerTeamMenu = document.querySelector('#header-team-menu');
 const dataUpdateDialog = document.querySelector('#data-update-dialog');
 const syncState = {running:false,pending:'',message:'',sources:[],completed:0,issues:{},results:{}};
 const syncSources={showdown:['Pokémon Showdown','规则与图鉴'],smogon:['Smogon','Showdown 天梯统计'],
@@ -37,6 +41,7 @@ let {abilityControls,fieldInputs,hazardFields,pokemonInputs,screenFields,sideInp
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 let state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:defaultDexSpecies,dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{source:'champions',mode:'doubles'}};
 let teamMemberEditor;
+const headerTeamState = {selectedId:'', loaded:{calc:'', speed:''}, calcSelectedSlot:null};
 const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
 const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
@@ -889,7 +894,7 @@ function renderSyncStatus() {
   renderDataUpdate();
   const championUpdate=Math.max(...Object.values(championCache).map(cache=>cache.ranking?.updated || 0));
   const lastUpdate=Math.max(championUpdate,...Object.values(settings.syncTimes));
-  syncSummary.textContent=syncState.running?'同步中…':Object.keys(syncState.issues).length?(lastUpdate?'同步有异常 · 本地数据':'同步失败'):lastUpdate?`同步 ${syncTime(lastUpdate).slice(5)}`:'暂无同步数据';
+  if (syncSummary) syncSummary.textContent=syncState.running?'同步中…':Object.keys(syncState.issues).length?(lastUpdate?'同步有异常 · 本地数据':'同步失败'):lastUpdate?`同步 ${syncTime(lastUpdate).slice(5)}`:'暂无同步数据';
   const diagnostics=document.querySelector('#sync-diagnostics');
   if (!diagnostics) return;
   const focused=document.activeElement?.dataset;
@@ -1656,12 +1661,16 @@ function environmentSummary() {
 
 function calcTabs(selected) {
   const mainTabs=selected===undefined;
+  const highlighting=mainTabs && headerTeamState.calcSelectedSlot!==null && Boolean(teamPage.getTeam(headerTeamState.loaded.calc));
   const tabs = state.sides.map((side,i)=>{
     const entry=activeForm(side);
     return [String(i),i?'对手':'我方',name(entry),mainTabs?calcSpeciesBadge(entry):''];
   });
   tabs.push(['environment','环境',environmentSummary(),'']);
-  return `<div class="calc-tabs" role="group" aria-label="对战配置">${tabs.map(([key,label,summary,source])=>`<button data-editor="${key}" aria-pressed="${selected===key}"${mainTabs?' aria-haspopup="dialog"':''}${source?' class="combatant-tab"':''}><span>${label}</span>${source}<strong>${escape(summary)}</strong></button>`).join('')}</div>`;
+  return `<div class="calc-tabs" role="group" aria-label="对战配置">${tabs.map(([key,label,summary,source])=>{
+    const classes=[source?'combatant-tab':'',highlighting && key!=='environment'?'team-load-target':''].filter(Boolean).join(' ');
+    return `<button data-editor="${key}" aria-pressed="${selected===key}"${mainTabs?' aria-haspopup="dialog"':''}${classes?` class="${classes}"`:''}><span>${label}</span>${source}<strong>${escape(summary)}</strong></button>`;
+  }).join('')}</div>`;
 }
 
 function renderEditor(reset=false) {
@@ -1672,12 +1681,81 @@ function renderEditor(reset=false) {
   editorContent.scrollTop=scroll;
 }
 
+const teamBoxTime=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short'});
+const teamDropdownTime=new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+
+function loadedTeamBox(team,kind) {
+  if (!team) return '';
+  const pills=team.members.slice(0,6).map((member,slot)=>{
+    if (!member) return '';
+    const entry=data?.species?.[member.id];
+    const label=escape(entry?name(entry):member.id);
+    const pressed=kind==='calc'?headerTeamState.calcSelectedSlot===slot:Boolean(speedState.imports[`team:${team.id}:${slot}`]);
+    const attr=kind==='calc'?`data-calc-team-member="${slot}"`:`data-speed-team-member="${slot}"`;
+    return `<button type="button" class="loaded-team-pill" ${attr} aria-pressed="${pressed}" title="${label}">${label}</button>`;
+  }).filter(Boolean).join('');
+  return `<section class="panel loaded-team-box" aria-label="已加载队伍 ${escape(team.name)}"><div class="loaded-team-header"><span class="result-name loaded-team-title" title="${escape(team.name)}"><strong>${escape(team.name)}</strong></span><small class="loaded-team-time">${escape(teamBoxTime.format(team.updated))}</small></div>${pills?`<div class="loaded-team-grid">${pills}</div>`:'<p class="subtle">当前队伍暂无宝可梦。</p>'}</section>`;
+}
+
+function updateCalcTeamSelection() {
+  const team=teamPage.getTeam(headerTeamState.loaded.calc);
+  if (!team) headerTeamState.calcSelectedSlot=null;
+  const active=headerTeamState.calcSelectedSlot!==null;
+  for (const pill of app.querySelectorAll('[data-calc-team-member]')) {
+    pill.setAttribute('aria-pressed',String(Number(pill.dataset.calcTeamMember)===headerTeamState.calcSelectedSlot));
+  }
+  for (const key of ['0','1']) {
+    app.querySelector(`#calc-main-tabs [data-editor="${key}"]`)?.classList.toggle('team-load-target',active);
+  }
+}
+
+function loadTeamMemberIntoCalc(member,target) {
+  const entry=data?.species?.[member?.id];
+  if (!entry) {teamNotice('图鉴中暂未找到该宝可梦',true);return;}
+  if (!allowedCalcForm(entry) && state.scope==='champions') {
+    state.scope='national';
+    refreshEngineContext();
+  }
+  if (!allowedCalcForm(entry)) {teamNotice('当前规则暂不支持该宝可梦形态',true);return;}
+  const abilities=availablePokemonAbilities(member.id,entry);
+  const points=clampInvestment(member.points || emptyPoints(),'champions');
+  const convertedEvs=Object.fromEntries(axes.map(axis=>{
+    const p=points[axis] || 0;
+    return [axis,p?Math.min(252,p*8-4):0];
+  }));
+  const evs=clampInvestment(member.evs || convertedEvs,'gen9');
+  const side={
+    id:member.id,
+    ability:member.ability || abilities[0] || entry.abilities[0] || '',
+    item:member.item || '',
+    gender:pokemonGender(entry,member.gender),
+    nature:member.nature || 'Hardy',
+    level:validLevel(member.level ?? 50),
+    points,
+    evs,
+    ...(member.ivs?{ivs:Object.fromEntries(axes.map(axis=>[axis,validIV(member.ivs[axis])]))}:{}),
+    ...(member.teraType?{teraType:member.teraType}:{}),
+    ...(member.formOrigin?{formOrigin:structuredClone(member.formOrigin)}:{}),
+    moves:[...(member.moves || [])],
+    moveOverrides:{},
+    teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:'',
+  };
+  refreshMoves(side,{retain:true});
+  state.sides[target]=side;
+  updateAutomaticEnvironment(target);
+  headerTeamState.calcSelectedSlot=null;
+  renderCalc();
+  teamNotice(`已将${name(entry)}加载到${target?'对手':'我方'}`);
+}
+
 function renderCalc() {
   if (teamMemberEditor) {renderEditor();renderResults();return;}
+  const loadedTeam=teamPage.getTeam(headerTeamState.loaded.calc);
+  if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
   const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
   const format=state.preferredStats==='showdown'?calcShowdownContext().format:state.rule==='champions'?data.formats[state.mode]:null;
-  app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>
+  app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
     <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(format?.name?format.name+' · ':'')}Smogon ${escape(engine.version)}</small></footer>`;
   if (editor.open) renderEditor();
   renderResults(moves);
@@ -1802,6 +1880,8 @@ function setResultMechanic(i,key,value) {
 
 function renderSpeed() {
   const chip = (action,key,label,pressed) => `<button data-speed-${action}="${escape(key)}" aria-pressed="${pressed}">${escape(label)}</button>`;
+  const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
+  if (!loadedTeam) headerTeamState.loaded.speed='';
   const catalog=speedEffectCatalog(data);
   const modifierButtons=Object.entries(speedModifiers).map(([key,{category,id,label}])=>{
     const name=category?catalog[category][id]?.name:label;
@@ -1812,13 +1892,15 @@ function renderSpeed() {
   app.innerHTML=`<section class="panel speed-controls"><div class="speed-filter"><h3>宝可梦范围</h3><div class="speed-chips speed-scope-options">${Object.entries(scopes).map(([key,label])=>chip('scope',key,label,speedState.scope===key)).join('')}<input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="单双打排名上限" value="${settings.speedTop}"></div></div>
     <div class="speed-filter"><h3>性格与能力点数</h3><div class="speed-tier-options">${tiers}<input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" aria-label="Showdown 常用配置使用率下限" value="${settings.speedMinUsage}"></div></div>
     <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
-    </section><section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button data-picker="speed">添加宝可梦</button><button data-speed-clear>清空宝可梦</button><button data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
+    </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button data-picker="speed">添加宝可梦</button><button data-speed-clear>清空宝可梦</button><button data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
     <section class="panel speed-report"><div class="speed-list-header"><label class="toggle"><input id="speed-only-added" type="checkbox" ${speedState.onlyAdded?'checked':''}>仅显示添加宝可梦</label><button data-speed-sort><span aria-hidden="true">${speedState.ascending?'↑':'↓'}</span> ${speedState.ascending?'升序':'降序'}</button></div><div id="speed-results"></div>
     <div id="speed-rail" role="slider" tabindex="0" aria-label="按速度定位" aria-orientation="vertical" hidden><span class="speed-rail-track"></span><span class="speed-rail-thumb"></span><span class="speed-rail-tip" aria-hidden="true"></span></div></section>`;
   renderSpeedList();
+  updateResultNames();
 }
 
-const speedRoles={own:'我方',opponent:'对手'};
+const speedRoles={team:'队伍',own:'我方',opponent:'对手'};
+const speedRoleOrder={team:0,own:1,opponent:2};
 const speedRowId=(id,value)=>`speed-${id}-${value}`;
 let speedRailValues=[];
 let speedRailGroups=[];
@@ -1932,6 +2014,45 @@ function importSpeedSides() {
   });
 }
 
+function importTeamMemberToSpeed(team,slot) {
+  const member=team?.members?.[slot];
+  const entry=member && data.species[member.id];
+  if (!entry) return;
+  const gen=engine.api.Generations.get(0);
+  const dex=calcDex(entry);
+  const ability=dex.abilities[member.ability]?.name || gen.abilities.get(member.ability)?.name;
+  const mon=createCalculatorPokemon(engine.api,gen,entry.name,{
+    overrides:{
+      name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg,
+      abilities:{0:dex.abilities[entry.abilities[0]]?.name},baseSpecies:data.species[entry.base]?.name,
+    },
+    level:validLevel(member.level ?? 50),
+    nature:member.nature || 'Hardy',
+    gender:pokemonGender(entry,member.gender),
+    ability,
+    item:calcItem(member.item)?.name,
+    evs:member.points || emptyPoints(),
+  });
+  const field=new engine.api.Field();
+  engine.speed.checkAirLock(mon,field);
+  const nature=data.natures[statsId(member.nature)];
+  const percent=nature?.plus==='spe' && nature.minus!=='spe'?110:nature?.minus==='spe' && nature.plus!=='spe'?90:100;
+  const config={points:member.points?.spe || 0,percent,nature:member.nature || 'Hardy'};
+  const key=`team:${team.id}:${slot}`;
+  speedState.imports[key]={id:member.id,role:'team',...speedConfiguration(mon,field,config,entry.baseStats.spe)};
+  speedState.added.add(member.id);
+  renderSpeedList(key);
+}
+
+function updateSpeedTeamBoxStates() {
+  const team=teamPage.getTeam(headerTeamState.loaded.speed);
+  if (!team) return;
+  for (const pill of app.querySelectorAll('[data-speed-team-member]')) {
+    const slot=Number(pill.dataset.speedTeamMember);
+    pill.setAttribute('aria-pressed',String(Boolean(speedState.imports[`team:${team.id}:${slot}`])));
+  }
+}
+
 function speedFactorName(kind,key) {
   const table=kind==='item'?data.champions.items:kind==='ability'?data.champions.abilities:null;
   return table?term(table[statsId(key)],key):key;
@@ -1967,10 +2088,14 @@ function renderSpeedList(focusKey) {
   const target=document.querySelector('#speed-results');
   if (!target) return;
   const added=[...speedState.added].filter(id=>data.species[id]);
-  const imports=Object.keys(speedRoles).map(role=>[role,speedState.imports[role]]).filter(([,row])=>data.species[row?.id]);
+  const importRole=(key,row)=>Object.hasOwn(speedRoles,key)?key:(row?.role==='team' || key.startsWith('team:'))?'team':'';
+  const imports=Object.entries(speedState.imports)
+    .map(([key,row])=>[key,importRole(key,row),row])
+    .filter(([,role,row])=>role && data.species[row?.id])
+    .sort(([,a],[,b])=>speedRoleOrder[a]-speedRoleOrder[b]);
   const rows=speedGroups(data,{...speedState,selected:new Set(added),mode:state.mode,top:settings.speedTop,minUsage:settings.speedMinUsage});
   const byValue=new Map(rows.map(row=>[row.value,row]));
-  for (const [role,imported] of imports) {
+  for (const [,role,imported] of imports) {
     const {id,value}=imported;
     if (!byValue.has(value)) byValue.set(value,{value,forms:[]});
     const {forms}=byValue.get(value);
@@ -1980,21 +2105,22 @@ function renderSpeedList(focusKey) {
     const matching=form.configs.find(row=>speedSignature(row)===signature);
     if (matching) {
       (matching.roles ||= []).push(role);
-      (matching.importedNatures ||= {})[role]=imported.config.nature;
-    } else form.configs.push({...imported,roles:[role],importedNatures:{[role]:imported.config.nature}});
+      (matching.roleEntries ||= []).push([role,imported.config.nature]);
+    } else form.configs.push({...imported,roles:[role],roleEntries:[[role,imported.config.nature]]});
   }
   const sorted=[...byValue.values()].sort((a,b)=>speedState.ascending?a.value-b.value:b.value-a.value);
   const fastest=new Map();
   for (const {value,forms} of rows) for (const form of forms) {
     if (added.includes(form.id)) fastest.set(form.id,Math.max(value,fastest.get(form.id)??-1));
   }
-  const pins=[...imports.map(([role,row])=>[role,`${speedRoles[role]}·${name(data.species[row.id])}·${row.value}`,true]),
-    ...added.map(id=>[id,name(data.species[id]),false])];
-  document.querySelector('#speed-added').innerHTML=pins.map(([key,label,imported])=>{
-    const row=imported?speedState.imports[key]:null;
+  const pins=[...imports.map(([key,role,row])=>[key,`${speedRoles[role]}·${name(data.species[row.id])}·${row.value}`,role]),
+    ...added.map(id=>[id,name(data.species[id]),''])];
+  document.querySelector('#speed-added').innerHTML=pins.map(([key,label,role])=>{
+    const row=role?speedState.imports[key]:null;
     const species=escape(name(data.species[row?.id || key]));
-    return `<div class="speed-pin${imported?' speed-pin-imported':''}"><button data-speed-jump="${escape(key)}">${row?`${speedRoles[key]}·`:''}<strong class="speed-highlight">${species}</strong>${row?`·${row.value}`:''}</button><button data-speed-remove="${escape(key)}" aria-label="删除${escape(label)}">×</button></div>`;
+    return `<div class="speed-pin${role?' speed-pin-imported':''}"><button data-speed-jump="${escape(key)}">${role?`${speedRoles[role]}·`:''}<strong class="speed-highlight">${species}</strong>${row?`·${row.value}`:''}</button><button data-speed-remove="${escape(key)}" aria-label="删除${escape(label)}">×</button></div>`;
   }).join('');
+  updateSpeedTeamBoxStates();
   document.querySelector('[data-speed-clear]').disabled=!pins.length;
   document.querySelector('[data-speed-sort]').innerHTML=`<span aria-hidden="true">${speedState.ascending?'↑':'↓'}</span> ${speedState.ascending?'升序':'降序'}`;
   const jump=speedState.imports[focusKey];
@@ -2005,10 +2131,11 @@ function renderSpeedList(focusKey) {
     const imported=configs.some(row=>row.roles?.length);
     const highlighted=imported || speedState.added.has(id);
     const split=configs.flatMap(row=>{
-      const roles=row.roles || [];
-      const label=[row.config.label,...roles.map(role=>speedRoles[role])].filter(Boolean).join(' / ');
-      const names=[...new Set(Object.values(row.importedNatures || {}))];
-      return names.length>1?roles.map(role=>[ [row.config.label,speedRoles[role]].filter(Boolean).join(' / '),{...row,config:{...row.config,nature:row.importedNatures[role]}} ]):
+      const roleEntries=row.roleEntries || (row.roles || []).map(role=>[role,row.importedNatures?.[role]]);
+      const labels=roleEntries.map(([role])=>speedRoles[role]).filter(Boolean);
+      const label=[row.config.label,...labels].filter(Boolean).join(' / ');
+      const names=[...new Set(roleEntries.map(([,nature])=>nature).filter(Boolean))];
+      return names.length>1?roleEntries.map(([role,nature])=>[[row.config.label,speedRoles[role]].filter(Boolean).join(' / '),{...row,config:{...row.config,nature}}]):
         [[label,names.length===1?{...row,config:{...row.config,nature:names[0]}}:row]];
     });
     const species=escape(name(entry));
@@ -2059,14 +2186,68 @@ function openTeamMember(member,save) {
   preparePokemonRecommendations(0);
 }
 
+const headerTeamIcons={
+  view:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.8"/></svg>',
+  load:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10m-4-4 4 4 4-4M4.5 14.5v4A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-4"/></svg>',
+  remove:'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m9.5 9.5 5 5m0-5-5 5"/></svg>',
+};
+const headerTeamActionMeta={
+  view:{label:'查看当前队伍',pressed:'false'},
+  load:{label:'加载当前队伍',pressed:'false'},
+  remove:{label:'移除已加载队伍',pressed:'true'},
+};
+
+function closeHeaderTeamMenu() {
+  if (!headerTeamMenu || headerTeamMenu.hidden) return;
+  headerTeamMenu.hidden=true;
+  headerTeamTrigger?.setAttribute('aria-expanded','false');
+}
+
+function renderHeaderTeamBar() {
+  if (!headerTeamTrigger || !headerTeamMenu || !headerTeamAction) return;
+  const teams=teamPage.getTeams();
+  if (headerTeamState.selectedId && !teams.some(team=>team.id===headerTeamState.selectedId)) headerTeamState.selectedId='';
+  for (const key of ['calc','speed']) {
+    if (headerTeamState.loaded[key] && !teams.some(team=>team.id===headerTeamState.loaded[key])) {
+      headerTeamState.loaded[key]='';
+      if (key==='calc') headerTeamState.calcSelectedSlot=null;
+    }
+  }
+  const selected=teams.find(team=>team.id===headerTeamState.selectedId);
+  const labelSpan=headerTeamTrigger.querySelector('.team-dropdown-label');
+  if (labelSpan) labelSpan.textContent=selected?selected.name:'选择当前队伍';
+  headerTeamTrigger.title=selected?selected.name:'选择当前队伍';
+  headerTeamMenu.innerHTML=teams.length?teams.map(team=>`<button type="button" class="team-dropdown-option" role="option" data-header-team-option="${escape(team.id)}" aria-selected="${team.id===headerTeamState.selectedId}">
+    <span class="team-dropdown-option-name">${escape(team.name)}</span>
+    <small class="team-dropdown-option-time">${escape(teamDropdownTime.format(team.updated))}</small>
+  </button>`).join(''):'<p class="subtle team-dropdown-empty">暂无队伍</p>';
+  if (!selected) {
+    headerTeamAction.hidden=true;
+    delete headerTeamAction.dataset.headerTeamAction;
+    return;
+  }
+  const supportsLoad=state.page==='calc' || state.page==='speed';
+  const action=!supportsLoad?'view':headerTeamState.loaded[state.page]===selected.id?'remove':'load';
+  const meta=headerTeamActionMeta[action];
+  headerTeamAction.hidden=false;
+  headerTeamAction.dataset.headerTeamAction=action;
+  headerTeamAction.innerHTML=headerTeamIcons[action];
+  headerTeamAction.setAttribute('aria-label',meta.label);
+  headerTeamAction.title=meta.label;
+  headerTeamAction.setAttribute('aria-pressed',meta.pressed);
+}
+
 const teamPage=createTeamPage({root:app,dialog:teamWorkflow,data:()=>data,escape,name,term,types,badge:sourceBadge,
   stats:teamStats,gender:(member,entry)=>{
     const sex=member.gender || (entry && lockedGender(entry));
     const [glyph,label]=genderLabels[sex] || ['—','性别未指定'];
     return `<span class="team-gender-glyph${sex==='M' || sex==='F'?` team-gender-${sex}`:''}" role="img" aria-label="${label}" title="${label}">${glyph}</span>`;
-  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames});
+  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames,onChange:renderHeaderTeamBar});
+
+renderHeaderTeamBar();
 
 function render() {
+  renderHeaderTeamBar();
   document.documentElement.classList.toggle('speed-page',state.page==='speed');
   document.querySelectorAll('[data-page]').forEach(button => button.setAttribute('aria-current',button.dataset.page===state.page?'page':'false'));
   if (state.page === 'dex') renderDex();
@@ -2237,6 +2418,7 @@ function requestVisibleStats() {
 }
 
 document.addEventListener('click', event => {
+  if (headerTeamMenu && !headerTeamMenu.hidden && !event.target.closest('#header-team-dropdown')) closeHeaderTeamMenu();
   if (state.page==='dex' && state.dexSearching && !event.target.closest('.dex-lookup')) {
     state.dexSearching=false;
     document.querySelector('#dex-search')?.blur();
@@ -2245,7 +2427,22 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const d = button.dataset;
+  if (button.id==='header-team-trigger') {
+    const nextOpen=headerTeamMenu.hidden;
+    headerTeamMenu.hidden=!nextOpen;
+    headerTeamTrigger.setAttribute('aria-expanded',String(nextOpen));
+    return;
+  }
+  if (d.headerTeamOption!==undefined) {
+    headerTeamState.selectedId=d.headerTeamOption;
+    closeHeaderTeamMenu();
+    renderHeaderTeamBar();
+    headerTeamTrigger?.focus({preventScroll:true});
+    return;
+  }
   if (d.page) {
+    closeHeaderTeamMenu();
+    headerTeamState.calcSelectedSlot=null;
     state.page=d.page;
     if (d.page==='teams' && data) teamPage.showList();
     if (data || d.page==='settings') render();
@@ -2262,6 +2459,34 @@ document.addEventListener('click', event => {
   }
   if (d.openAbout!==undefined) {document.querySelector('#about-dialog').showModal();return;}
   if (!data) return;
+  if (d.headerTeamAction) {
+    const selectedId=headerTeamState.selectedId;
+    if (!selectedId || !teamPage.getTeam(selectedId)) return;
+    if (d.headerTeamAction==='view') {
+      state.page='teams';
+      teamPage.openTeam(selectedId);
+      render();
+      window.scrollTo(0,0);
+      return;
+    }
+    if (state.page==='calc' || state.page==='speed') {
+      headerTeamState.loaded[state.page]=d.headerTeamAction==='load'?selectedId:'';
+      if (state.page==='calc') headerTeamState.calcSelectedSlot=null;
+      render();
+      return;
+    }
+  }
+  if (d.calcTeamMember!==undefined) {
+    const slot=Number(d.calcTeamMember);
+    headerTeamState.calcSelectedSlot=headerTeamState.calcSelectedSlot===slot?null:slot;
+    updateCalcTeamSelection();
+    return;
+  }
+  if (d.speedTeamMember!==undefined) {
+    const team=teamPage.getTeam(headerTeamState.loaded.speed);
+    if (team) importTeamMemberToSpeed(team,Number(d.speedTeamMember));
+    return;
+  }
   if (button.id==='dex-kind') {
     dexKindPicker.querySelector('.dex-kind-options').innerHTML=Object.entries(dexKinds).map(([key,label])=>
       `<button type="button" class="effect-option" data-dex-kind="${key}" aria-pressed="${key===resourceState.kind}">${label}</button>`).join('');
@@ -2469,6 +2694,12 @@ document.addEventListener('click', event => {
     renderCalc();
   }
   if (d.editor !== undefined) {
+    if (button.closest('#calc-main-tabs') && d.editor!=='environment' && headerTeamState.calcSelectedSlot!==null) {
+      const team=teamPage.getTeam(headerTeamState.loaded.calc);
+      const member=team?.members?.[headerTeamState.calcSelectedSlot];
+      if (member) {loadTeamMemberIntoCalc(member,Number(d.editor));return;}
+    }
+    if (d.editor==='environment') headerTeamState.calcSelectedSlot=null;
     editorTab=d.editor;
     renderEditor(true);
     if (!editor.open) editor.showModal();
@@ -2630,7 +2861,7 @@ document.addEventListener('click', event => {
   if (d.speedImport!==undefined && isChampionCalculator()) {importSpeedSides();renderSpeedList();}
   if (d.speedJump) renderSpeedList(d.speedJump);
   if (d.speedRemove) {
-    if (Object.hasOwn(speedRoles,d.speedRemove)) delete speedState.imports[d.speedRemove];
+    if (Object.hasOwn(speedState.imports,d.speedRemove)) delete speedState.imports[d.speedRemove];
     else speedState.added.delete(d.speedRemove);
     renderSpeedList();
   }
@@ -2663,6 +2894,11 @@ document.addEventListener('focusin', event => {
 });
 
 document.addEventListener('keydown', event => {
+  if (event.key==='Escape' && headerTeamMenu && !headerTeamMenu.hidden && !event.isComposing) {
+    closeHeaderTeamMenu();
+    headerTeamTrigger?.focus({preventScroll:true});
+    return;
+  }
   if (event.target.id!=='dex-search' || !state.dexSearching || event.isComposing) return;
   if (event.key==='Escape') {
     event.preventDefault();

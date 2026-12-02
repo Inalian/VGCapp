@@ -8,9 +8,14 @@ export const teamAxes = ['hp','atk','def','spa','spd','spe'];
 const statNames = ['HP','Atk','Def','SpA','SpD','Spe'];
 const zeros = () => Object.fromEntries(teamAxes.map(axis=>[axis,0]));
 
-export function defaultTeamName(date = new Date()) {
+export function defaultTeamName(date = new Date(), existingNames = []) {
   const two = number => String(number).padStart(2,'0');
-  return `队伍-${two(date.getFullYear()%100)}${two(date.getMonth()+1)}${two(date.getDate())}-${two(date.getHours())}-${two(date.getMinutes())}`;
+  const base = `队伍 ${date.getFullYear()}-${two(date.getMonth()+1)}-${two(date.getDate())}`;
+  const used = new Set(existingNames.map(name => String(name || '').trim()).filter(Boolean));
+  if (!used.has(base)) return base;
+  let index = 2;
+  while (used.has(`${base} (${index})`)) index++;
+  return `${base} (${index})`;
 }
 
 export function sameTeamMembers(left,right) {

@@ -7,8 +7,10 @@ import {loadChampionRankedFormats} from '../src/upstream.js';
 
 const snapshot=JSON.parse(readFileSync(new URL('../public/snapshot.json',import.meta.url)));
 
-test('team naming pads local date and time fields and comparison ignores editor bookkeeping',()=>{
-  assert.equal(defaultTeamName(new Date(2026,0,2,3,4)), '队伍-260102-03-04');
+test('team naming formats local date with duplicate suffixes and comparison ignores editor bookkeeping',()=>{
+  assert.equal(defaultTeamName(new Date(2026,0,2,3,4)), '队伍 2026-01-02');
+  assert.equal(defaultTeamName(new Date(2026,0,2,3,4), ['队伍 2026-01-02']), '队伍 2026-01-02 (2)');
+  assert.equal(defaultTeamName(new Date(2026,0,2,3,4), ['队伍 2026-01-02', '队伍 2026-01-02 (2)']), '队伍 2026-01-02 (3)');
   const original=teamMember(snapshot,'venusaur',{moves:['protect'],item:'leftovers'});
   assert.ok(sameTeamMembers([original],[{...original,updated:123,ivs:{hp:31},moves:['protect']} ]));
   assert.equal(sameTeamMembers([original],[{...original,item:'venusaurite'}]),false);
