@@ -2034,7 +2034,13 @@ function importSpeedSides() {
   });
 }
 
-function importTeamMemberToSpeed(team,slot) {
+function toggleSpeedTeamMember(team,slot) {
+  const key=`team:${team.id}:${slot}`;
+  if (Object.hasOwn(speedState.imports,key)) {
+    delete speedState.imports[key];
+    renderSpeedList();
+    return;
+  }
   const member=team?.members?.[slot];
   const entry=member && data.species[member.id];
   if (!entry) return;
@@ -2058,10 +2064,8 @@ function importTeamMemberToSpeed(team,slot) {
   const nature=data.natures[statsId(member.nature)];
   const percent=nature?.plus==='spe' && nature.minus!=='spe'?110:nature?.minus==='spe' && nature.plus!=='spe'?90:100;
   const config={points:member.points?.spe || 0,percent,nature:member.nature || 'Hardy'};
-  const key=`team:${team.id}:${slot}`;
   speedState.imports[key]={id:member.id,role:'team',...speedConfiguration(mon,field,config,entry.baseStats.spe)};
-  speedState.added.add(member.id);
-  renderSpeedList(key);
+  renderSpeedList();
 }
 
 function updateSpeedTeamBoxStates() {
@@ -2510,7 +2514,7 @@ document.addEventListener('click', event => {
   }
   if (d.speedTeamMember!==undefined) {
     const team=teamPage.getTeam(headerTeamState.loaded.speed);
-    if (team) importTeamMemberToSpeed(team,Number(d.speedTeamMember));
+    if (team) toggleSpeedTeamMember(team,Number(d.speedTeamMember));
     return;
   }
   if (button.id==='dex-kind') {
