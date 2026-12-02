@@ -1483,7 +1483,7 @@ function resourceOwners(catalog,table,resource,kind) {
   if (!count) return `<section class="resource-owners"><h3>${title}</h3><p>当前范围暂无对应宝可梦</p></section>`;
   const statBar=`<div class="owner-stat-sort" role="group" aria-label="按种族值排序">${ownerStatButtons.map(([key,label,def])=>ownerSortButton(key,label,def)).join('')}</div>`;
   const header=`<div class="picker-row owner-list-header">${ownerSortButton('num','编号',1)}<input id="owner-filter" type="search" aria-label="按名称搜索" placeholder="按名称搜索" value="${escape(ownerFilter)}">${ownerSortButton('type','属性',1)}${ownerSortButton('version','版本',-1)}</div>`;
-  return `<section class="resource-owners"><h3>${title} <small>${count}</small></h3>${statBar}${header}<div class="species-results" id="owner-results">${resourceOwnerRows(catalog,table,resource)}</div></section>`;
+  return `<section class="resource-owners"><h3>${title} <small>${count}</small></h3><div class="owner-table"><div class="owner-controls">${statBar}${header}</div><div class="species-results" id="owner-results">${resourceOwnerRows(catalog,table,resource)}</div></div></section>`;
 }
 
 function openEffectPicker(target,title) {
