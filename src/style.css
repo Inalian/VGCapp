@@ -797,6 +797,7 @@ button.team-add-slot{padding:0;border-style:dashed;color:var(--accent);font-size
 .calc-tabs button.team-load-target{border-color:var(--accent);background:var(--accent-soft)}
 
 /* === Unified Layout, Control Sizing, Cross-Row Alignment & Marquee Names === */
+[hidden]{display:none!important}
 :root{
   --page-gutter:max(1rem,calc((100vw - 1360px)/2 + 1rem));
   --control-height:2.2rem;
@@ -859,9 +860,16 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 #picker .dialog-heading{flex:none;margin-bottom:.5rem}
 #picker .dialog-heading button{width:var(--dialog-action-width);height:var(--control-height);padding:0 .4rem;font-size:.84rem;display:inline-flex;align-items:center;justify-content:center}
 .picker-search-bar{flex:none;grid-template-columns:minmax(0,1fr) var(--dialog-action-width);gap:.4rem;margin-bottom:.5rem;align-items:center}
-#picker-results,.species-results{padding:0;display:grid;gap:.28rem;align-content:start;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+:is(#picker-results,.species-results,#effect-choices,.dex-moves,.resource-list,.all-dex-list,.dex-kind-options,.team-dropdown-menu,#dex-resource-content,.launcher-color-body,.launcher-color-presets,.team-list,.team-add-options,.team-browse-list,.team-showcase-roster,.presets){
+  grid-template-columns:minmax(0,1fr);
+  grid-auto-rows:max-content;
+  align-content:start;
+}
+:is(.split-presets,.launcher-icon-palette,.launcher-color-swatches){grid-auto-rows:max-content}
+#picker-results,.species-results{padding:0;display:grid;gap:.28rem;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 #picker-results{flex:1 1 auto;max-height:none;min-height:0}
-.dex-row{margin:0}
+.dex-row{margin:0;min-height:2.35rem;flex:none}
+:is(.effect-option,.team-dropdown-option,.usage-board-row,.teammate-row,.team-browse-card){flex:none}
 :is(#picker-results,.species-results,#effect-choices,.dex-moves,.resource-list,.all-dex-list)>button:focus-visible{outline-offset:-2px}
 
 /* 4. Effect Picker, Calc Editor & Other Dialogs Unified Controls & Padding */
@@ -950,8 +958,7 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .sync-source-title{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 
 #data-availability-dialog{width:min(30rem,calc(100% - 1.5rem));max-height:calc(100dvh - 1.5rem);padding:0;overflow:hidden}
-#data-availability-dialog[open]{display:flex;flex-direction:column}
-.data-availability-body{display:flex;flex-direction:column;max-height:calc(100dvh - 1.5rem);padding:var(--dialog-pad);overflow:auto;overscroll-behavior:contain}
+.data-availability-body,.data-update-body{display:block;max-height:calc(100dvh - 1.5rem);padding:var(--dialog-pad);overflow-y:auto;overscroll-behavior:contain}
 .data-availability-list{margin-bottom:.65rem}
 .data-availability-sync{padding-top:.65rem;margin-bottom:.65rem;border-top:1px solid var(--line)}
 .data-availability-sync[hidden]{display:none}
