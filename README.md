@@ -25,7 +25,7 @@ npm run build
 npm start
 ```
 
-在 Windows 构建 Android APK 可运行 `./scripts/android.ps1`，需要 JDK、Android SDK 35 和安装了 Pillow 的 Python。
+在 Windows 构建 Android APK 可运行 `./scripts/android.ps1`。设置 `JAVA_HOME` 指向已安装的 JDK，在 SDK 中安装 `platforms;android-35` 和 `build-tools;35.0.0`，并将 Node.js 和安装了 Pillow 的 Python 加入 `PATH`。可用 `ANDROID_HOME` 或 `-Sdk` 指定 SDK。
 
 ## 数据来源与致谢
 

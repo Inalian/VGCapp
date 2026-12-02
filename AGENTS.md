@@ -8,7 +8,7 @@
 ## 2. 改动后自动构建与 adb 安装
 - 每次完成代码修改后，都要执行构建：
   - 使用 Vite 进行 Web 生产构建（`vite build`）。
-  - 使用 `./scripts/android.ps1` 构建 Android APK（先设置 `$env:JAVA_HOME = 'C:\Tools\jdk\jdk-17.0.20+8'`，并将 `C:\Tools\node\v22.22.2`、`C:\Tools\android-sdk\platform-tools` 与 `C:\Users\CSG\.conda\envs\py313` 置入 `PATH` 前部，传入 `-Sdk 'C:\Tools\android-sdk' -OutFile 'build\vgc-companion-debug.apk'`）。
+  - 使用 `./scripts/android.ps1 -OutFile 'build\vgc-companion-debug.apk'` 构建 Android APK。使用当前机器已安装的 JDK、SDK、Node 和含 Pillow 的 Python。通过 `JAVA_HOME` 指定 JDK，SDK 可自动查找或通过 `-Sdk` 指定。下方路径可在对应环境中使用。
 - APK 构建完成后，尝试使用 `adb` 为用户手机安装（覆盖有线 USB 与无线 TCP/IP 设备）：
   - 查询 `adb devices` 中所有状态为 `device` 的已连接设备，对每个设备**只执行一次** `adb -s <serial> install -r <apk>`。
   - **只执行一次，不要思考、排查或重试**；若无法构建 APK 或无法安装就直接跳过并简明告知结果。

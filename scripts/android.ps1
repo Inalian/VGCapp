@@ -1,11 +1,39 @@
-param([string]$Sdk = "$env:USERPROFILE\AppData\Local\Android\Sdk", [string]$OutFile = 'build/vgc-companion-debug.apk',
+param([string]$Sdk, [string]$OutFile = 'build/vgc-companion-debug.apk',
     [string]$Keystore = $env:VGC_SIGNING_KEYSTORE)
 $ErrorActionPreference = 'Stop'
 $Project = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $Project
-$env:JAVA_HOME = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { throw 'Set JAVA_HOME to a JDK.' }
-$Tools = Get-ChildItem -LiteralPath (Join-Path $Sdk 'build-tools') -Directory | Sort-Object Name -Descending | Select-Object -First 1
-$Platform = Join-Path $Sdk 'platforms/android-35/android.jar'
+$PreferredJdk = 'C:\Tools\jdk\jdk-17.0.20+8'
+if (!$env:JAVA_HOME -and (Test-Path -LiteralPath "$PreferredJdk\bin\javac.exe")) {
+    $env:JAVA_HOME = $PreferredJdk
+}
+if (!$env:JAVA_HOME -or !(Test-Path -LiteralPath "$env:JAVA_HOME\bin\javac.exe" -PathType Leaf)) {
+    throw 'Set JAVA_HOME to an installed JDK with bin\javac.exe.'
+}
+function Get-AndroidBuildTools([string]$Root) {
+    $ToolsPath = Join-Path $Root 'build-tools'
+    if (!(Test-Path -LiteralPath $ToolsPath -PathType Container)) { return }
+    Get-ChildItem -LiteralPath $ToolsPath -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Name } -Descending |
+        Where-Object {
+            $path = $_.FullName
+            !(('aapt2.exe','d8.bat','apksigner.bat','zipalign.exe') | Where-Object {
+                !(Test-Path -LiteralPath (Join-Path $path $_) -PathType Leaf)
+            })
+        } | Select-Object -First 1
+}
+$Candidates = if ($Sdk) { @($Sdk) } else {
+    @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, 'C:\Tools\android-sdk', "$env:LOCALAPPDATA\Android\Sdk", "$Project\build\android-sdk")
+}
+foreach ($Root in $Candidates) {
+    if (!$Root) { continue }
+    $Platform = Join-Path $Root 'platforms/android-35/android.jar'
+    if (!(Test-Path -LiteralPath $Platform -PathType Leaf)) { continue }
+    $Tools = Get-AndroidBuildTools $Root
+    if ($Tools) { break }
+}
+if (!$Tools) { throw 'Android SDK with Platform 35 and Build-Tools is required. Set ANDROID_HOME or pass -Sdk.' }
 $Build = Join-Path $Project 'build'
 $Classes = Join-Path $Build 'classes'
 $Dex = Join-Path $Build 'dex'
