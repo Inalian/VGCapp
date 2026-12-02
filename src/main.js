@@ -2730,7 +2730,13 @@ document.addEventListener('click', event => {
   if (d.headerTeamOption!==undefined) {
     headerTeamState.selectedId=d.headerTeamOption;
     closeHeaderTeamMenu();
-    renderHeaderTeamBar();
+    if (!headerTeamState.selectedId) {
+      headerTeamState.loaded.calc='';
+      headerTeamState.loaded.speed='';
+      headerTeamState.calcSelectedSlot=null;
+    }
+    if (!headerTeamState.selectedId && (state.page==='calc' || state.page==='speed')) render();
+    else renderHeaderTeamBar();
     headerTeamTrigger?.focus({preventScroll:true});
     return;
   }
