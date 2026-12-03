@@ -36,7 +36,7 @@ function upstreamUrl(route) {
   if (calcHtml) return `https://raw.githubusercontent.com/smogon/damage-calc/${calcHtml[1]}/src/index.html`;
   if (route==='/upstream/showdown-head') return 'https://github.com/smogon/pokemon-showdown.git/info/refs?service=git-upload-pack';
   if (route==='/upstream/pokeapi-head') return 'https://github.com/PokeAPI/pokeapi.git/info/refs?service=git-upload-pack';
-  if (/^\/upstream\/showdown\/[0-9a-f]{40}\/sim\/(dex-formats|team-validator|teams)\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;
+  if (/^\/upstream\/showdown\/[0-9a-f]{40}\/sim\/(dex-formats|dex-species|team-validator|teams)\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;
   const csv=/^\/upstream\/pokeapi\/([0-9a-f]{40})\/(pokemon_species_names|pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\.csv$/.exec(route);
   if (csv) return `https://raw.githubusercontent.com/PokeAPI/pokeapi/${csv[1]}/data/v2/csv/${csv[2]}.csv`;
   if (/^\/upstream\/showdown\/[0-9a-f]{40}\/(config\/formats|data\/aliases|data\/tags|data\/(mods\/[a-z0-9]+\/|text\/(zh-cn\/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;

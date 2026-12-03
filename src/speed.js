@@ -21,6 +21,20 @@ export const speedModifiers = {
   iron:{category:'item',id:'ironball'},
 };
 
+const itemModifierKeys = {choicescarf:'scarf',ironball:'iron'};
+export function speedModifierOptions(catalog) {
+  const items = Object.entries(catalog?.item || {}).map(([id,entry])=>[
+    itemModifierKeys[id] || `item:${id}`,
+    {category:'item',id,label:entry.name},
+  ]);
+  return {
+    ability:{label:'特性'},
+    ...(catalog?.field?.tailwind?{tailwind:{category:'field',id:'tailwind',label:catalog.field.tailwind.name}}:{}),
+    ...(catalog?.status?.par?{paralysis:{category:'status',id:'par',label:catalog.status.par.name}}:{}),
+    ...Object.fromEntries(items),
+  };
+}
+
 const natureByPercent = {90:'Brave',100:'Serious',110:'Timid'};
 const idOf=name=>name.toLowerCase().replace(/[^a-z0-9]/g,'');
 
@@ -124,7 +138,7 @@ export function speedEffectCatalog(data) {
 function speedScenarios(entry, catalog, modifiers) {
   const {Field}=engine.api;
   const items=[undefined];
-  if (!entry.mega && !entry.requiredItems.length) for (const [key,{id,category}] of Object.entries(speedModifiers)) {
+  if (!entry.mega && !entry.requiredItems.length) for (const [key,{id,category}] of Object.entries(speedModifierOptions(catalog))) {
     const item=category==='item' && catalog.item[id];
     if (item && modifiers.has(key)) items.push(item.changes.item);
   }

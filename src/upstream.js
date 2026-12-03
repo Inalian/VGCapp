@@ -292,6 +292,84 @@ function speciesGeneration(row) {
   return num>=494?5:num>=387?4:num>=252?3:num>=152?2:1;
 }
 
+function evalSpeciesTest(node,row) {
+  if (!node) return false;
+  if (node.type==='LogicalExpression') {
+    if (node.operator==='||') return evalSpeciesTest(node.left,row) || evalSpeciesTest(node.right,row);
+    if (node.operator==='&&') return evalSpeciesTest(node.left,row) && evalSpeciesTest(node.right,row);
+  }
+  if (node.type==='BinaryExpression') {
+    const val=expr=>expr.type==='NumericLiteral' || expr.type==='StringLiteral'?expr.value:
+      expr.type==='MemberExpression' && expr.object?.type==='ThisExpression'?row[expr.property?.name]:undefined;
+    const left=val(node.left), right=val(node.right);
+    if (left===undefined || right===undefined) return false;
+    if (node.operator==='>=') return left>=right;
+    if (node.operator==='>') return left>right;
+    if (node.operator==='<=') return left<=right;
+    if (node.operator==='<') return left<right;
+    if (node.operator==='===') return left===right;
+  }
+  if (node.type==='MemberExpression' && node.object?.type==='ThisExpression') {
+    const key=node.property?.name;
+    return Boolean(key==='isMega'?row.mega:key==='isPrimal'?row.forme==='Primal':row[key]);
+  }
+  if (node.type==='CallExpression' && node.callee?.type==='MemberExpression' && !node.callee.computed) {
+    const method=node.callee.property?.name;
+    const arg=node.arguments?.[0]?.type==='MemberExpression' && node.arguments[0].object?.type==='ThisExpression'
+      ? (row[node.arguments[0].property?.name] ?? '')
+      : node.arguments?.[0]?.type==='StringLiteral'?node.arguments[0].value:undefined;
+    if (method==='includes' && node.callee.object?.type==='ArrayExpression' && typeof arg==='string') {
+      return node.callee.object.elements.some(el=>el?.type==='StringLiteral' && el.value===arg);
+    }
+    if ((method==='includes' || method==='startsWith') && node.callee.object?.type==='MemberExpression' &&
+        node.callee.object.object?.type==='ThisExpression' && typeof arg==='string') {
+      const target=String(row[node.callee.object.property?.name] ?? '');
+      return method==='includes'?target.includes(arg):target.startsWith(arg);
+    }
+  }
+  throw new Error('Unsupported Showdown dex-species expression');
+}
+
+export function readSpeciesGeneration(source) {
+  const ast=parse(source,{sourceType:'module',plugins:['typescript'],attachComment:false});
+  const speciesClass=ast.program.body
+    .flatMap(node=>node.type==='ExportNamedDeclaration'?[node.declaration]:[node])
+    .find(node=>node?.type==='ClassDeclaration' && node.id?.name==='Species');
+  const ctor=speciesClass?.body?.body?.find(m=>m.type==='ClassMethod' && m.kind==='constructor');
+  const block=ctor?.body?.body?.find(st=>st.type==='IfStatement' &&
+    st.test?.type==='LogicalExpression' && st.test.left?.type==='UnaryExpression' &&
+    st.test.left.argument?.property?.name==='gen');
+  const rootIf=block?.consequent?.body?.find(st=>st.type==='IfStatement');
+  if (!rootIf) throw new Error('Showdown dex-species 世代规则缺失');
+  const branches=[];
+  let fallbackGen=1;
+  let current=rootIf;
+  while (current) {
+    if (current.type==='IfStatement') {
+      const assign=current.consequent?.body?.find(st=>st.type==='ExpressionStatement' &&
+        st.expression?.type==='AssignmentExpression' && st.expression.left?.property?.name==='gen' &&
+        st.expression.right?.type==='NumericLiteral');
+      if (!assign) throw new Error('Showdown dex-species 世代赋值缺失');
+      branches.push([current.test,assign.expression.right.value]);
+      current=current.alternate;
+    } else if (current.type==='BlockStatement') {
+      const assign=current.body?.find(st=>st.type==='ExpressionStatement' &&
+        st.expression?.type==='AssignmentExpression' && st.expression.left?.property?.name==='gen' &&
+        st.expression.right?.type==='NumericLiteral');
+      if (!assign) throw new Error('Showdown dex-species 默认世代缺失');
+      fallbackGen=assign.expression.right.value;
+      current=null;
+    } else break;
+  }
+  if (!branches.length) throw new Error('Showdown dex-species 世代分支为空');
+  return row=>{
+    if (row.gen) return row.gen;
+    const normalized={num:row.num,forme:row.forme || '',mega:row.mega,isMega:Boolean(row.mega),isPrimal:row.forme==='Primal'};
+    for (const [test,gen] of branches) if (evalSpeciesTest(test,normalized)) return gen;
+    return fallbackGen;
+  };
+}
+
 async function historicalEditions(get,root,base) {
   const mods=new Map([['gen9',Promise.resolve(base)]]);
   function load(mod) {
@@ -315,11 +393,11 @@ async function historicalEditions(get,root,base) {
   return [['sv',base],...previous];
 }
 
-function editionHas(version,tables,key) {
+function editionHas(version,tables,key,speciesGen=speciesGeneration) {
   const row=tables.species[key];
-  if (!row || speciesGeneration(row)>(tables.generation || 9)) return false;
+  if (!row || speciesGen(row)>(tables.generation || 9)) return false;
   if (key==='eternatuseternamax') return version==='swsh';
-  if (version==='bdsp' && (speciesGeneration(row)>4 || key==='pichuspikyeared')) return false;
+  if (version==='bdsp' && (speciesGen(row)>4 || key==='pichuspikyeared')) return false;
   return available(row);
 }
 
@@ -635,12 +713,18 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const nationalFormats=findNationalFormats('Gen 9','gen9');
   const championNationalFormats=findNationalFormats('Gen 9 Champions','champions');
   if (previous?.schema===snapshotSchema && previous.commit===commit && previous.editionData===editionData && previous.teamsCode) return previous;
-  const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.battleOptions?.evTotal;
+  const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.investmentLimits?.gen9 && previous?.battleOptions?.evTotal;
   const hasTeamsCode=previous?.commit===commit && Boolean(previous?.teamsCode);
-  const [formatSource='',validatorSource='',teamsSource='']=await Promise.all([
+  const [formatSource='',validatorSource='',teamsSource='',dexSpeciesSource='']=await Promise.all([
     ...(hasRuleData?['','']:['dex-formats','team-validator'].map(async name=>file(get,`${root}/sim/${name}.ts`).then(response=>response.text()).catch(()=>''))),
     hasTeamsCode?'':file(get,`${root}/sim/teams.ts`,true).then(response=>response?.text() || '').catch(()=>''),
+    file(get,`${root}/sim/dex-species.ts`,true).then(response=>response?.text() || '').catch(()=>''),
   ]);
+  let resolveSpeciesGen=speciesGeneration;
+  if (dexSpeciesSource) {
+    try {resolveSpeciesGen=readSpeciesGeneration(dexSpeciesSource);}
+    catch { /* Keep fallback generation matcher if Showdown species file is unavailable. */ }
+  }
   let teamsCode=previous?.teamsCode;
   if (teamsSource) {
     try {
@@ -704,7 +788,7 @@ export async function syncUpstream(get, previous, progress = () => {}) {
     if (!row) continue;
     if (!(row.num >= 1) || /-Gmax$/.test(row.name)) continue;
     const champion = Boolean(source);
-    const edition=champion?null:editions.find(([version,tables])=>editionHas(version,tables,key));
+    const edition=champion?null:editions.find(([version,tables])=>editionHas(version,tables,key,resolveSpeciesGen));
     const chosen=champion?row:edition?.[1].species[key] || row;
     if (!chosen) continue;
     const parent = id(chosen.baseSpecies);
@@ -750,7 +834,9 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const formRequirements={champions:battleFormRequirements(battleForms.champions,championSpecies),national:battleFormRequirements(battleForms.national,base.species)};
   const battleOptions=readBattleOptions(base.species,formatSource);
   battleOptions.evTotal ??= previous?.battleOptions?.evTotal;
-  const next={...previous,schema:snapshotSchema,editionData,historical,battleForms,battleFormRequirements:formRequirements,investmentLimits:limits,battleOptions,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),
+  const gen9Total=battleOptions.evTotal || previous?.investmentLimits?.gen9?.total;
+  const allLimits={...(limits || {}),...(gen9Total?{gen9:{perStat:252,total:gen9Total}}:{})};
+  const next={...previous,schema:snapshotSchema,editionData,historical,battleForms,battleFormRequirements:formRequirements,investmentLimits:allLimits,battleOptions,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),
     ...(teamsCode?{teamsCode}:{}),
     updated:new Date().toISOString(),commit,formats,nationalFormats,championNationalFormats,fieldRules,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(champions,descriptions,chinese,termNames,gameText,true),natures};

@@ -1,5 +1,5 @@
 import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
-import {investmentLimits} from './investment.js';
+import {investmentLimits,statPointsToEVs} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
@@ -10,7 +10,7 @@ import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage
 import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
 import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
-import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedNaturePercent, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
+import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
@@ -350,7 +350,7 @@ try {
   if (Array.isArray(saved?.tiers)) speedState.tiers=new Set(saved.tiers.filter(value=>Object.hasOwn(speedTiers,value)));
   if (Array.isArray(saved?.stages)) {
     speedState.stages=new Set([0,...saved.stages.filter(value=>speedLevels.includes(value))]);
-    if (saved.version===2 && Array.isArray(saved.modifiers)) speedState.modifiers=new Set(saved.modifiers.filter(value=>Object.hasOwn(speedModifiers,value)));
+    if (saved.version===2 && Array.isArray(saved.modifiers)) speedState.modifiers=new Set(saved.modifiers.filter(value=>Object.hasOwn(speedModifiers,value) || typeof value==='string' && value.startsWith('item:')));
   }
   if (Array.isArray(saved?.added)) speedState.added=new Set(saved.added.filter(id=>typeof id==='string'));
   if (saved?.imports && typeof saved.imports==='object') speedState.imports=saved.imports;
@@ -1977,10 +1977,8 @@ function loadTeamMemberIntoCalc(member,target) {
   if (!allowedCalcForm(entry)) {teamNotice('当前规则暂不支持该宝可梦形态',true);return;}
   const abilities=availablePokemonAbilities(member.id);
   const points=clampInvestment(member.points || emptyPoints(),'champions');
-  const convertedEvs=Object.fromEntries(axes.map(axis=>{
-    const p=points[axis] || 0;
-    return [axis,p?Math.min(252,p*8-4):0];
-  }));
+  const gen9PerStat=calculatorInvestmentLimits('gen9').perStat;
+  const convertedEvs=Object.fromEntries(axes.map(axis=>[axis,Math.min(gen9PerStat,statPointsToEVs(points[axis] || 0))]));
   const evs=clampInvestment(member.evs || convertedEvs,'gen9');
   const side={
     id:member.id,
@@ -2194,10 +2192,8 @@ function renderSpeed() {
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
   if (!loadedTeam) headerTeamState.loaded.speed='';
   const catalog=speedEffectCatalog(data);
-  const modifierButtons=Object.entries(speedModifiers).map(([key,{category,id,label}])=>{
-    const name=category?catalog[category][id]?.name:label;
-    return name?chip('modifier',key,name,speedState.modifiers.has(key)):'';
-  }).join('');
+  const modifierButtons=Object.entries(speedModifierOptions(catalog)).map(([key,{label}])=>
+    label?chip('modifier',key,label,speedState.modifiers.has(key)):'').join('');
   const scopes = [['all','全冠军图鉴',false],['doubles',`双打前${settings.speedTop}`,!hasDoubles],['singles',`单打前${settings.speedTop}`,!hasSingles]];
   const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
     const disabled=key==='usage' && !hasTierUsage;
