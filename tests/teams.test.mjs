@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {championTeam,defaultTeamName,encodeTeamCode,exportShowdownTeam,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
+import {championTeam,defaultTeamName,duplicateTeamName,encodeTeamCode,exportShowdownTeam,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
 import {compileShowdownTeamsSource} from '../src/showdown-teams-compiler.js';
 import {instantiateShowdownTeams} from '../src/showdown-teams-codec.js';
 import {loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam} from '../src/showdown-teams.js';
@@ -13,6 +13,8 @@ test('team naming formats local date with duplicate suffixes and comparison igno
   assert.equal(defaultTeamName(new Date(2026,0,2,3,4)), '队伍 2026-01-02');
   assert.equal(defaultTeamName(new Date(2026,0,2,3,4), ['队伍 2026-01-02']), '队伍 2026-01-02 (2)');
   assert.equal(defaultTeamName(new Date(2026,0,2,3,4), ['队伍 2026-01-02', '队伍 2026-01-02 (2)']), '队伍 2026-01-02 (3)');
+  assert.equal(duplicateTeamName('晴天队', ['晴天队']), '晴天队 (2)');
+  assert.equal(duplicateTeamName('晴天队 (2)', ['晴天队', '晴天队 (2)']), '晴天队 (3)');
   const original=teamMember(snapshot,'venusaur',{moves:['protect'],item:'leftovers'});
   assert.ok(sameTeamMembers([original],[{...original,updated:123,ivs:{hp:31},moves:['protect']} ]));
   assert.equal(sameTeamMembers([original],[{...original,item:'venusaurite'}]),false);

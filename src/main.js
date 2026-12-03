@@ -63,7 +63,9 @@ const championPending=new Map();
 const championErrors=new Map();
 
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
+const defaultDexModes = {last:'上一次', random:'随机', fixed:'指定'};
 const settings = {theme:'green',nightMode:true,showNational:false,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:false,
+  defaultDexMode:'last',defaultDexId:defaultDexSpecies,lastDexId:'',
   speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{},dismissedDataIssues:[]};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
@@ -77,6 +79,9 @@ try {
   settings.typeIcons=saved?.typeIcons===true;
   settings.stellarIcons=saved?.stellarIcons!==false;
   settings.hideStatusMoves=saved?.hideStatusMoves===true;
+  if (Object.hasOwn(defaultDexModes,saved?.defaultDexMode)) settings.defaultDexMode=saved.defaultDexMode;
+  if (typeof saved?.defaultDexId==='string' && saved.defaultDexId) settings.defaultDexId=saved.defaultDexId;
+  if (typeof saved?.lastDexId==='string') settings.lastDexId=saved.lastDexId;
   if (Number.isFinite(saved?.speedTop)) settings.speedTop=positiveInteger(saved.speedTop,2000);
   if (Number.isFinite(saved?.speedMinUsage)) settings.speedMinUsage=usageThreshold(saved.speedMinUsage);
   if (typeof saved?.minUsage==='number') settings.minUsage=usageThreshold(saved.minUsage);
@@ -383,6 +388,23 @@ function validSnapshot(next) {
       axes.every(axis=>Number.isFinite(entry.baseStats?.[axis])));
 }
 
+function pickInitialDexId() {
+  if (settings.defaultDexMode==='fixed' && data.species[settings.defaultDexId]) return settings.defaultDexId;
+  if (settings.defaultDexMode==='random') {
+    const pool=settings.showNational?ordered:ordered.filter(([,entry])=>entry.champions);
+    const list=pool.length?pool:ordered;
+    return list[Math.floor(Math.random()*list.length)][0];
+  }
+  if (settings.lastDexId && data.species[settings.lastDexId]) return settings.lastDexId;
+  return data.species[defaultDexSpecies]?defaultDexSpecies:ordered.find(([,entry])=>entry.champions)?.[0] || ordered[0][0];
+}
+
+function rememberDexSpecies(id) {
+  if (!id || settings.lastDexId===id) return;
+  settings.lastDexId=id;
+  saveSettings();
+}
+
 function updateData(next) {
   if (!validSnapshot(next)) throw new Error('数据包格式错误');
   const previous={data,ordered,dexId:state.dexId,sides:state.sides};
@@ -391,6 +413,7 @@ function updateData(next) {
     refreshEngineContext();
     ordered = Object.entries(data.species).sort(([,a],[,b]) => a.num - b.num || a.name.localeCompare(b.name));
     for (const [id,entry] of ordered) entry.zh=normalizeSpeciesName(id,entry,entry.zh);
+    if (!previous.data) state.dexId = pickInitialDexId();
     if (!data.species[state.dexId]) state.dexId = data.species.gardevoir ? 'gardevoir' : ordered.find(([,entry])=>entry.champions)?.[0] || ordered[0][0];
     if (!teamMemberEditor) reconcileSides();
     render();
@@ -431,10 +454,11 @@ function reconcileSides() {
       delete side.mega;
       delete side.hits;
       delete side.hitCount;
-      if (!side.moveOverrides) {
-        const listed=commonMoves(side);
-        const pool=knownSpeciesOptions(moveSetSpecies(side),'pool',calcEntry(moveSetSpecies(side)));
-        side.moveOverrides={[moveContext()]:Object.fromEntries((saved.moves || []).slice(0,moveSlotCount).flatMap((move,i)=>move && pool.includes(move) && move!==listed[i]?[[i,move]]:[]))};
+      const ctx=moveContext();
+      const overrides=side.moveOverrides ||= {};
+      if (!Object.hasOwn(overrides,ctx) || (!Object.keys(overrides[ctx]).length && saved.moves?.length)) {
+        const known=new Set(knownSpeciesOptions(moveSetSpecies(side),'pool',calcEntry(moveSetSpecies(side))));
+        overrides[ctx]=Object.fromEntries(Array.from({length:moveSlotCount},(_,slot)=>[slot,saved.moves?.[slot] && known.has(saved.moves[slot])?saved.moves[slot]:'']));
       }
       refreshMoves(side);
       if (side.teraOn && configuredTeraType(side,entry)) side.maxOn=side.zOn=false;
@@ -456,7 +480,7 @@ function newSide(id, preset = true) {
     points:preset && state.rule==='champions' ? {...(joint[0]?.points || spreads[0]?.points || emptyPoints())} : emptyPoints(),
     evs:preset && state.rule==='gen9'?{...(joint[0]?.points || emptyPoints())}:emptyPoints(),
     moves:[],moveOverrides:{},teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:''};
-  refreshMoves(side);
+  refreshMoves(side,{fillEmpty:true});
   return side;
 }
 
@@ -497,17 +521,18 @@ function commonMoves(side,includeUnavailable=false) {
   return rankMoveChoices(moves,activeForm(side).types,stats?.moveRates,stats?.moves);
 }
 
-function refreshMoves(side, {retain=false,preserveUnavailable=false}={}) {
+function refreshMoves(side, {retain=false,preserveUnavailable=false,fillEmpty=false}={}) {
   const recommended=commonMoves(side);
   if (teamMemberEditor) {
-    side.moves=fillMoveSlots(side.moves,recommended,preserveUnavailable);
+    side.moves=fillMoveSlots(side.moves,recommended,preserveUnavailable,fillEmpty);
     return;
   }
   const overrides=currentMoveOverrides(side);
   if (retain) for (let i=0;i<moveSlotCount;i++) overrides[i]=side.moves[i] || '';
   const known=new Set(knownSpeciesOptions(moveSetSpecies(side),'pool'));
   const selected=Array.from({length:moveSlotCount},(_,slot)=>known.has(overrides[slot])?overrides[slot]:'');
-  side.moves=fillMoveSlots(selected,recommended,true);
+  side.moves=fillMoveSlots(selected,recommended,true,fillEmpty);
+  if (fillEmpty) for (let i=0;i<moveSlotCount;i++) overrides[i]=side.moves[i] || '';
   if (side.zOn && !resultMoveOptions(side).some(move=>move.z)) side.zOn=false;
 }
 
@@ -605,8 +630,7 @@ function dexDetail() {
     ${dexMatchupSection(entry)}
     <div class="pool-heading dex-section-heading"><h3>招式池 <small data-pool-count>${pool.length}</small></h3>
       <button type="button" data-dex-pool aria-label="${escape(poolChoice.label)}">${escape(poolChoice.current)}</button>
-    </div>${movePoolHeader(pool.length)}<div id="pool">${moveTable(entry, '')}</div>
-    <div class="actions"><button type="button" data-send="0">设为我方</button><button type="button" data-send="1">设为对手</button></div>`;
+    </div>${movePoolHeader(pool.length)}<div id="pool">${moveTable(entry, '')}</div>`;
 }
 
 const learnMethods={L:'升级',M:'招式机',E:'遗传',T:'教学',S:'配信',R:'特殊习得',D:'梦境世界',V:'跨版本传送'};
@@ -729,7 +753,7 @@ function allDexRows() {
     if (!prev || relevance<prev.relevance) speciesHits.set(key,{id:key,entry:data.species[key] || entry,relevance});
   }
   if (!needle) {
-    return `<p class="subtle all-dex-hint"><span>输入关键词一次搜索全部${calcChoices.scope[dexScope()]}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
+    return `<p class="subtle all-dex-hint"><span>输入关键词搜索全部${calcChoices.scope[dexScope()]}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
   }
   const matches=[];
   for (const {id,entry,relevance} of speciesHits.values()) {
@@ -902,6 +926,12 @@ function renderSettings() {
     </section>
     <section class="panel settings-panel"><h2>图鉴与统计</h2>
       <label class="setting-row"><span>默认显示全国图鉴</span><input data-national type="checkbox" ${settings.showNational?'checked':''}></label>
+      <div class="setting-default-dex">
+        <span class="setting-row-title">图鉴首页默认展示宝可梦</span>
+        <div class="setting-mode-options" role="group" aria-label="图鉴首页默认展示宝可梦">${Object.entries(defaultDexModes).map(([mode,label])=>
+          `<button type="button" data-default-dex-mode="${mode}" aria-pressed="${settings.defaultDexMode===mode}">${label}</button>`).join('')}</div>
+      </div>
+      ${settings.defaultDexMode==='fixed'?`<button class="setting-link" type="button" data-pick-default-dex aria-haspopup="dialog"><span>指定宝可梦</span><span class="setting-link-value">${escape(data?.species[settings.defaultDexId]?name(data.species[settings.defaultDexId]):'未选择')}</span></button>`:''}
       <div class="setting-with-hint">
         <label class="setting-row"><span>统计显示门槛</span><span class="setting-value"><input id="min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}" aria-describedby="min-usage-hint"> %</span></label>
         <small id="min-usage-hint">只显示使用率高于门槛的配置。Showdown 使用率榜也按此值筛选宝可梦。</small>
@@ -2696,7 +2726,7 @@ function speciesRows(query, target, scope=dexScope()) {
   const result = ordered.filter(([id,entry]) => hits.has(id) && (typeof target==='number'?allowedCalcForm(entry,scope):scope==='national' || entry.champions));
   const inDex = target === 'dex';
   if (!inDex) result.sort(([,a],[,b]) => Number(b.champions)-Number(a.champions));
-  const selected = inDex ? state.dexId : state.sides[target]?.id;
+  const selected = inDex ? state.dexId : target==='defaultDex'?settings.defaultDexId:state.sides[target]?.id;
   const pickAttribute = inDex ? 'data-dex-pick' : 'data-picked';
   return result.map(([id,entry])=>speciesRow(id,entry,{pickAttribute,richName:inDex,
     label:typeof target==='number'?calcSpeciesBadge(entry,true):sourceBadge(entry.champions?'champions':'national',entry,!inDex && entry.champions && !entry.legal[state.mode]),
@@ -2713,7 +2743,7 @@ function pickerList(query) {
 
 function openPokemonPicker(target) {
   pickerTarget=target;
-  pickerScope=target==='speed'?speedPickerScope || dexScope():state.scope;
+  pickerScope=target==='speed'?speedPickerScope || dexScope():target==='defaultDex'?dexScope():state.scope;
   pickerSearch.value='';
   pickerList('');
   picker.showModal();
@@ -2737,6 +2767,7 @@ function selectDex(id) {
     moveSort['dex-stat-moves']={key:'',order:0};
   }
   state.dexId = id;
+  rememberDexSpecies(id);
   state.dexQuery = '';
   state.dexSearching = false;
   const search = document.querySelector('#dex-search');
@@ -2753,6 +2784,7 @@ function openDexStats(id,context) {
     moveSort['dex-stat-moves']={key:'',order:0};
   }
   state.dexId=id;
+  rememberDexSpecies(id);
   state.dexStats=true;
   state.dexContext={...context};
   state.dexQuery='';
@@ -2975,6 +3007,7 @@ document.addEventListener('click', event => {
     moveSort['dex-stat-moves']={key:'',order:0};
     resourceState.kind='pokemon';
     Object.assign(state,{page:'dex',dexId:d.allSpecies,dexStats:false,dexSearching:false});
+    rememberDexSpecies(d.allSpecies);
     render();
     window.scrollTo(0,0);
     return;
@@ -3015,6 +3048,7 @@ document.addEventListener('click', event => {
     resourceState.kind='pokemon';
     Object.assign(state,{page:'dex',dexId:d.resourceSpecies,dexStats:false,dexSearching:false,
       dexNationalMoves:settings.showNational});
+    rememberDexSpecies(d.resourceSpecies);
     render();
     window.scrollTo(0,0);
     return;
@@ -3131,15 +3165,17 @@ document.addEventListener('click', event => {
   if (d.openStats) {openDexStats(d.openStats,state.page==='usage'?state.board:state.dexContext);return;}
   if (d.retryStats!==undefined) {requestVisibleStats();return;}
   if (d.themeOption) {settings.theme=d.themeOption;applySettings();renderSettings();document.querySelector(`[data-theme-option="${d.themeOption}"]`)?.focus();}
-  if (d.send !== undefined) {
-    const i=Number(d.send);
-    if (!allowedCalcForm(data.species[state.dexId])) {state.scope='national';refreshEngineContext();}
-    if (!allowedCalcForm(data.species[state.dexId])) return;
-    if (state.page!=='calc') pushNavHistory();
-    state.sides[i]=newSide(state.dexId);
-    updateAutomaticEnvironment(i);
-    state.page='calc'; render(); window.scrollTo(0,0);
+  if (d.defaultDexMode && Object.hasOwn(defaultDexModes,d.defaultDexMode)) {
+    settings.defaultDexMode=d.defaultDexMode;
+    if (d.defaultDexMode==='fixed' && !data?.species[settings.defaultDexId]) {
+      settings.defaultDexId=data?.species[state.dexId]?state.dexId:defaultDexSpecies;
+    }
+    saveSettings();
+    renderSettings();
+    document.querySelector(`[data-default-dex-mode="${d.defaultDexMode}"]`)?.focus({preventScroll:true});
+    return;
   }
+  if (d.pickDefaultDex!==undefined) {openPokemonPicker('defaultDex');return;}
   if (d.swap !== undefined) {
     state.sides.reverse();
     state.field.sides.reverse();
@@ -3253,6 +3289,15 @@ document.addEventListener('click', event => {
   }
   if (d.picked) {
     if (pickerTarget==='speed') {picker.close();speedState.added.add(d.picked);renderSpeedList();return;}
+    if (pickerTarget==='defaultDex') {
+      settings.defaultDexMode='fixed';
+      settings.defaultDexId=d.picked;
+      saveSettings();
+      picker.close();
+      if (state.page==='settings') renderSettings();
+      document.querySelector('[data-pick-default-dex]')?.focus({preventScroll:true});
+      return;
+    }
     if (!teamMemberEditor && pickerScope!==state.scope && !allowedCalcForm(data.species[d.picked])) {
       state.scope=pickerScope;
       refreshEngineContext();
@@ -3262,9 +3307,10 @@ document.addEventListener('click', event => {
       state.scope=pickerScope;
       const member=state.sides[pickerTarget];
       const forms=member && data.battleForms?.[data.species[member.id].champions?'champions':'national']?.[member.id];
-      state.sides[pickerTarget]=forms?.includes(d.picked)?startingTeamMember(data,{...member,formOrigin:{id:d.picked}}).member:
+      const reuseOrigin=Boolean(forms?.includes(d.picked));
+      state.sides[pickerTarget]=reuseOrigin?startingTeamMember(data,{...member,formOrigin:{id:d.picked}}).member:
         teamMember(data,d.picked,{...defaultPokemonEffects(d.picked),gender:pokemonGender(calcEntry(d.picked))});
-      refreshMoves(state.sides[pickerTarget],{preserveUnavailable:true});
+      refreshMoves(state.sides[pickerTarget],{preserveUnavailable:true,fillEmpty:!reuseOrigin});
     } else state.sides[pickerTarget]=newSide(d.picked);
     picker.close();
     if (!teamMemberEditor) updateAutomaticEnvironment(pickerTarget);

@@ -12,6 +12,7 @@ test('move fill prioritizes usage, then matching damaging types, then groups oth
   assert.deepEqual(ranked,['earthquake','protect','overheat','flamethrower','airslash','aerialace']);
   assert.deepEqual(rankMoveChoices(options,['Fire']),['overheat','flamethrower','airslash','aerialace','earthquake','protect']);
   assert.deepEqual(fillMoveSlots(['overheat','national-only','', 'overheat'],ranked),['overheat','earthquake','protect','flamethrower']);
+  assert.deepEqual(fillMoveSlots(['overheat','','protect',''],ranked,true,false),['overheat','','protect','']);
 });
 
 test('effect defaults select the highest applicable positive usage and respect no item',()=>{

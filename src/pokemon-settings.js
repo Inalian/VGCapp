@@ -24,7 +24,7 @@ export function rankMoveChoices(moves, types, rates, reportedOrder=[]) {
   }).map(([id])=>id);
 }
 
-export function fillMoveSlots(selected, ranked, preserveUnavailable=false) {
+export function fillMoveSlots(selected, ranked, preserveUnavailable=false, fillEmpty=true) {
   const available=new Set(ranked), used=new Set();
   const moves=Array.from({length:moveSlotCount},(_,index)=>{
     const id=selected[index];
@@ -32,6 +32,7 @@ export function fillMoveSlots(selected, ranked, preserveUnavailable=false) {
     used.add(id);
     return id;
   });
+  if (!fillEmpty) return moves;
   return moves.map(id=>{
     if (id) return id;
     const fill=ranked.find(move=>!used.has(move));

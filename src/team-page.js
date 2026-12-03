@@ -1,5 +1,5 @@
 import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
-import {championTeam, defaultTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
+import {championTeam, defaultTeamName, duplicateTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
 import {loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam} from './showdown-teams.js';
 
@@ -11,6 +11,7 @@ const browsePageSize=6;
 const icon=(paths)=>`<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const editIcon=icon('<path d="M12 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h8M11 16l.7-4.3 6.7-6.7a1.4 1.4 0 0 1 2 2l-6.7 6.7L11 16Z"/>');
 const exportIcon=icon('<path d="M12 15V3m-4 4 4-4 4 4M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>');
+const copyIcon=icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>');
 const deleteIcon=icon('<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>');
 
 export function createTeamPage({root, dialog, data, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange}) {
@@ -94,6 +95,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
           `<button type="button" class="team-card-icon" data-team-edit="${escape(team.id)}" aria-label="编辑${escape(team.name)}" title="编辑">${editIcon}</button>`;
         const tools=saved?`<div class="team-card-tools">
           <button type="button" class="team-card-icon" data-team-export aria-label="导出队伍" title="导出队伍" ${draft.members.some(Boolean)?'':'disabled'}>${exportIcon}</button>
+          <button type="button" class="team-card-icon" data-team-duplicate aria-label="复制队伍" title="复制队伍">${copyIcon}</button>
           <button type="button" class="team-card-icon" data-team-delete aria-label="删除队伍" title="删除队伍">${deleteIcon}</button>
           </div>`:'';
         return `<article class="panel team-card">
@@ -425,6 +427,18 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       else if (d.teamExport!==undefined) {
         const target=actionTarget();
         if (target?.members.some(Boolean)) confirmTeamAction('export',target);
+      }
+      else if (d.teamDuplicate!==undefined && draft) {
+        const sourceTeam=teams.find(row=>row.id===draft.id);
+        if (sourceTeam) {
+          const members=structuredClone(draft.members.filter(Boolean));
+          const copyName=duplicateTeamName(draft.name.trim() || sourceTeam.name,teams.map(row=>row.name));
+          const fields={members,...(sourceTeam.showdown?{showdown:structuredClone(sourceTeam.showdown)}:{})};
+          newTeam(copyName,fields);
+          draft=undefined;
+          render();
+          notify('已复制队伍');
+        }
       }
       else if (d.teamDelete!==undefined) {
         const target=actionTarget();

@@ -179,7 +179,12 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
 .settings-grid .sync-panel-head button{padding:.24rem .55rem;line-height:1.25}
 .sync-panel-head button,.sync-source-actions button{white-space:nowrap;font-size:.8rem}
 .settings-grid .theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;margin-bottom:.4rem}
-.settings-grid .theme-options button{justify-content:center;min-width:0;padding:.44rem .18rem;font-size:.8rem;white-space:nowrap}
+.settings-grid .theme-options button,.setting-mode-options button{justify-content:center;min-width:0;padding:.44rem .18rem;font-size:.8rem;white-space:nowrap}
+.setting-default-dex{display:grid;gap:.45rem;padding:.5rem 0;border-top:1px solid var(--line)}
+.setting-row-title{font-size:.86rem}
+.setting-mode-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
+.setting-mode-options button{height:var(--control-sm-height);padding:.25rem .18rem}
+.setting-link-value{margin-left:auto;color:var(--muted);font-size:.82rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .settings-grid .swatch{flex:none;width:.7rem;height:.7rem}
 .setting-row{display:flex;align-items:center;justify-content:space-between;gap:.6rem;min-height:2.55rem;padding:.3rem 0;border-top:1px solid var(--line);font-size:.86rem}
 .setting-row input[type=checkbox]{flex:none;width:1.05rem;height:1.05rem;margin:0}
@@ -913,8 +918,6 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .pool-move-header button{height:1.55rem;padding:0;display:inline-flex;align-items:center;justify-content:center}
 :is(.pool-move-header,.owner-list-header) input[type=search]{height:1.55rem}
 .dex-moves{padding:0}
-.detail>.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
-.detail>.actions button{height:var(--control-height);padding:0 .5rem;display:inline-flex;align-items:center;justify-content:center;font-size:.85rem}
 
 #dex-resource-content{padding:var(--dialog-pad)}
 .owner-stat-sort{padding:.3rem .35rem}

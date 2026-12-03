@@ -8,14 +8,27 @@ export const teamNameLimit = 64;
 export const teamAxes = ['hp','atk','def','spa','spd','spe'];
 const zeros = () => Object.fromEntries(teamAxes.map(axis=>[axis,0]));
 
+function numberedTeamName(base, existingNames = [], alwaysNumber = false) {
+  const trimmed = String(base || '').trim().slice(0, teamNameLimit) || '队伍';
+  const used = new Set(existingNames.map(name => String(name || '').trim()).filter(Boolean));
+  if (!alwaysNumber && !used.has(trimmed)) return trimmed;
+  let index = 2;
+  while (true) {
+    const suffix = ` (${index})`;
+    const candidate = `${trimmed.slice(0, teamNameLimit - suffix.length)}${suffix}`;
+    if (!used.has(candidate)) return candidate;
+    index++;
+  }
+}
+
 export function defaultTeamName(date = new Date(), existingNames = []) {
   const two = number => String(number).padStart(2,'0');
-  const base = `队伍 ${date.getFullYear()}-${two(date.getMonth()+1)}-${two(date.getDate())}`;
-  const used = new Set(existingNames.map(name => String(name || '').trim()).filter(Boolean));
-  if (!used.has(base)) return base;
-  let index = 2;
-  while (used.has(`${base} (${index})`)) index++;
-  return `${base} (${index})`;
+  return numberedTeamName(`队伍 ${date.getFullYear()}-${two(date.getMonth()+1)}-${two(date.getDate())}`, existingNames);
+}
+
+export function duplicateTeamName(sourceName, existingNames = []) {
+  const stem = String(sourceName || '').trim().replace(/\s+\(\d+\)$/, '');
+  return numberedTeamName(stem, existingNames, true);
 }
 
 export function sameTeamMembers(left,right) {
