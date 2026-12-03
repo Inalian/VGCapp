@@ -29,6 +29,7 @@ import javax.net.ssl.HttpsURLConnection;
 public class MainActivity extends Activity {
     private static final String HOST = "vgc-app.invalid";
     private WebMessagePort iconPort;
+    private WebView web;
 
     private String applyLauncherPreset(String preset) {
         if (!preset.matches("[0-9]{1,2}:[a-z0-9_]{1,24}")) return "failed";
@@ -85,11 +86,24 @@ public class MainActivity extends Activity {
         web.postWebMessage(new WebMessage("vgc-launcher-icon", new WebMessagePort[]{ports[1]}), origin);
     }
 
+    @Override public void onBackPressed() {
+        if (web == null) {
+            super.onBackPressed();
+            return;
+        }
+        web.evaluateJavascript("(function(){try{return Boolean(window.__vgcHandleBack && window.__vgcHandleBack());}catch(e){return false;}})()", value -> {
+            if (!"true".equals(value) && !isFinishing() && !isDestroyed()) {
+                MainActivity.super.onBackPressed();
+            }
+        });
+    }
+
     @Override protected void onDestroy() {
         if (iconPort != null) {
             iconPort.close();
             iconPort = null;
         }
+        web = null;
         super.onDestroy();
     }
 
@@ -195,6 +209,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         WebView web = new WebView(this);
+        this.web = web;
         web.setVerticalScrollBarEnabled(false);
         web.setBackgroundColor(0xff101f21);
         web.getSettings().setJavaScriptEnabled(true);

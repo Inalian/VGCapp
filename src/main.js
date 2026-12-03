@@ -5,7 +5,7 @@ import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
 import {championCacheEntry,championPresetIds,championRankings,championStatsSpecies,defaultCalcSpecies,defaultDexSpecies,mergeChampionCache,modes,sameChampionReport,sameChampionSeason,statsId,statsSources,syncChampionDetails} from './battle-data.js';
 import {cleanFormatLabel,evaluateChampionMode,evaluateDataAvailability,evaluateSmogonSlot,hasChampionDetails,syncSourcesForIssues,usableChampionRanking} from './data-availability.js';
-import {nextBattleForm} from './battle-forms.js';
+import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
 import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
 import {createTeamPage} from './team-page.js';
@@ -1230,28 +1230,36 @@ const moveSetSpecies = side => battleFormOrigin(side)?.id || side.id;
 function resultFormSwitch(side) {
   const origin=battleFormOrigin(side);
   const scope=battleFormScope(origin?.id || side.id);
-  const forms=data.battleForms?.[scope];
-  if (!forms) return;
-  const available=id=>allowedCalcForm(data.species[id]);
-  return nextBattleForm(forms,side.id,origin?.id,available,id=>{
-    const entry=calcEntry(id);
-    const {ability,move}=data.battleFormRequirements?.[scope]?.[id] || {};
-    return (!entry.requiredItems.length || entry.requiredItems.includes(side.item) && Boolean(calcItem(side.item))) &&
-      (!ability || (origin?.ability ?? side.ability)===ability) && (!move || side.moves.includes(move));
+  return battleFormSwitchTarget({
+    forms:data.battleForms?.[scope],
+    requirements:data.battleFormRequirements?.[scope],
+    species:data.species,
+    current:side,
+    origin,
+    available:id=>allowedCalcForm(data.species[id]),
+    itemAvailable:id=>Boolean(calcItem(id)),
   });
 }
 
 function switchResultForm(i, id) {
   const side=state.sides[i];
   const origin=battleFormOrigin(side);
-  const target=calcEntry(id);
   const scope=battleFormScope(origin?.id || side.id);
-  if (data.battleForms[scope][id]) side.formOrigin=origin || {id:side.id,ability:side.ability};
-  else delete side.formOrigin;
+  const target=calcEntry(id);
+  const known=knownSpeciesOptions(id,'abilities',target);
+  const available=availablePokemonAbilities(id,target);
   const previousAbility=(origin?.id===id && origin.ability) || side.ability;
-  side.id=id;
-  side.ability=knownSpeciesOptions(id,'abilities',target).includes(previousAbility)?previousAbility:
-    availablePokemonAbilities(id,target)[0] || target.abilities[0] || '';
+  const next=switchBattleFormState({
+    forms:data.battleForms?.[scope],
+    current:side,
+    origin,
+    targetId:id,
+    abilitiesFor:()=>[...(known.includes(previousAbility)?[previousAbility]:[]),...(available.length?available:target.abilities)],
+  });
+  side.id=next.id;
+  if (next.formOrigin) side.formOrigin=next.formOrigin;
+  else delete side.formOrigin;
+  side.ability=next.ability;
   renderCalc();
   app.querySelector(`[data-switch-result-form="${i}"]`)?.focus({preventScroll:true});
 }
@@ -1464,11 +1472,10 @@ function renderMoveChoices(i,slot) {
   const query=fold(effectSearch.value);
   const filtered=moves.map(id=>[id,calcMoveData(entry,id)]).filter(([,move])=>move && (!query || fold(`${term(move)} ${move.name}`).includes(query)));
   const rows=sortMoveEntries(filtered,moveSort['effect-choices'],moveSortOptions(true));
-  const empty=query?'':`<button class="effect-option move-option" data-move-choice="" aria-pressed="${!side.moves[slot]}"><strong>清空此招式</strong></button>`;
-  effectChoices.innerHTML=empty+(rows.length?rows.map(([id,move])=>{
+  effectChoices.innerHTML=rows.length?rows.map(([id,move])=>{
     const scope=calculationResourceScope('moves',id);
     return `<button class="effect-option move-option" data-move-choice="${escape(id)}" aria-pressed="${side.moves[slot]===id}" ${scope==='unsupported'?'disabled':''}>${moveSummary(move,true,undefined,scope)}${effectDetail(description(move))}</button>`;
-  }).join(''):'<p class="effect-empty">没有符合条件的招式。</p>');
+  }).join(''):'<p class="effect-empty">没有符合条件的招式。</p>';
 }
 
 function renderBoostChoices(i,axis) {
@@ -1709,7 +1716,7 @@ function resourceOwners(catalog,table,resource,kind) {
   const title=kind==='move'?'可学习的宝可梦':'拥有该特性的宝可梦';
   if (!count) return `<section class="resource-owners"><h3>${title}</h3><p>当前范围暂无对应宝可梦</p></section>`;
   const statBar=`<div class="owner-stat-sort" role="group" aria-label="按种族值排序">${ownerStatButtons.map(([key,label,def])=>ownerSortButton(key,label,def)).join('')}</div>`;
-  const header=`<div class="picker-row owner-list-header">${ownerSortButton('num','编号',1)}<input id="owner-filter" type="search" aria-label="搜索宝可梦" placeholder="搜索宝可梦" value="${escape(ownerFilter)}">${ownerSortButton('type','属性',1)}${ownerSortButton('version','版本',-1)}</div>`;
+  const header=`<div class="picker-row owner-list-header">${ownerSortButton('num','编号',1)}<input id="owner-filter" type="search" aria-label="搜索宝可梦" placeholder="搜索宝可梦" value="${escape(ownerFilter)}">${ownerSortButton('type','属性',-1)}${ownerSortButton('version','版本',-1)}</div>`;
   return `<section class="resource-owners"><h3>${title} <small>${count}</small></h3><div class="owner-table"><div class="owner-controls">${statBar}${header}</div><div class="species-results" id="owner-results">${resourceOwnerRows(catalog,table,resource)}</div></div></section>`;
 }
 
@@ -1727,7 +1734,9 @@ function openEffectPicker(target,title) {
     moveSortBar.hidden=true;
     moveSortBar.replaceChildren();
   }
+  effectPicker.classList.toggle('has-move-sort',isMove);
   document.querySelector('#effect-picker-title').textContent=title;
+  document.querySelector('#clear-move').hidden=!isMove;
   document.querySelector('#zero-stage').hidden=target.key!=='boost';
   const searchLabel=item?'搜索道具':'搜索招式';
   effectSearch.placeholder=searchLabel;
@@ -2567,6 +2576,90 @@ const teamPage=createTeamPage({root:app,dialog:teamWorkflow,data:()=>data,escape
 
 renderHeaderTeamBar();
 
+const navHistory=[];
+const maxNavHistory=40;
+const isAndroidShell=/VGCCompanion\//.test(navigator.userAgent);
+function viewSnapshot() {
+  return {
+    page:state.page,
+    resourceKind:resourceState.kind,
+    dexId:state.dexId,
+    dexStats:Boolean(state.dexStats),
+    dexNationalMoves:Boolean(state.dexNationalMoves),
+    teamViewId:state.page==='teams'?teamPage.viewTeamId():'',
+  };
+}
+function sameViewSnapshot(left,right) {
+  return left && right && left.page===right.page && left.resourceKind===right.resourceKind &&
+    left.dexId===right.dexId && left.dexStats===right.dexStats &&
+    left.dexNationalMoves===right.dexNationalMoves && left.teamViewId===right.teamViewId;
+}
+function pushNavHistory(snapshot=viewSnapshot()) {
+  if (sameViewSnapshot(navHistory[navHistory.length-1],snapshot)) return;
+  navHistory.push(snapshot);
+  if (navHistory.length>maxNavHistory) navHistory.shift();
+  if (!isAndroidShell) {
+    try {history.pushState({vgcNav:navHistory.length},'');} catch {}
+  }
+}
+function restoreViewSnapshot(snapshot) {
+  if (!snapshot) return false;
+  if (snapshot.page==='usage' && data && !anyUsageBoardAvailable()) return false;
+  if (snapshot.dexId!==state.dexId) {
+    collapsedStats.clear();
+    moveSort['dex-stat-moves']={key:'',order:0};
+  }
+  headerTeamState.calcSelectedSlot=null;
+  state.page=snapshot.page;
+  resourceState.kind=snapshot.resourceKind;
+  state.dexId=snapshot.dexId;
+  state.dexStats=snapshot.dexStats;
+  state.dexNationalMoves=snapshot.dexNationalMoves;
+  state.dexSearching=false;
+  allDexExpanded=false;
+  if (snapshot.page==='teams') {
+    if (snapshot.teamViewId && teamPage.getTeam(snapshot.teamViewId)) teamPage.setView('show',snapshot.teamViewId);
+    else teamPage.setView('list','');
+  }
+  render();
+  window.scrollTo(0,0);
+  return true;
+}
+function handleGlobalBack({fromPopstate=false}={}) {
+  if (!fromPopstate) {
+    if (app.querySelector('.team-shared-edit[open]') && teamPage.handleBack()) return true;
+    for (const id of ['launcher-color-editor','effect-picker','picker','dex-resource-detail','dex-kind-picker','calc-editor','launcher-icon-editor']) {
+      const openDialog=document.getElementById(id);
+      if (openDialog?.open) {openDialog.close();return true;}
+    }
+    if (teamWorkflow.open && teamPage.handleBack()) return true;
+    for (const id of ['speed-clear-dialog','help-dialog','about-dialog','app-update-dialog','data-update-dialog','data-availability-dialog']) {
+      const openDialog=document.getElementById(id);
+      if (openDialog?.open) {openDialog.close();return true;}
+    }
+    const anyDialog=document.querySelector('dialog[open]');
+    if (anyDialog) {anyDialog.close();return true;}
+    if (headerTeamMenu && !headerTeamMenu.hidden) {closeHeaderTeamMenu();return true;}
+    if (state.page==='dex' && resourceState.kind==='pokemon' && state.dexSearching) {
+      state.dexSearching=false;
+      document.querySelector('#dex-search')?.blur();
+      renderDexSearch();
+      return true;
+    }
+  }
+  if (state.page==='teams' && teamPage.handleBack()) return true;
+  while (navHistory.length) {
+    const previous=navHistory.pop();
+    if (sameViewSnapshot(previous,viewSnapshot())) continue;
+    if (restoreViewSnapshot(previous)) return true;
+  }
+  return false;
+}
+window.__vgcHandleBack=()=>handleGlobalBack();
+if (!isAndroidShell) {
+  window.addEventListener('popstate',()=>{handleGlobalBack({fromPopstate:true});});
+}
+
 function render() {
   if (state.page==='usage' && data && !anyUsageBoardAvailable()) state.page='dex';
   renderHeaderTeamBar();
@@ -2639,6 +2732,7 @@ function renderDexSearch() {
 
 function selectDex(id) {
   if (id!==state.dexId) {
+    pushNavHistory();
     collapsedStats.clear();
     moveSort['dex-stat-moves']={key:'',order:0};
   }
@@ -2653,6 +2747,7 @@ function selectDex(id) {
 }
 
 function openDexStats(id,context) {
+  if (state.page!=='dex' || resourceState.kind!=='pokemon' || state.dexId!==id || !state.dexStats) pushNavHistory();
   if (id!==state.dexId) {
     collapsedStats.clear();
     moveSort['dex-stat-moves']={key:'',order:0};
@@ -2803,6 +2898,7 @@ document.addEventListener('click', event => {
   }
   if (d.page) {
     closeHeaderTeamMenu();
+    if (d.page!==state.page) pushNavHistory();
     headerTeamState.calcSelectedSlot=null;
     state.page=d.page;
     if (d.page==='teams' && data) teamPage.showList();
@@ -2824,6 +2920,7 @@ document.addEventListener('click', event => {
     const selectedId=headerTeamState.selectedId;
     if (!selectedId || !teamPage.getTeam(selectedId)) return;
     if (d.headerTeamAction==='view') {
+      if (state.page!=='teams' || teamPage.viewTeamId()!==selectedId) pushNavHistory();
       state.page='teams';
       teamPage.openTeam(selectedId);
       render();
@@ -2858,6 +2955,7 @@ document.addEventListener('click', event => {
   if (d.dexKind && Object.hasOwn(dexKinds,d.dexKind)) {
     dexKindPicker.close();
     if (d.dexKind!==resourceState.kind) {
+      pushNavHistory();
       resourceState.kind=d.dexKind;
       allDexExpanded=false;
       state.dexSearching=d.dexKind==='pokemon' && Boolean(fold(state.dexQuery));
@@ -2872,6 +2970,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.allSpecies && data.species[d.allSpecies]) {
+    if (state.page!=='dex' || resourceState.kind!=='pokemon' || state.dexId!==d.allSpecies || state.dexStats) pushNavHistory();
     collapsedStats.clear();
     moveSort['dex-stat-moves']={key:'',order:0};
     resourceState.kind='pokemon';
@@ -2884,7 +2983,7 @@ document.addEventListener('click', event => {
     const draft=state.sides[0];
     const {id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin}=draft;
     const notice=teamMemberEditor.save({id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin});
-    if (notice) {editor.close();teamNotice(notice);}
+    if (notice!==false) {editor.close();if (typeof notice==='string' && notice) teamNotice(notice);}
     return;
   }
   if (state.page==='teams' && app.contains(button) && teamPage.click(button)) return;
@@ -2910,6 +3009,7 @@ document.addEventListener('click', event => {
   }
   if (d.resourceSpecies && data.species[d.resourceSpecies]) {
     dexResourceDetail.close();
+    if (state.page!=='dex' || resourceState.kind!=='pokemon' || state.dexId!==d.resourceSpecies || state.dexStats) pushNavHistory();
     collapsedStats.clear();
     moveSort['dex-stat-moves']={key:'',order:0};
     resourceState.kind='pokemon';
@@ -2987,7 +3087,7 @@ document.addEventListener('click', event => {
   if (d.poolSort) {
     const {poolSort:key,sortTarget:target}=d;
     const sort=moveSort[target];
-    sort.order=nextSortOrder(sort,key,1);
+    sort.order=nextSortOrder(sort,key,-1);
     sort.key=key;
     if (target==='dex-stat-moves') {
       document.querySelector('#dex-statistics').innerHTML=dexStatistics();
@@ -3022,6 +3122,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.dexStats!==undefined) {
+    if (!state.dexStats) pushNavHistory();
     state.dexStats=!state.dexStats;
     document.querySelector('#dex-detail').innerHTML=dexDetail();
     document.querySelector('[data-dex-stats]').focus({preventScroll:true});
@@ -3034,6 +3135,7 @@ document.addEventListener('click', event => {
     const i=Number(d.send);
     if (!allowedCalcForm(data.species[state.dexId])) {state.scope='national';refreshEngineContext();}
     if (!allowedCalcForm(data.species[state.dexId])) return;
+    if (state.page!=='calc') pushNavHistory();
     state.sides[i]=newSide(state.dexId);
     updateAutomaticEnvironment(i);
     state.page='calc'; render(); window.scrollTo(0,0);

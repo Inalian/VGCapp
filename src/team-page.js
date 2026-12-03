@@ -1,3 +1,4 @@
+import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
 import {championTeam, defaultTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
 import {loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam} from './showdown-teams.js';
@@ -19,9 +20,10 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     if (Array.isArray(saved)) teams=saved.filter(team=>typeof team?.id==='string' && typeof team.name==='string' && Array.isArray(team.members));
   } catch { /* The page can still open without a previous saved roster. */ }
   let screen='list', activeId='';
-  let draft, browseRequest, browseResults, preview;
+  let draft, browseRequest, browseResults, preview, pendingActionTeam;
   let browseMode='doubles';
   let browseLimit=browsePageSize;
+  const showcaseForms=new Map();
   const browseObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     if (entries.some(row=>row.isIntersecting && row.target.isConnected)) loadMoreTeams();
   },{root:dialog,rootMargin:'0px 0px 48px 0px'}):null;
@@ -56,10 +58,15 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     return update({id:crypto.randomUUID(),name:teamName,members:[]},fields);
   }
 
-  function nav(view,id=activeId) {
+  function setView(view,id='') {
     draft=undefined;
     screen=view;
     activeId=id;
+    showcaseForms.clear();
+  }
+
+  function nav(view,id=activeId) {
+    setView(view,id);
     render();
   }
 
@@ -97,32 +104,67 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       }).join('') || '<p class="subtle">还没有队伍。</p>'}</div>`;
   }
 
+  function showcaseScope(team) {
+    return championTeam(dex(),team.members)?'champions':'national';
+  }
+
+  function showcaseOrigin(member,scope) {
+    const origin=member.formOrigin;
+    return origin && dex().battleForms?.[scope]?.[member.id]?.includes(origin.id)?origin:undefined;
+  }
+
+  function showcaseFormTarget(viewMember,scope) {
+    const d=dex();
+    const origin=showcaseOrigin(viewMember,scope);
+    return battleFormSwitchTarget({
+      forms:d.battleForms?.[scope],
+      requirements:d.battleFormRequirements?.[scope],
+      species:d.species,
+      current:viewMember,
+      origin,
+      available:id=>Boolean(d.species[id] && (scope==='national' || d.species[id].champions)),
+      itemAvailable:id=>Boolean(id && (scope==='champions'?d.champions.items[id]?.available:d.national.items[id])),
+    });
+  }
+
   function showcase(team,online=false) {
-    const roster=online?team.members.filter(Boolean):Array.from({length:teamSize},(_,slot)=>team.members[slot]);
-    const cards=roster.map((member,slot)=>{
-      if (!member) return addMemberButton(team,slot);
+    const scope=showcaseScope(team);
+    const keyPrefix=online?'preview':team.id;
+    const cards=[];
+    for (const [slot,baseMember] of team.members.entries()) {
+      if (!baseMember) continue;
+      const member=showcaseForms.get(`${keyPrefix}:${slot}`) || baseMember;
+      const targetId=showcaseFormTarget(member,scope);
       const nature=dex().natures[String(member.nature).toLowerCase()];
       const numbers=entry(member)?stats(member):{};
       const ability=term(resource('abilities',member.ability),'无特性');
       const item=term(resource('items',member.item),'无道具');
+      const box=targetId?'span':'div';
       const moves=member.moves.map(id=>{
         const move=resource('moves',id);
-        return `<div>${move?types({types:[move.type]}):''}${scrollText(term(move,id || '—'))}</div>`;
+        return `<${box}>${move?types({types:[move.type]}):''}${scrollText(term(move,id || '—'))}</${box}>`;
       });
       const values=teamAxes.map((axis,i)=>{
         const color=nature?.plus===axis?'nature-up':nature?.minus===axis?'nature-down':'';
         const points=member.points[axis] || 0;
-        return `<div class="team-stat"><span class="${color}">${statLabels[i]}</span><b>${numbers[axis] ?? '—'}</b><meter min="0" max="32" value="${points}" aria-label="${statLabels[i]}能力点数"></meter><small>${points}</small></div>`;
+        return `<${box} class="team-stat"><span class="${color}">${statLabels[i]}</span><b>${numbers[axis] ?? '—'}</b><meter min="0" max="32" value="${points}" aria-label="${statLabels[i]}能力点数"></meter><small>${points}</small></${box}>`;
       });
-      return `<article class="team-showcase-member"><div class="team-member-summary">
-        <div class="team-member-identity">${scrollText(label(member),'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></div>
-        <div class="team-member-effects">${gender(member,entry(member))}${scrollText(ability,'span',ability)}${scrollText(item)}</div></div>
-        <div class="team-member-details"><div class="team-move-grid" aria-label="招式">${moves.join('')}</div><div class="team-stat-grid" aria-label="能力">${values.join('')}</div></div></article>`;
-    });
+      const inner=`<${box} class="team-member-summary">
+        <${box} class="team-member-identity">${scrollText(label(member),'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></${box}>
+        <${box} class="team-member-effects">${gender(member,entry(member))}${scrollText(ability,'span',ability)}${scrollText(item)}</${box}></${box}>
+        <${box} class="team-member-details"><${box} class="team-move-grid" aria-label="招式">${moves.join('')}</${box}><${box} class="team-stat-grid" aria-label="能力">${values.join('')}</${box}></${box}>`;
+      if (targetId) {
+        const hint=escape(`点击切换形态为${name(dex().species[targetId])}`);
+        cards.push(`<button type="button" class="team-showcase-member team-form-switchable" data-team-form-switch="${slot}" aria-label="${escape(`切换${label(member)}形态为${name(dex().species[targetId])}`)}" title="${hint}">${inner}</button>`);
+      } else {
+        cards.push(`<article class="team-showcase-member">${inner}</article>`);
+      }
+    }
     const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`队伍码 ${team.code || '—'}`)}</small><small>${scrollText(`分享人 ${team.sharer || '—'}`)}</small></div>`:
       team.showdown?.author?`<div class="team-share-meta"><small>${scrollText(`上传者 ${team.showdown.author}`)}</small>${Number.isFinite(team.showdown.uploaded)?`<small>${scrollText(`上传 ${updatedTime.format(team.showdown.uploaded)}`)}</small>`:''}</div>`:'';
+    const hasMembers=team.members.some(Boolean);
     const actions=online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
-      `<div class="team-showcase-actions">${back}</div>`;
+      `<div class="team-showcase-actions">${back}<div class="team-showcase-tools"><button type="button" data-team-export ${hasMembers?'':'disabled'}>导出</button><button type="button" data-team-delete>删除</button></div></div>`;
     return `<section class="panel team-showcase"><div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
@@ -248,10 +290,11 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     notify(team.changed?`已导入队伍，已转换 ${team.changed} 个对战形态`:'已导入队伍');
   }
 
-  function confirmTeamAction(action) {
+  function confirmTeamAction(action,team) {
+    pendingActionTeam=team;
     const exporting=action==='export';
     showDialog(`${title(exporting?'导出队伍':'删除队伍')}
-      <p>${exporting?'将当前配置以 Showdown 格式复制到剪贴板？':`确定删除「${escape(draft.name)}」？`}</p>
+      <p>${exporting?'将当前配置以 Showdown 格式复制到剪贴板？':`确定删除「${escape(team.name)}」？`}</p>
       <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}
       <button type="button" data-team-${action}-confirm>${exporting?'复制':'删除'}</button></div>`, '[data-team-dialog-close]');
   }
@@ -324,9 +367,43 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
           draft.members[slot]=normalized.member;
           draft.badge=source(draft);
         }
-        return normalized.from?`已将${name(dex().species[normalized.from])}保存为${label(normalized.member)}${normalized.member.item?`，携带${term(resource('items',normalized.member.item))}`:''}`:'已保存宝可梦';
+        return normalized.from?`已将${name(dex().species[normalized.from])}保存为${label(normalized.member)}${normalized.member.item?`，携带${term(resource('items',normalized.member.item))}`:''}`:true;
       } catch(error) {notify(error.message,true);return false;}
     });
+  }
+
+  function toggleShowcaseForm(slot,online=false) {
+    const team=online?preview?.team:active();
+    const baseMember=team?.members?.[slot];
+    if (!team || !baseMember) return;
+    const scope=showcaseScope(team);
+    const keyPrefix=online?'preview':team.id;
+    const cacheKey=`${keyPrefix}:${slot}`;
+    const viewMember=showcaseForms.get(cacheKey) || baseMember;
+    const targetId=showcaseFormTarget(viewMember,scope);
+    if (!targetId) return;
+    const origin=showcaseOrigin(viewMember,scope);
+    const d=dex();
+    const next=switchBattleFormState({
+      forms:d.battleForms?.[scope],
+      current:viewMember,
+      origin,
+      targetId,
+      abilitiesFor:id=>{
+        const targetEntry=d.species[id];
+        return [...(targetEntry?.abilities || []),...((scope==='national' && targetEntry?.national?.abilities) || [])];
+      },
+    });
+    if (next.id===baseMember.id && !next.formOrigin) showcaseForms.delete(cacheKey);
+    else showcaseForms.set(cacheKey,{...baseMember,...next});
+    if (online) {
+      const scroll=dialog.scrollTop;
+      showDialog(showcase(preview.team,true),`[data-team-form-switch="${slot}"]`);
+      dialog.scrollTop=scroll;
+    } else {
+      render();
+      root.querySelector(`[data-team-form-switch="${slot}"]`)?.focus({preventScroll:true});
+    }
   }
 
   function click(button) {
@@ -336,6 +413,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
         notify('请先保存或取消当前队伍的编辑');
         return true;
       }
+      const actionTarget=()=>draft || (screen==='show'?active():undefined);
       if (d.teamBack!==undefined) showList();
       else if (d.teamAddMenu!==undefined) openAddMenu();
       else if (d.teamOpen) nav('show',d.teamOpen);
@@ -344,8 +422,15 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
         confirmSharedEdit(team,()=>startEditing(team));
       }
       else if (d.teamCancel!==undefined) {draft=undefined;render();}
-      else if (d.teamExport!==undefined && draft?.members.some(Boolean)) confirmTeamAction('export');
-      else if (d.teamDelete!==undefined && draft) confirmTeamAction('delete');
+      else if (d.teamExport!==undefined) {
+        const target=actionTarget();
+        if (target?.members.some(Boolean)) confirmTeamAction('export',target);
+      }
+      else if (d.teamDelete!==undefined) {
+        const target=actionTarget();
+        if (target) confirmTeamAction('delete',target);
+      }
+      else if (d.teamFormSwitch!==undefined && screen==='show') toggleShowcaseForm(Number(d.teamFormSwitch),false);
       else if (d.teamAdd!==undefined) {
         const slot=Number(d.teamAdd);
         const team=draft?.id===d.teamId?draft:teams.find(row=>row.id===d.teamId);
@@ -402,10 +487,14 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     browseRequest=browseResults=preview=undefined;
     browseMode='doubles';
     browseLimit=browsePageSize;
+    for (const key of showcaseForms.keys()) {
+      if (key.startsWith('preview:')) showcaseForms.delete(key);
+    }
   }
 
   dialog.addEventListener('close',()=>{
     if (dialog.open) return;
+    pendingActionTeam=undefined;
     resetBrowse();
     dialog.replaceChildren();
   });
@@ -420,15 +509,22 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       const now=new Date();
       startEditing({id:crypto.randomUUID(),name:defaultTeamName(now,teams.map(team=>team.name)),members:[],updated:now.getTime()},{selectName:true});
     } else if (d.teamText!==undefined) openTextImport();
-    else if (d.teamExportConfirm!==undefined && draft) void copyTeam(button,()=>exportShowdownTeam(dex(),draft.members.filter(Boolean)),true);
-    else if (d.teamDeleteConfirm!==undefined && draft) {
+    else if (d.teamExportConfirm!==undefined && pendingActionTeam) {
+      const target=pendingActionTeam;
+      void copyTeam(button,()=>exportShowdownTeam(dex(),target.members.filter(Boolean)),true);
+    }
+    else if (d.teamDeleteConfirm!==undefined && pendingActionTeam) {
       try {
-        save(teams.filter(team=>team.id!==draft.id));
+        const targetId=pendingActionTeam.id;
+        const deletingDraft=draft?.id===targetId;
+        save(teams.filter(team=>team.id!==targetId));
+        if (deletingDraft) draft=undefined;
         dialog.close();
         showList();
         notify('已删除队伍');
       } catch(error) {dialog.querySelector('[role="status"]').textContent=error.message;}
     }
+    else if (d.teamFormSwitch!==undefined && preview) toggleShowcaseForm(Number(d.teamFormSwitch),true);
     else if (d.teamBrowse!==undefined) void browse();
     else if (d.teamBrowseMode!==undefined) {
       browseMode=browseMode==='doubles'?'singles':'doubles';
@@ -473,5 +569,28 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     } catch(error) {form.querySelector('[role="status"]').textContent=error.message;}
   });
 
-  return {render,showList,click,getTeams:()=>[...teams].sort((a,b)=>b.updated-a.updated),getTeam:id=>teams.find(team=>team.id===id),openTeam:id=>nav('show',id)};
+  function handleBack() {
+    const sharedDialog=root.querySelector('.team-shared-edit[open]');
+    if (sharedDialog) {sharedDialog.close('cancel');return true;}
+    if (dialog.open) {
+      if (preview) {
+        const {id,scroll}=preview;
+        preview=undefined;
+        for (const key of showcaseForms.keys()) {
+          if (key.startsWith('preview:')) showcaseForms.delete(key);
+        }
+        showBrowseList(`[data-team-browse-row="${id}"]`,scroll);
+        return true;
+      }
+      dialog.close();
+      return true;
+    }
+    if (screen==='show' && active()) {showList();return true;}
+    if (draft) {draft=undefined;render();return true;}
+    return false;
+  }
+
+  return {render,showList,click,setView,handleBack,isShowcase:()=>screen==='show' && Boolean(active()),
+    isEditing:()=>Boolean(draft),viewTeamId:()=>screen==='show' && active()?active().id:'',
+    getTeams:()=>[...teams].sort((a,b)=>b.updated-a.updated),getTeam:id=>teams.find(team=>team.id===id),openTeam:id=>nav('show',id)};
 }
