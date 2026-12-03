@@ -3707,6 +3707,7 @@ try {
     cached.fieldRules=bundled.fieldRules;
     cached.legacyMechanics=bundled.legacyMechanics;
     cached.investmentLimits=bundled.investmentLimits;
+    if (bundled.teamsCode) cached.teamsCode=bundled.teamsCode;
     for (const dex of ['champions','national']) for (const table of ['moves','abilities']) {
       for (const [id,row] of Object.entries(bundled[dex][table])) {
         if (row.nonstandard && cached[dex]?.[table]?.[id]) cached[dex][table][id].nonstandard=row.nonstandard;

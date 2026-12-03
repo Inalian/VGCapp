@@ -1,39 +1,25 @@
 import {statsId} from './battle-data.js';
 import {investmentLimits,validInvestment} from './investment.js';
 import {startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
+import {getShowdownTeams} from './showdown-teams-codec.js';
 import {moveSlotCount} from './pokemon-settings.js';
 
 const championsFormat=/^gen[0-9]+champions[a-z0-9]*$/;
 
-function packedStats(field,defaultValue) {
-  const values=field.split(',');
-  return Object.fromEntries(teamAxes.map((axis,index)=>[axis,values[index]?Number(values[index]):defaultValue]));
-}
-
-function unpackTeam(packed) {
-  if (typeof packed!=='string' || !packed || packed.length>30000) return [];
-  const members=packed.split(']');
-  if (members.length>teamSize || members.some(member=>member.split('|').length!==12)) return [];
-  return members.map(member=>{
-    const [name,species,item,ability,moves,nature,evs,gender,ivs,,level,misc]=member.split('|');
-    return {name,species:species || name,item,ability,moves:moves?moves.split(','):[],nature:nature || 'Serious',
-      evs:packedStats(evs,0),gender,ivs:ivs?packedStats(ivs,31):undefined,level:level?Number(level):50,
-      teraType:misc.split(',')[5] || undefined};
-  });
-}
-
-export async function loadShowdownTeams(get,format) {
+export async function loadShowdownTeams(get,format,snapshot) {
   if (!championsFormat.test(format)) throw Error('无法识别冠军赛制。');
   const response=await get(`showdown-teams/${format}.json`);
   if (!response.ok) throw Error('Showdown 公开队伍暂时无法读取。');
   // Showdown prefixes the response with a bracket to prevent cross-site JSON interpretation.
   const result=JSON.parse((await response.text()).replace(/^\]/,''));
   if (!Array.isArray(result?.result)) throw Error('Showdown 队伍列表格式有误。');
+  const showdownTeams=getShowdownTeams(snapshot);
   const teams=new Map();
   for (const row of result.result) {
     if (row?.format!==format || row.private || !/^\d+$/.test(String(row.teamid))) continue;
-    const sets=unpackTeam(row.team);
-    if (!sets.length) continue;
+    if (typeof row.team!=='string' || !row.team || row.team.length>30000) continue;
+    const sets=showdownTeams.unpack(row.team);
+    if (!sets?.length || sets.length>teamSize) continue;
     const id=String(row.teamid);
     const name=(typeof row.title==='string' && row.title.trim() || `未命名队伍 ${id}`).slice(0,teamNameLimit);
     teams.set(id,{id,format,sets,name,author:statsId(row.ownerid),uploaded:typeof row.date==='string'?Date.parse(row.date):NaN});

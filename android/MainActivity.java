@@ -126,7 +126,7 @@ public class MainActivity extends Activity {
             String revision = path.substring("/upstream/pokeapi/".length(), path.lastIndexOf('/'));
             return "https://raw.githubusercontent.com/PokeAPI/pokeapi/" + revision + "/data/v2/csv" + path.substring(path.lastIndexOf('/'));
         }
-        if (path.matches("/upstream/showdown/[0-9a-f]{40}/(config/formats|sim/(dex-formats|team-validator)|data/aliases|data/tags|data/(mods/[a-z0-9]+/|text/(zh-cn/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\\.ts")) {
+        if (path.matches("/upstream/showdown/[0-9a-f]{40}/(config/formats|sim/(dex-formats|team-validator|teams)|data/aliases|data/tags|data/(mods/[a-z0-9]+/|text/(zh-cn/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\\.ts")) {
             return "https://raw.githubusercontent.com/smogon/pokemon-showdown/" + path.substring("/upstream/showdown/".length());
         }
         if (path.equals("/upstream/stats/") || path.matches("/upstream/stats/20[0-9]{2}-(0[1-9]|1[0-2])/chaos/(gen[0-9]+champions[a-z0-9]+|gen9nationaldex(doubles)?)-1630\\.json")) {

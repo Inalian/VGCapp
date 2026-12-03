@@ -222,7 +222,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       const {loadChampionRankedFormats}=await import('./upstream.js');
       const formats=Object.entries(await loadChampionRankedFormats(get,dex()?.formats));
       const ladders=Promise.allSettled(formats.map(([,format])=>format.ladder?loadShowdownLadder(get,format.id):undefined));
-      const teams=await Promise.allSettled(formats.map(([,format])=>loadShowdownTeams(get,format.id)));
+      const teams=await Promise.allSettled(formats.map(([,format])=>loadShowdownTeams(get,format.id,dex())));
       if (browseRequest!==controller || !dialog.open) return;
       browseResults=Object.fromEntries(formats.map(([mode,format],index)=>[mode,{format,
         teams:teams[index].value,failed:teams[index].status==='rejected'}]));

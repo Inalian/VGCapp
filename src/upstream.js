@@ -1,10 +1,12 @@
 import {parse} from '@babel/parser';
 import {investmentLimits,validInvestment} from './investment.js';
 import {csvRows, effectTranslation, formName, gameDescriptions, normalizeSpeciesName, translatedForms, translatedNames} from './localization.js';
+import {instantiateShowdownTeams} from './showdown-teams-codec.js';
+import {compileShowdownTeamsSource} from './showdown-teams-compiler.js';
 import {usageForFormat,validUsage} from './usage-cache.js';
 
 export const snapshotSchema = 2;
-const editionData = 9;
+const editionData = 10;
 
 export function readChampionLimits(formats,validator) {
   const total=Number(/format\.mod\.startsWith\(['"]champions['"]\)\s*\)\s*\{\s*this\.evLimit\s*=\s*(\d+)/.exec(formats)?.[1]);
@@ -632,10 +634,21 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   }));
   const nationalFormats=findNationalFormats('Gen 9','gen9');
   const championNationalFormats=findNationalFormats('Gen 9 Champions','champions');
-  if (previous?.schema===snapshotSchema && previous.commit===commit && previous.editionData===editionData) return previous;
+  if (previous?.schema===snapshotSchema && previous.commit===commit && previous.editionData===editionData && previous.teamsCode) return previous;
   const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.battleOptions?.evTotal;
-  const [formatSource='',validatorSource='']=hasRuleData?[]:await Promise.all(['dex-formats','team-validator']
-    .map(async name=>file(get,`${root}/sim/${name}.ts`).then(response=>response.text()).catch(()=>'')));
+  const hasTeamsCode=previous?.commit===commit && Boolean(previous?.teamsCode);
+  const [formatSource='',validatorSource='',teamsSource='']=await Promise.all([
+    ...(hasRuleData?['','']:['dex-formats','team-validator'].map(async name=>file(get,`${root}/sim/${name}.ts`).then(response=>response.text()).catch(()=>''))),
+    hasTeamsCode?'':file(get,`${root}/sim/teams.ts`,true).then(response=>response?.text() || '').catch(()=>''),
+  ]);
+  let teamsCode=previous?.teamsCode;
+  if (teamsSource) {
+    try {
+      const compiled=compileShowdownTeamsSource(teamsSource);
+      instantiateShowdownTeams(compiled);
+      teamsCode=compiled;
+    } catch { /* Keep previous Showdown Teams parser if upstream changes incompatibly. */ }
+  }
   const detectedLimits=previous?.commit===commit && previous?.investmentLimits?.champions || readChampionLimits(formatSource,validatorSource);
   const limits=detectedLimits?{champions:detectedLimits}:previous?.investmentLimits;
   progress('正在合并 Champions 与全国图鉴……');
@@ -738,6 +751,7 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const battleOptions=readBattleOptions(base.species,formatSource);
   battleOptions.evTotal ??= previous?.battleOptions?.evTotal;
   const next={...previous,schema:snapshotSchema,editionData,historical,battleForms,battleFormRequirements:formRequirements,investmentLimits:limits,battleOptions,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),
+    ...(teamsCode?{teamsCode}:{}),
     updated:new Date().toISOString(),commit,formats,nationalFormats,championNationalFormats,fieldRules,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(champions,descriptions,chinese,termNames,gameText,true),natures};
   if (supplement) {

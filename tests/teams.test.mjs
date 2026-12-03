@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {championTeam,defaultTeamName,encodeTeamCode,exportShowdownTeam,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
+import {compileShowdownTeamsSource} from '../src/showdown-teams-compiler.js';
+import {instantiateShowdownTeams} from '../src/showdown-teams-codec.js';
 import {loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam} from '../src/showdown-teams.js';
 import {loadChampionRankedFormats} from '../src/upstream.js';
 
@@ -92,4 +94,42 @@ test('public teams use the active in-game rules and retain uploader metadata and
   assert.equal(members[0].points.spa,32);
   assert.equal(members[0].gender,'F');
   assert.equal(members[0].nickname,undefined);
+});
+
+test('Showdown sim/teams.ts compiler handles packed imports, Chinese lookups, and extra Showdown metadata',()=>{
+  const sampleTs=`
+    import {Dex, toID} from './dex';
+    interface ExportOptions { removeNicknames?: boolean; }
+    export const Teams = new class Teams {
+      pack(team: any[] | null): string { return ''; }
+      unpack(buf: string): any[] | null { return [{ name: 'A', species: buf, item: '', ability: '', moves: [], nature: '', gender: '', evs: { hp:0,atk:0,def:0,spa:0,spd:0,spe:0 }, ivs: { hp:31,atk:31,def:31,spa:31,spd:31,spe:31 }, level: 50 }]; }
+      packName(this: void, name?: string | null) { return (name || '') as string; }
+      export(team: any[], options?: ExportOptions) { return team.map(s => this.packName(s.species)!).join('\\n'); }
+      import(buffer: string, aggressive?: boolean) { return this.unpack(buffer.trim()); }
+    };
+    export default Teams;
+  `;
+  const compiled=compileShowdownTeamsSource(sampleTs);
+  const customTeams=instantiateShowdownTeams(compiled,snapshot);
+  assert.equal(customTeams.export(customTeams.import('Pikachu'),{removeNicknames:true}),'Pikachu');
+
+  const packedImport=parseShowdownTeam(snapshot,'Flower|VenusaurMega|Venusaurite|ThickFat|Protect|Modest|12,,,32,,2|F||||');
+  assert.equal(packedImport[0].id,'venusaurmega');
+  assert.equal(packedImport[0].item,'venusaurite');
+  assert.equal(packedImport[0].ability,'thickfat');
+  assert.equal(packedImport[0].points.spa,32);
+
+  const richInput='皮卡丘 (F) @ 电气球\nTrait: 静电\nLevel: 50\nShiny: Yes\nPokeball: Cherish Ball\nSPs: 32 SpA / 32 Spe / 2 HP\nTimid Nature\n- 十万伏特\n- 守住';
+  const rich=parseShowdownTeam(snapshot,richInput);
+  assert.equal(rich[0].id,'pikachu');
+  assert.equal(rich[0].item,'lightball');
+  assert.equal(rich[0].ability,'static');
+  assert.equal(rich[0].shiny,true);
+  assert.equal(rich[0].pokeball,'Cherish Ball');
+  assert.equal(rich[0].points.spa,32);
+  const reexported=exportShowdownTeam(snapshot,rich);
+  assert.match(reexported,/Shiny: Yes/);
+  assert.match(reexported,/Pokeball: Cherish Ball/);
+  assert.deepEqual(parseShowdownTeam(snapshot,reexported),rich);
+  assert.throws(()=>parseShowdownTeam(snapshot,'Pikachu\nSPs: 252 SpA\n- Protect'),/上限/);
 });

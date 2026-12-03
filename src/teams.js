@@ -1,11 +1,11 @@
 import {statsId} from './battle-data.js';
 import {investmentLimits,validInvestment} from './investment.js';
 import {championConfiguration,moveSlotCount} from './pokemon-settings.js';
+import {getShowdownTeams} from './showdown-teams-codec.js';
 
 export const teamSize = 6;
 export const teamNameLimit = 64;
 export const teamAxes = ['hp','atk','def','spa','spd','spe'];
-const statNames = ['HP','Atk','Def','SpA','SpD','Spe'];
 const zeros = () => Object.fromEntries(teamAxes.map(axis=>[axis,0]));
 
 export function defaultTeamName(date = new Date(), existingNames = []) {
@@ -78,62 +78,68 @@ export function championTeam(snapshot,members) {
   });
 }
 
-function importedStats(text,defaults,maximum) {
-  const stats={...defaults};
-  const seen=new Set();
-  for (const part of text.split('/')) {
-    const match=/^\s*(\d{1,3})\s+(HP|Atk|Def|SpA|SpD|Spe)\s*$/i.exec(part);
-    const axis=match && teamAxes[statNames.findIndex(name=>name.toLowerCase()===match[2].toLowerCase())];
-    if (!axis || seen.has(axis) || +match[1]>maximum) throw Error(`无法识别能力值：${part.trim()}`);
-    stats[axis]=+match[1];
-    seen.add(axis);
+function blockPointFlags(text) {
+  const flags=[];
+  let inBlock=false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line=raw.trim();
+    if (!line || line==='---') inBlock=false;
+    else if (line.startsWith('===')) continue;
+    else if (!inBlock) {inBlock=true;flags.push(/^SPs:/i.test(line));}
+    else if (/^SPs:/i.test(line)) flags[flags.length-1]=true;
   }
-  return stats;
+  return flags;
 }
 
 export function parseShowdownTeam(snapshot,text) {
-  const blocks=text.trim().replace(/^=== [^\r\n]+ ===\s*/, '').split(/\r?\n\s*\r?\n/).filter(Boolean);
-  if (!blocks.length || blocks.length>teamSize) throw Error('请粘贴包含 1–6 只宝可梦的 Showdown 配置。');
+  const source=String(text || '').trim();
+  const pointsBlocks=blockPointFlags(source);
+  const normalized=source.replace(/^(\s*)SPs:/gmi,'$1EVs:');
+  const sets=source?getShowdownTeams(snapshot).import(normalized):null;
+  if (!sets?.length || sets.length>teamSize) throw Error('请粘贴包含 1–6 只宝可梦的 Showdown 配置。');
   const lookup=(value,table,label)=>{
-    const id=statsId(value);
-    if (Object.hasOwn(table,id)) return id;
-    const localized=Object.keys(table).find(key=>table[key]?.zh===value);
+    const key=statsId(value);
+    if (Object.hasOwn(table,key)) return key;
+    const raw=String(value ?? '').trim();
+    const localized=Object.keys(table).find(entry=>table[entry]?.zh===raw);
     if (localized) return localized;
     throw Error(`无法识别${label}：${value}`);
   };
   const dex=Object.fromEntries(['items','abilities','moves'].map(key=>[key,{...snapshot.national[key],...snapshot.champions[key]}]));
-  return blocks.map(block=>{
-    const [header,...lines]=block.split(/\r?\n/).map(line=>line.trim());
-    const [description,item='']=header.split(/\s+@\s+/);
-    const gender=/\s+\(([MF])\)$/.exec(description);
-    const namedSet=description.slice(0,gender?.index ?? description.length);
-    const nickname=/^(.*?)\s+\(([^()]+)\)$/.exec(namedSet);
-    const id=lookup(nickname?.[2] || namedSet,snapshot.species,'宝可梦');
-    const member=teamMember(snapshot,id,{gender:gender?.[1],item:item?lookup(item,dex.items,'道具'):'',extras:[]});
-    const moves=[];
-    let investment, usingPoints;
-    for (const line of lines) {
-      if (/^[-~]\s*/.test(line)) moves.push(lookup(line.replace(/^[-~]\s*/,''),dex.moves,'招式'));
-      else if (/^Ability:/i.test(line)) member.ability=lookup(line.slice(8).trim(),dex.abilities,'特性');
-      else if (/^Level:/i.test(line)) {
-        const level=Number(line.slice(6).trim());
-        if (!Number.isInteger(level) || level<1 || level>100) throw Error(`等级无效：${line}`);
-        member.level=level;
-      } else if (/^(?:EVs|SPs):/i.test(line)) {
-        usingPoints=/^SPs:/i.test(line);
-        investment=importedStats(line.slice(4),zeros(),usingPoints?32:252);
-      } else if (/^IVs:/i.test(line)) member.ivs=importedStats(line.slice(4),Object.fromEntries(teamAxes.map(axis=>[axis,31])),31);
-      else if (/^Tera Type:/i.test(line)) member.teraType=line.slice(10).trim();
-      else if (/ Nature$/i.test(line)) member.nature=snapshot.natures[lookup(line.slice(0,-7).trim(),snapshot.natures,'性格')].name;
-      else if (line) member.extras.push(line);
-    }
-    if (moves.length>moveSlotCount || new Set(moves).size!==moves.length) throw Error('每只宝可梦最多 4 个招式，且招式不能重复。');
+  return sets.map((set,index)=>{
+    const id=lookup(set.species || set.name,snapshot.species,'宝可梦');
+    const level=set.level ?? 50;
+    if (!Number.isInteger(level) || level<1 || level>100) throw Error(`等级无效：${set.level}`);
+    const hasCustomIVs=Boolean(set.ivs && teamAxes.some(axis=>set.ivs[axis]!==31));
+    const member=teamMember(snapshot,id,{
+      ...(set.gender?{gender:set.gender}:{}),
+      item:set.item?lookup(set.item,dex.items,'道具'):'',
+      level,
+      ...(set.teraType?{teraType:set.teraType}:{}),
+      ...(hasCustomIVs?{ivs:Object.fromEntries(teamAxes.map(axis=>[axis,set.ivs[axis] ?? 31]))}:{}),
+      ...(set.shiny?{shiny:true}:{}),
+      ...(set.happiness!==undefined?{happiness:set.happiness}:{}),
+      ...(set.pokeball?{pokeball:set.pokeball}:{}),
+      ...(set.hpType?{hpType:set.hpType}:{}),
+      ...(set.dynamaxLevel!==undefined?{dynamaxLevel:set.dynamaxLevel}:{}),
+      ...(set.gigantamax?{gigantamax:true}:{}),
+      extras:[],
+    });
+    if (set.ability) member.ability=lookup(set.ability,dex.abilities,'特性');
+    if (set.nature) member.nature=snapshot.natures[lookup(set.nature,snapshot.natures,'性格')].name;
+    if (set.moves.length>moveSlotCount) throw Error('每只宝可梦最多 4 个招式，且招式不能重复。');
+    const moves=set.moves.filter(Boolean).map(move=>lookup(move,dex.moves,'招式'));
+    if (new Set(moves).size!==moves.length) throw Error('每只宝可梦最多 4 个招式，且招式不能重复。');
     member.moves=Array.from({length:moveSlotCount},(_,i)=>moves[i] || '');
-    if (investment) {
-      if (validInvestment(Object.values(investment),investmentLimits(snapshot,'champions')) &&
-          (usingPoints || !member.teraType && !member.ivs)) member.points=investment;
+    const values=teamAxes.map(axis=>set.evs?.[axis] ?? 0);
+    if (values.some(value=>!Number.isInteger(value) || value<0)) throw Error('无法识别能力值。');
+    if (values.some(value=>value>0)) {
+      const investment=Object.fromEntries(teamAxes.map((axis,i)=>[axis,values[i]]));
+      const usingPoints=Boolean(pointsBlocks[index]);
+      if (validInvestment(values,investmentLimits(snapshot,'champions')) &&
+          (usingPoints || !member.teraType && !hasCustomIVs)) member.points=investment;
       else {
-        if (usingPoints || !validInvestment(Object.values(investment),investmentLimits(snapshot,'gen9'))) throw Error('队伍能力值超过上限。');
+        if (usingPoints || !validInvestment(values,investmentLimits(snapshot,'gen9'))) throw Error('队伍能力值超过上限。');
         member.evs=investment;
         let room=investmentLimits(snapshot,'champions').total;
         for (const axis of [...teamAxes].sort((a,b)=>investment[b]-investment[a])) {
@@ -148,17 +154,28 @@ export function parseShowdownTeam(snapshot,text) {
 }
 
 export function exportShowdownTeam(snapshot,members) {
-  const name=(table,id)=>snapshot.champions[table][id]?.name || snapshot.national[table][id]?.name || id;
-  const stats=(values,base)=>teamAxes.flatMap((axis,index)=>values?.[axis]!==undefined && values[axis]!==base?[`${values[axis]} ${statNames[index]}`]:[]).join(' / ');
-  return members.map(member=>{
-    const species=snapshot.species[member.id]?.name || member.id;
-    const header=species+
-      (/^[MF]$/.test(member.gender)?` (${member.gender})`:'')+(member.item?` @ ${name('items',member.item)}`:'');
-    const evs=stats(member.evs || member.points,0), ivs=stats(member.ivs,31);
-    return [header,member.ability && `Ability: ${name('abilities',member.ability)}`,`Level: ${member.level || 50}`,
-      member.teraType && `Tera Type: ${member.teraType}`,evs && `EVs: ${evs}`,member.nature && `${member.nature} Nature`,ivs && `IVs: ${ivs}`,
-      ...(member.extras || []),...member.moves.filter(Boolean).map(id=>`- ${name('moves',id)}`)].filter(Boolean).join('\n');
-  }).join('\n\n');
+  const effectName=(table,id)=>snapshot.champions[table][id]?.name || snapshot.national[table][id]?.name || id;
+  const teams=getShowdownTeams(snapshot);
+  const sets=members.map(member=>({
+    name:'',
+    species:snapshot.species[member.id]?.name || member.id,
+    item:member.item?effectName('items',member.item):'',
+    ability:member.ability?effectName('abilities',member.ability):'',
+    moves:(member.moves || []).filter(Boolean).map(id=>effectName('moves',id)),
+    nature:member.nature || '',
+    gender:/^[MF]$/.test(member.gender)?member.gender:'',
+    evs:member.evs || member.points,
+    ivs:member.ivs,
+    level:member.level || 50,
+    teraType:member.teraType,
+    shiny:member.shiny,
+    happiness:member.happiness,
+    pokeball:member.pokeball,
+    hpType:member.hpType,
+    dynamaxLevel:member.dynamaxLevel,
+    gigantamax:member.gigantamax,
+  }));
+  return teams.export(sets,{removeNicknames:true}).replace(/ +$/gm,'').trim();
 }
 
 export function encodeTeamCode(name,showdown,metadata={}) {
