@@ -1398,6 +1398,11 @@ function calculationResourceScope(table,id) {
   return id && !teamMemberEditor && !generation[table].get(id)?'unsupported':resourceScope(table,id);
 }
 
+function configurationEffectBadge(table,id) {
+  const scope=calculationResourceScope(table,id);
+  return scope==='unsupported'?badge('无效',`当前 ${calcChoices.rule[state.rule]} 引擎无法计算此${table==='items'?'道具':'特性'}`,'warn'):sourceBadge(scope);
+}
+
 function configurationAbility(entry,id) {
   return calcDex(entry).abilities[id] || data.national.abilities[id] || data.champions.abilities[id] ||
     (teamMemberEditor?undefined:generation.abilities.get(id));
@@ -1423,7 +1428,12 @@ function effectOptions(side,key) {
   if (key==='ability') {
     const entry=activeForm(side);
     const values=speciesOptions(side.id,'abilities',entry);
-    if (!teamMemberEditor && side.ability && !values.includes(side.ability)) values.push(side.ability);
+    if (!teamMemberEditor) {
+      for (const id of knownSpeciesOptions(side.id,'abilities',entry)) {
+        if (!values.includes(id) && !generation.abilities.get(id)) values.push(id);
+      }
+      if (side.ability && !values.includes(side.ability)) values.push(side.ability);
+    }
     return values.map(value=>{
       const row=configurationAbility(entry,value);
       return {value,label:term(row,value),englishName:row?.name,info:description(row),
@@ -1631,7 +1641,7 @@ function renderEffectChoices() {
   const options=effectOptions(side,key).filter(row=>!query || fold(`${row.label} ${row.englishName || ''}`).includes(query));
   effectChoices.innerHTML=options.map(({value,label,info,nature,disabled,rate})=>{
     const detail=nature?`<span class="nature-mod">${natureModifiers(nature,true)}</span>`:effectDetail(info);
-    const version=table?`<span class="pokemon-option-version">${sourceBadge(calculationResourceScope(table,value))}</span>`:'';
+    const version=table?`<span class="pokemon-option-version">${configurationEffectBadge(table,value)}</span>`:'';
     return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name">${scrollText(label,'','strong')}${showRate(rate,Boolean(table))}${version}</span>${detail}</button>`;
   }).join('') || '<p class="effect-empty">没有匹配的选项。</p>';
 }
@@ -1764,7 +1774,7 @@ function pokemonSettingsPanel(i) {
   const effectKeys=['ability','item','nature',...(options.showCondition?['condition']:[])];
   const effects=effectKeys.map(key=>{
     const table=key==='item'?'items':key==='ability'?'abilities':null;
-    const version=table && side[key]?sourceBadge(calculationResourceScope(table,side[key])):'';
+    const version=table && side[key]?configurationEffectBadge(table,side[key]):'';
     return `<button type="button" data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens">${scrollText(selectedEffect(side,key),'','strong')}${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${version}</span></button>`;
   });
   if (options.showTera) effects.push(calcChoiceButton('mechanic','teraType',{i}));
