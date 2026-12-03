@@ -63,11 +63,14 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     render();
   }
 
+  function addMemberButton(team,slot) {
+    return `<button type="button" class="team-empty-slot team-add-slot" data-team-add="${slot}" data-team-id="${escape(team.id)}" aria-label="添加第 ${slot+1} 只宝可梦">+</button>`;
+  }
+
   function memberGrid(team,editing) {
     const slots=Array.from({length:teamSize},(_,slot)=>{
       const member=team.members[slot];
-      if (!member) return editing?`<button type="button" class="team-empty-slot team-add-slot" data-team-add="${slot}" aria-label="添加第 ${slot+1} 只宝可梦">+</button>`:
-        '<div class="team-empty-slot" aria-hidden="true">—</div>';
+      if (!member) return addMemberButton(team,slot);
       return `<div class="team-member-tile"><button type="button" data-team-member="${slot}" data-team-id="${escape(team.id)}">${scrollText(label(member), 'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></button>${editing?`<button type="button" class="team-remove-member" data-team-remove-member="${slot}" aria-label="移除${escape(label(member))}">×</button>`:''}</div>`;
     });
     return `<div class="team-grid">${slots.join('')}</div>`;
@@ -95,7 +98,9 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   }
 
   function showcase(team,online=false) {
-    const cards=team.members.filter(Boolean).map(member=>{
+    const roster=online?team.members.filter(Boolean):Array.from({length:teamSize},(_,slot)=>team.members[slot]);
+    const cards=roster.map((member,slot)=>{
+      if (!member) return addMemberButton(team,slot);
       const nature=dex().natures[String(member.nature).toLowerCase()];
       const numbers=entry(member)?stats(member):{};
       const ability=term(resource('abilities',member.ability),'无特性');
@@ -341,7 +346,14 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       else if (d.teamCancel!==undefined) {draft=undefined;render();}
       else if (d.teamExport!==undefined && draft?.members.some(Boolean)) confirmTeamAction('export');
       else if (d.teamDelete!==undefined && draft) confirmTeamAction('delete');
-      else if (d.teamAdd!==undefined && draft && !draft.members[Number(d.teamAdd)]) editSlot(draft,Number(d.teamAdd));
+      else if (d.teamAdd!==undefined) {
+        const slot=Number(d.teamAdd);
+        const team=draft?.id===d.teamId?draft:teams.find(row=>row.id===d.teamId);
+        if (team && !team.members[slot]) {
+          if (team===draft) editSlot(team,slot);
+          else confirmSharedEdit(team,()=>editSlot(team,slot));
+        }
+      }
       else if (d.teamMember!==undefined) {
         if (screen!=='list') return true;
         const team=draft?.id===d.teamId?draft:teams.find(row=>row.id===d.teamId);

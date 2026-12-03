@@ -172,7 +172,7 @@ function resolvedEnvironment(key) {
 function environmentForSide(key,side) {
   const entry=data.species[side?.id];
   if (!entry) return;
-  const value=abilityEnvironment(key,calcDex(entry).abilities[side.ability]?.name || generation.abilities.get(side.ability)?.name,generation.num);
+  const value=abilityEnvironment(key,generation.abilities.get(side.ability)?.name,generation.num);
   return environmentValues(key,generation.num,state.mode).includes(value)?value:undefined;
 }
 
@@ -258,7 +258,7 @@ const types = (entry,tera=false) => entry.types.map(type => {
 const typeColumn = entry => `<span class="aligned-types">${entry?types(entry):''}</span>`;
 function calcShowdownContext() {
   const sources=state.rule==='gen9'?[['nationalFormats','nationalUsage']]:[['formats','usage']];
-  if (state.rule==='champions' && state.scope==='national') sources.unshift(['championNationalFormats','championNationalUsage']);
+  if (!teamMemberEditor && state.rule==='champions' && state.scope==='national') sources.unshift(['championNationalFormats','championNationalUsage']);
   let format;
   for (const [formats,reports] of sources) {
     const candidate=data?.[formats]?.[state.mode];
@@ -290,7 +290,7 @@ function effectivePreferredStats() {
   const available=availableCalcStatSources();
   return available.includes(state.preferredStats)?state.preferredStats:(available[0] || state.preferredStats);
 }
-const calcStats = side => (isChampionCalculator()?localChampionStats(side):undefined) || localShowdownStats(side);
+const calcStats = side => (teamMemberEditor || isChampionCalculator()?localChampionStats(side):undefined) || localShowdownStats(side);
 const statsForCalcSource = (side,source) => source==='champions'?localChampionStats(side):localShowdownStats(side);
 const recommendationStats = side => statsForCalcSource(side,effectivePreferredStats());
 const moveContext = () => `${state.rule}/${state.scope}/${state.mode}`;
@@ -316,16 +316,11 @@ const allowedCalcForm = (entry,scope=state.scope) => !!entry && (scope==='nation
 const calcEntry = id => {
   const entry=data.species[id];
   let result=entry;
-  if (teamMemberEditor) {
-    const national=state.scope==='national' || !entry.champions;
-    return {...entry,abilities:national?[...new Set([...entry.abilities,...(entry.national?.abilities || [])])]:entry.abilities,
-      pool:national?[...new Set([...entry.pool,...(entry.national?.pool || [])])]:entry.pool,
-      poolSource:national?'national':'champions'};
-  }
+  if (teamMemberEditor) return {...entry,poolSource:'national'};
   if (state.rule==='gen9') result={...entry,...(entry.national || generation.species.get(id)),poolSource:'national'};
   else if (!entry.champions && entry.national?.pool.length) result={...entry,pool:entry.national.pool,poolMethods:entry.national.poolMethods,poolSource:'national'};
   const abilities=Array.isArray(result.abilities)?result.abilities:Object.values(result.abilities || {}).map(statsId);
-  return {...result,abilities:abilities.filter(ability=>generation.abilities.get(ability))};
+  return {...result,abilities};
 };
 const genderLabels={M:['♂︎','雄性'],F:['♀︎','雌性'],N:['–','无性别']};
 function lockedGender(entry) {
@@ -339,10 +334,10 @@ function lockedGender(entry) {
 }
 const pokemonGender=(entry,gender)=>lockedGender(entry) || (gender==='F'?'F':'M');
 const calcMoveData = (entry,id) => {
-  if (teamMemberEditor) return data.champions.moves[id]?.available?data.champions.moves[id]:data.national.moves[id] || dexFor(entry).moves[id];
-  const move=generation.moves.get(id);
-  const localized=calcDex(entry).moves[id] || data.national.moves[id];
-  return move?{...localized,...move}:undefined;
+  const localized=(teamMemberEditor && resourceCatalog(data,'champions').moves[id]) ||
+    calcDex(entry).moves[id] || data.national.moves[id] || data.champions.moves[id];
+  const move=teamMemberEditor?undefined:generation.moves.get(id);
+  return move?{...localized,...move}:localized;
 };
 const sourceLabels = {champions:'冠军',national:'全国'};
 const poolVersions = {sv:'朱紫',bdsp:'晶钻',swsh:'剑盾',usum:'究日',oras:'宝石',b2w2:'黑白2',hgss:'心魂',...sourceLabels};
@@ -367,6 +362,7 @@ function badge(label,title,kind) {
 }
 
 function sourceBadge(scope, entry, unavailable=false) {
+  if (scope==='unsupported') return badge('暂不支持',`当前 ${calcChoices.rule[state.rule]} 引擎暂不支持`,'warn');
   const forms=data.battleForms?.[scope];
   const battleOnly=entry && (forms?Object.hasOwn(forms,statsId(entry.name)):entry.mega);
   const label=sourceLabels[scope];
@@ -423,7 +419,9 @@ function reconcileSides() {
       const entry = calcEntry(picked);
       const {zMoves,...stored}=saved;
       const maxOn=stored.maxOn ?? Boolean(stored.maxMode && !data.legacyMechanics?.crystals?.[stored.item]);
-      const side={...stored,id:picked,ability:entry.abilities.includes(saved.ability)?saved.ability:entry.abilities[0] || '',
+      const ability=knownSpeciesOptions(picked,'abilities',entry).includes(saved.ability)?saved.ability:
+        availablePokemonAbilities(picked,entry)[0] || entry.abilities[0] || '';
+      const side={...stored,id:picked,ability,
         gender:pokemonGender(entry,saved.gender),
         maxOn,teraOn:stored.teraOn ?? Boolean(stored.teraType && !maxOn),zOn:stored.zOn ?? Boolean(zMoves?.some(Boolean)),
         item:saved.item || '',
@@ -435,7 +433,7 @@ function reconcileSides() {
       delete side.hitCount;
       if (!side.moveOverrides) {
         const listed=commonMoves(side);
-        const pool=calcEntry(moveSetSpecies(side)).pool;
+        const pool=knownSpeciesOptions(moveSetSpecies(side),'pool',calcEntry(moveSetSpecies(side)));
         side.moveOverrides={[moveContext()]:Object.fromEntries((saved.moves || []).slice(0,moveSlotCount).flatMap((move,i)=>move && pool.includes(move) && move!==listed[i]?[[i,move]]:[]))};
       }
       refreshMoves(side);
@@ -469,19 +467,30 @@ function defaultPokemonEffects(id) {
   return {
     ability:highestUsage(stats?.abilityRates,value=>abilities.includes(value)) ?? abilities[0] ?? entry.abilities[0] ?? '',
     item:highestUsage(stats?.itemRates,value=>
-      (!entry.requiredItems.length || entry.requiredItems.includes(value)) && (!value || itemAvailableInScope(value))) ?? '',
+      (!entry.requiredItems.length || entry.requiredItems.includes(value)) && (!value || itemAvailableInScope(value))) ?? entry.requiredItems[0] ?? '',
   };
 }
 
-function commonMoves(side) {
-  const id=moveSetSpecies(side);
+function knownSpeciesOptions(id,field,entry=data.species[id]) {
   const species=data.species[id];
+  return [...new Set([...(entry[field] || []),...species[field],...(species.national?.[field] || [])])];
+}
+
+function speciesOptions(id,field,entry=calcEntry(id)) {
+  if (teamMemberEditor || state.scope==='national') return knownSpeciesOptions(id,field,entry);
+  const species=data.species[id];
+  const table=field==='pool'?'moves':field;
+  return species.champions?species[field].filter(value=>data.champions[table][value]?.available):[];
+}
+
+function commonMoves(side,includeUnavailable=false) {
+  const id=moveSetSpecies(side);
   const entry=calcEntry(id);
   const stats=calcStats({id});
-  const pool=state.scope==='national' && state.rule==='champions'?
-    [...new Set([...entry.pool,...(species.national?.pool || [])])]:entry.pool;
+  const pool=speciesOptions(id,'pool',entry);
+  if (includeUnavailable) for (const move of side.moves) if (move && !pool.includes(move)) pool.push(move);
   const moves=pool.flatMap(move=>{
-    if (state.scope==='champions' && (!species.champions || !species.pool.includes(move) || !data.champions.moves[move]?.available)) return [];
+    if (!includeUnavailable && !teamMemberEditor && !generation.moves.get(move)) return [];
     const row=calcMoveData(entry,move);
     return row?[[move,row]]:[];
   });
@@ -496,7 +505,9 @@ function refreshMoves(side, {retain=false,preserveUnavailable=false}={}) {
   }
   const overrides=currentMoveOverrides(side);
   if (retain) for (let i=0;i<moveSlotCount;i++) overrides[i]=side.moves[i] || '';
-  side.moves=fillMoveSlots(overrides,recommended,preserveUnavailable);
+  const known=new Set(knownSpeciesOptions(moveSetSpecies(side),'pool'));
+  const selected=Array.from({length:moveSlotCount},(_,slot)=>known.has(overrides[slot])?overrides[slot]:'');
+  side.moves=fillMoveSlots(selected,recommended,true);
   if (side.zOn && !resultMoveOptions(side).some(move=>move.z)) side.zOn=false;
 }
 
@@ -1111,7 +1122,7 @@ function pokemon(i) {
   const side = state.sides[i];
   const entry = activeForm(side);
   const dex = calcDex(entry);
-  const ability=dex.abilities[side.ability]?.name || generation.abilities.get(side.ability)?.name;
+  const ability=generation.abilities.get(side.ability)?.name;
   const max=dynamaxMode(side,entry);
   const args = {overrides:{name:entry.name, types:entry.types, baseStats:entry.baseStats, weightkg:entry.weightkg,
     abilities:{0:dex.abilities[entry.abilities[0]]?.name}, baseSpecies:data.species[entry.base]?.name},
@@ -1243,7 +1254,8 @@ function switchResultForm(i, id) {
   else delete side.formOrigin;
   const previousAbility=(origin?.id===id && origin.ability) || side.ability;
   side.id=id;
-  side.ability=target.abilities.includes(previousAbility)?previousAbility:target.abilities[0] || '';
+  side.ability=knownSpeciesOptions(id,'abilities',target).includes(previousAbility)?previousAbility:
+    availablePokemonAbilities(id,target)[0] || target.abilities[0] || '';
   renderCalc();
   app.querySelector(`[data-switch-result-form="${i}"]`)?.focus({preventScroll:true});
 }
@@ -1254,20 +1266,18 @@ function championItem(id) {
 }
 
 function calcItem(id) {
-  if (teamMemberEditor) return data.champions.items[id]?.available?data.champions.items[id]:data.national.items[id];
-  if (generation.num===0) return championItem(id);
+  const localized=resourceCatalog(data,'champions').items[id] || data.national.items[id];
+  if (teamMemberEditor) return localized;
   const item=generation.items.get(id);
-  return item?{...item,...data.national.items[id]}:undefined;
+  return item?{...localized,...item}:undefined;
 }
 
 function itemAvailableInScope(id) {
-  return Boolean(calcItem(id)) && (state.scope==='national' || Boolean(data.champions.items[id]?.available));
+  return Boolean(calcItem(id)) && (teamMemberEditor || state.scope==='national' || data.champions.items[id]?.available);
 }
 
 function availablePokemonAbilities(id,entry=calcEntry(id)) {
-  const species=data.species[id];
-  if (state.scope==='national' || !species.champions) return entry.abilities;
-  return entry.abilities.filter(id=>species.abilities.includes(id) && data.champions.abilities[id]?.available);
+  return speciesOptions(id,'abilities',entry).filter(value=>teamMemberEditor || generation.abilities.get(value));
 }
 
 const maxNames={max:'极巨化',gmax:'超极巨化'};
@@ -1302,10 +1312,11 @@ function activeTeraType(side,entry) {
 function configuredMove(side,entry,slot) {
   const id=side.moves[slot];
   const base=generation.moves.get(id);
-  if (!base) return {};
+  const local=calcMoveData(calcEntry(moveSetSpecies(side)),id);
+  if (!base) return local?{summary:local,unsupported:true}:{};
   const useMax=dynamaxMode(side,entry);
   const item=calcItem(side.item)?.name;
-  const ability=calcDex(entry).abilities[side.ability]?.name || generation.abilities.get(side.ability)?.name;
+  const ability=generation.abilities.get(side.ability)?.name;
   const range=moveHitRange(base);
   const hits=range?moveHitCount(side,id,range):undefined;
   const args={item,ability,isCrit:state.critical,hits,isStellarFirstUse:activeTeraType(side,entry)==='Stellar',...counterValues(side,'Move',id)};
@@ -1324,7 +1335,6 @@ function configuredMove(side,entry,slot) {
     } catch { /* A release may be missing the converted move. */ }
   }
   active ||= (side.zOn && !side.teraOn?z:undefined) || make({});
-  const local=calcMoveData(entry,id);
   const summary=active.name===base.name?local:{...data.national.moves[statsId(active.name)],name:active.name,
     type:active.type,category:active.category,basePower:active.bp};
   return {summary,active,z,hits:active.name===base.name?range:null};
@@ -1378,16 +1388,20 @@ function moveSummary(move,showStats=true,rate,version,showPriority=false) {
   return `<span class="move-title${showPriority?' with-priority':''}${isRate(rate)?' with-rate':''}${version?' with-version':''}"><span class="move-type">${types({types:[move.type || '未知']})}</span>${scrollText(term(move),'move-name','strong')}${priority}${metric('category','类别',showStats?categories[move.category] || '—':'—')}${metric('power','威力',showStats?move.basePower || '—':'—')}${metric('accuracy','命中',accuracy)}${version?sourceBadge(version):isRate(rate)?metric('rate','使用率',rateLabel(rate)):''}</span>`;
 }
 
-function moveButton(side,slot,move) {
-  return `<button class="effect-option move-button" data-calc-move="${slot}" data-side="${side}" aria-haspopup="dialog" aria-label="更换${side?'对手':'我方'}招式 ${slot+1}${move?` · ${escape(term(move))}`:''}">${moveSummary(move)}</button>`;
+function moveButton(side,slot,move,unsupported=false) {
+  return `<button class="effect-option move-button" data-calc-move="${slot}" data-side="${side}" aria-haspopup="dialog" aria-label="更换${side?'对手':'我方'}招式 ${slot+1}${move?` · ${escape(term(move))}`:''}">${moveSummary(move,true,undefined,unsupported?'unsupported':undefined)}</button>`;
 }
 
 const stageLabel = value => value>0?`+${value}`:String(value).replace('-','−');
 
+function calculationResourceScope(table,id) {
+  return id && !teamMemberEditor && !generation[table].get(id)?'unsupported':resourceScope(table,id);
+}
+
 function selectedEffect(side,key) {
   const entry = activeForm(side);
-  if (key==='ability') return term(calcDex(entry).abilities[side.ability] || data.national.abilities[side.ability] || generation.abilities.get(side.ability),'无特性');
-  if (key==='item') return side.item ? term(calcItem(side.item) || data.national.items[side.item],side.item) : '无道具';
+  if (key==='ability') return term(calcDex(entry).abilities[side.ability] || data.national.abilities[side.ability] || data.champions.abilities[side.ability] || generation.abilities.get(side.ability),side.ability || '无特性');
+  if (key==='item') return side.item ? term(calcItem(side.item) || data.champions.items[side.item] || data.national.items[side.item],side.item) : '无道具';
   if (key==='nature') return natureName(side.nature);
   const value=statusValue(side);
   return conditions[value]?.name || statusChoices().find(row=>row.value===value)?.label || value;
@@ -1404,34 +1418,47 @@ function effectOptions(side,key) {
   if (key==='ability') {
     const entry=activeForm(side);
     const table=calcDex(entry).abilities;
-    return availablePokemonAbilities(side.id,entry).map(value=>{
-      const row=table[value] || data.national.abilities[value] || generation.abilities.get(value);
-      return {value,label:term(row,value),info:description(row || {}),rate:stats?.abilityRates?.[value]};
-    }).sort((a,b)=>(b.rate ?? -1)-(a.rate ?? -1));
+    const values=speciesOptions(side.id,'abilities',entry);
+    if (side.ability && !values.includes(side.ability)) values.push(side.ability);
+    return values.map(value=>{
+      const row=table[value] || data.national.abilities[value] || data.champions.abilities[value] || generation.abilities.get(value);
+      return {value,label:term(row,value),englishName:row?.name,info:description(row),
+        disabled:calculationResourceScope('abilities',value)==='unsupported',rate:stats?.abilityRates?.[value]};
+    }).sort((a,b)=>Number(a.disabled)-Number(b.disabled) || (b.rate ?? -1)-(a.rate ?? -1));
   }
   const entry=activeForm(side);
   const requiresItem=entry.requiredItems.length>0;
-  const items=teamMemberEditor?Object.entries(resourceCatalog(data,state.scope).items):
-    generation.num===0?Object.entries(data.champions.items):[...generation.items].map(item=>[item.id,calcItem(item.id)]);
-  const valid=items
-    .filter(([id])=>itemAvailableInScope(id) && (!requiresItem || entry.requiredItems.includes(id)));
-  const toOption=([value,row],disabled=false)=>({value,label:term(row),englishName:row.name,info:description(row),disabled,rate:stats?.itemRates?.[value]});
-  const rows=[...(requiresItem?[]:[{value:'',label:'无道具',rate:stats?.itemRates?.['']}]),...valid.map(row=>toOption(row))];
-  if (!requiresItem && side.item && !calcItem(side.item) && !rows.some(row=>row.value===side.item)) rows.push(toOption([side.item,data.national.items[side.item] || {name:side.item}],true));
+  const champions=resourceCatalog(data,'champions').items;
+  const items=teamMemberEditor || state.scope==='national'
+    ? {...Object.fromEntries(teamMemberEditor?[]:[...generation.items].map(item=>[item.id,item])),
+      ...resourceCatalog(data,'national').items,...champions}
+    : champions;
+  const ids=requiresItem?[...entry.requiredItems]:Object.keys(items);
+  if (side.item && !ids.includes(side.item)) ids.push(side.item);
+  const rows=ids.map(value=>{
+    const row=items[value] || data.champions.items[value] || data.national.items[value] || generation.items.get(value);
+    return {value,label:term(row,value),englishName:row?.name,info:description(row),
+      disabled:calculationResourceScope('items',value)==='unsupported' || requiresItem && !entry.requiredItems.includes(value),
+      rate:stats?.itemRates?.[value]};
+  });
+  if (!requiresItem) rows.push({value:'',label:'无道具',rate:stats?.itemRates?.['']});
   const order=option=>nonzeroRate(option.rate)?option.rate:-1;
-  rows.sort((a,b)=>order(b)-order(a) || Number(b.value==='')-Number(a.value==='') || Number(Boolean(a.disabled))-Number(Boolean(b.disabled)) || a.label.localeCompare(b.label,'zh-CN'));
+  rows.sort((a,b)=>Number(Boolean(a.disabled))-Number(Boolean(b.disabled)) || order(b)-order(a) || Number(b.value==='')-Number(a.value==='') || a.label.localeCompare(b.label,'zh-CN'));
   return rows;
 }
 
 function renderMoveChoices(i,slot) {
   const side=state.sides[i];
   const entry=calcEntry(moveSetSpecies(side));
-  const moves=commonMoves(side);
+  const moves=commonMoves(side,true);
   const query=fold(effectSearch.value);
   const filtered=moves.map(id=>[id,calcMoveData(entry,id)]).filter(([,move])=>move && (!query || fold(`${term(move)} ${move.name}`).includes(query)));
   const rows=sortMoveEntries(filtered,moveSort['effect-choices'],moveSortOptions(true));
   const empty=query?'':`<button class="effect-option move-option" data-move-choice="" aria-pressed="${!side.moves[slot]}"><strong>清空此招式</strong></button>`;
-  effectChoices.innerHTML=empty+(rows.length?rows.map(([id,move])=>`<button class="effect-option move-option" data-move-choice="${escape(id)}" aria-pressed="${side.moves[slot]===id}">${moveSummary(move,true,undefined,resourceScope('moves',id))}${effectDetail(description(move))}</button>`).join(''):'<p class="effect-empty">没有符合条件的招式。</p>');
+  effectChoices.innerHTML=empty+(rows.length?rows.map(([id,move])=>{
+    const scope=calculationResourceScope('moves',id);
+    return `<button class="effect-option move-option" data-move-choice="${escape(id)}" aria-pressed="${side.moves[slot]===id}" ${scope==='unsupported'?'disabled':''}>${moveSummary(move,true,undefined,scope)}${effectDetail(description(move))}</button>`;
+  }).join(''):'<p class="effect-empty">没有符合条件的招式。</p>');
 }
 
 function renderBoostChoices(i,axis) {
@@ -1484,10 +1511,19 @@ function calcChoice(group,key,i,slot) {
         apply:value=>{if (available.includes(value)) state.preferredStats=value;}};
     }
     return {label:calcChoiceLabels[key],value:state[key],choices:Object.entries(calcChoices[key]),apply:value=>{
+      const previousContext=moveContext();
       state[key]=value;
       refreshEngineContext();
       if (key==='scope') state.sides.forEach(side=>refreshMoves(side,{retain:true}));
-      else reconcileSides();
+      else {
+        if (key==='rule') for (const side of state.sides) {
+          const overrides=side.moveOverrides;
+          if (overrides && !Object.hasOwn(overrides,moveContext()) && Object.hasOwn(overrides,previousContext)) {
+            overrides[moveContext()]={...overrides[previousContext]};
+          }
+        }
+        reconcileSides();
+      }
     }};
   }
   if (group==='side-field' || group==='global-field') {
@@ -1591,8 +1627,8 @@ function renderEffectChoices() {
   const options=effectOptions(side,key).filter(row=>!query || fold(`${row.label} ${row.englishName || ''}`).includes(query));
   effectChoices.innerHTML=options.map(({value,label,info,nature,disabled,rate})=>{
     const detail=nature?`<span class="nature-mod">${natureModifiers(nature,true)}</span>`:effectDetail(info);
-    const version=table?`<span class="pokemon-option-version">${sourceBadge(resourceScope(table,value))}</span>`:'';
-    return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name">${scrollText(label,'','strong')}${showRate(rate,Boolean(table))}${disabled?badge('禁用','冠军不可用，仅查看','warn'):''}${version}</span>${detail}</button>`;
+    const version=table?`<span class="pokemon-option-version">${sourceBadge(calculationResourceScope(table,value))}</span>`:'';
+    return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name">${scrollText(label,'','strong')}${showRate(rate,Boolean(table))}${version}</span>${detail}</button>`;
   }).join('') || '<p class="effect-empty">没有匹配的选项。</p>';
 }
 
@@ -1722,10 +1758,14 @@ function pokemonSettingsPanel(i) {
   const weight=Number.isFinite(entry.weightkg) && entry.weightkg>0?`${entry.weightkg} kg`:'—';
   const legalityBadge=!options.showIVs && entry.champions && !entry.legal[state.mode]?badge('禁用','当前排位规则不可用','warn'):'';
   const effectKeys=['ability','item','nature',...(options.showCondition?['condition']:[])];
-  const effects=effectKeys.map(key=>`<button type="button" data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens">${scrollText(selectedEffect(side,key),'','strong')}${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${key==='item' && side.item && !calcItem(side.item)?badge('禁用','当前引擎不可用，按无道具计算','warn'):''}</span></button>`);
+  const effects=effectKeys.map(key=>{
+    const table=key==='item'?'items':key==='ability'?'abilities':null;
+    const version=table && side[key]?sourceBadge(calculationResourceScope(table,side[key])):'';
+    return `<button type="button" data-effect-picker="${key}" data-side="${i}" aria-haspopup="dialog"><small>${effectLabels[key]}</small><span class="tokens">${scrollText(selectedEffect(side,key),'','strong')}${key==='nature' && natureMods?`<small class="nature-mod">${natureMods}</small>`:''}${version}</span></button>`;
+  });
   if (options.showTera) effects.push(calcChoiceButton('mechanic','teraType',{i}));
   if (options.showMax) effects.push(calcChoiceButton('mechanic','maxMode',{i}));
-  const scope=`<button type="button" data-pokemon-scope aria-label="切换图鉴范围，当前${sourceLabels[state.scope]}图鉴">${sourceLabels[state.scope]}图鉴</button>`;
+  const scope=teamMemberEditor?'<span>全国图鉴</span>':`<button type="button" data-pokemon-scope aria-label="切换图鉴范围，当前${sourceLabels[state.scope]}图鉴">${sourceLabels[state.scope]}图鉴</button>`;
   const statTable=renderStatControls({
     slot:i,axes,labels,baseStats:entry.baseStats,points,
     ivs:axis=>validIV(side.ivs?.[axis]),
@@ -1744,7 +1784,7 @@ function pokemonSettingsPanel(i) {
       source:`<button type="button" class="recommendation-source" data-choice-group="config" data-choice-key="preferredStats" data-cycle-choice aria-label="切换推荐配置来源，当前${statsSources[recState.source]}" ${recState.canSwitchSource?'':'disabled'}>${statsSources[recState.source]}${recState.canSwitchSource?cycleIcon:''}</button>`},
     investment:`<div class="side-section"><h3>${options.sectionLabel} <small id="total-${i}">${total(points)} / ${pointBudget()}</small></h3>${statTable}</div>`,
     moves:{source:sourceBadge(entry.poolSource==='champions'?'champions':'national'),
-      slots:teamMemberEditor?side.moves.map((id,j)=>moveButton(i,j,calcMoveData(entry,id))):resultMoveOptions(side).map(({summary},j)=>moveButton(i,j,summary))},
+      slots:teamMemberEditor?side.moves.map((id,j)=>moveButton(i,j,calcMoveData(entry,id))):resultMoveOptions(side).map(({summary,unsupported},j)=>moveButton(i,j,summary,unsupported))},
   });
 }
 
@@ -1921,7 +1961,7 @@ function loadTeamMemberIntoCalc(member,target) {
     refreshEngineContext();
   }
   if (!allowedCalcForm(entry)) {teamNotice('当前规则暂不支持该宝可梦形态',true);return;}
-  const abilities=availablePokemonAbilities(member.id,entry);
+  const abilities=availablePokemonAbilities(member.id);
   const points=clampInvestment(member.points || emptyPoints(),'champions');
   const convertedEvs=Object.fromEntries(axes.map(axis=>{
     const p=points[axis] || 0;
@@ -1973,8 +2013,8 @@ function speedField(mons,i) {
 }
 
 function resultRow(attacker, defender, j, move) {
-  const {summary,active:m,failed}=move;
-  const select=moveButton(0,j,summary);
+  const {summary,active:m,failed,unsupported}=move;
+  const select=moveButton(0,j,summary,unsupported);
   try {
     if (failed) throw new Error('招式转换失败');
     if (!m) return `<li class="result-move">${select}</li>`;
@@ -2042,6 +2082,11 @@ if (typeof ResizeObserver==='function') {
   nameObserver.observe(teamWorkflow);
 } else window.addEventListener('resize',scheduleResultNamesUpdate);
 
+function unsupportedBattleEffects(side) {
+  return [['item','items'],['ability','abilities']].flatMap(([key,table])=>
+    calculationResourceScope(table,side[key])==='unsupported'?[selectedEffect(side,key)]:[]);
+}
+
 function renderResults(moves) {
   if (teamMemberEditor) {
     const side=state.sides[0];
@@ -2082,10 +2127,11 @@ function renderResults(moves) {
     });
   });
   const target = document.querySelector('#results');
+  const unsupported=sides.flatMap((side,i)=>unsupportedBattleEffects(side).map(label=>`${i?'对手':'我方'} · ${label}`));
   const mons = sides.map((_,i) => pokemon(i));
   mons.forEach((p,i) => axes.forEach(axis => {const stat=document.querySelector(`#stat-${i}-${axis}`);if(stat)stat.textContent=axis==='hp'?p.maxHP():p.rawStats[axis];}));
-  const speedProbe=engine.api.calculate(generation,mons[0],mons[1],new engine.api.Move(generation,'Protect'),resolvedBattleField(0));
-  const speeds=[speedProbe.attacker.stats.spe,speedProbe.defender.stats.spe];
+  const speedProbe=unsupported.length?null:engine.api.calculate(generation,mons[0],mons[1],new engine.api.Move(generation,'Protect'),resolvedBattleField(0));
+  const speeds=speedProbe?[speedProbe.attacker.stats.spe,speedProbe.defender.stats.spe]:[];
   const participants=sides.map((side,i)=>{
     const entry=activeForm(side);
     const speciesName=escape(name(entry));
@@ -2093,10 +2139,13 @@ function renderResults(moves) {
     const targetId=resultFormSwitch(side);
     const hint=targetId?escape(`切换${role}形态为${name(data.species[targetId])}`):'';
     const control=targetId?`<button type="button" class="result-form-switch" data-switch-result-form="${i}" aria-label="${hint}" title="${hint}">切换形态</button>`:'';
-    return `<div class="result-combatant-group" data-result-side="${i}"><div class="result-speed"><span class="result-role">${role}</span><span class="result-name" title="${speciesName}"><strong>${speciesName}</strong></span>${control}<span class="result-speed-value">${speeds[i]}速</span></div>${resultControls(side,entry,moves[i],i)}</div>`;
+    return `<div class="result-combatant-group" data-result-side="${i}"><div class="result-speed"><span class="result-role">${role}</span><span class="result-name" title="${speciesName}"><strong>${speciesName}</strong></span>${control}${speedProbe?`<span class="result-speed-value">${speeds[i]}速</span>`:''}</div>${resultControls(side,entry,moves[i],i)}</div>`;
   }).join('');
-  const results=moves[0].map((move,j)=>resultRow(mons[0],mons[1],j,move)).join('');
-  target.innerHTML = `<div class="results-head"><h2>伤害结果</h2><div class="results-actions"><label class="toggle" title="关闭时按招式和特性自动判定"><input id="critical-switch" type="checkbox" ${state.critical?'checked':''}>击中要害</label><button data-swap>交换双方</button></div></div>${participants}${results?`<ul class="results">${results}</ul>`:'<p class="subtle">当前招式均无直接伤害。</p>'}`;
+  const results=unsupported.length?'':moves[0].map((move,j)=>resultRow(mons[0],mons[1],j,move)).join('');
+  const resultContent=unsupported.length
+    ? `<p class="subtle">当前引擎暂不支持 ${escape(unsupported.join('、'))}，请更换配置或切换规则引擎。</p>`
+    : results?`<ul class="results">${results}</ul>`:'<p class="subtle">当前招式均无直接伤害。</p>';
+  target.innerHTML = `<div class="results-head"><h2>伤害结果</h2><div class="results-actions"><label class="toggle" title="关闭时按招式和特性自动判定"><input id="critical-switch" type="checkbox" ${state.critical?'checked':''}>击中要害</label><button data-swap>交换双方</button></div></div>${participants}${resultContent}`;
   updateResultNames();
 }
 
@@ -2252,6 +2301,10 @@ app.addEventListener('keydown',event=>{
 });
 
 function importSpeedSides() {
+  if (state.sides.some(side=>unsupportedBattleEffects(side).length)) {
+    teamNotice('当前冠军引擎暂不支持所选道具或特性，无法导入速度',true);
+    return;
+  }
   const mons=state.sides.map((_,i)=>pokemon(i));
   state.sides.forEach((side,i)=>{
     const entry=activeForm(side);
@@ -2428,7 +2481,7 @@ function teamNotice(message,error=false) {
 
 function openTeamMember(member,save) {
   teamMemberEditor={previous:state,tab:editorTab,save,snapshot:data};
-  state={...state,rule:'champions',scope:'champions',mode:'doubles',preferredStats:'champions',sides:member?[structuredClone(member)]:[],
+  state={...state,rule:'champions',scope:'national',mode:'doubles',preferredStats:'champions',sides:member?[structuredClone(member)]:[],
     field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}};
   editorTab='0';
   document.querySelector('#calc-editor-title').textContent='编辑宝可梦';
@@ -3045,7 +3098,7 @@ document.addEventListener('click', event => {
     renderResults();
     document.querySelector(`[data-env-picker="${key}"]`)?.focus({preventScroll:true});
   }
-  if (d.moveChoice!==undefined && effectTarget?.key==='move') {
+  if (d.moveChoice!==undefined && effectTarget?.key==='move' && !button.disabled) {
     const {i,slot,fromResults}=effectTarget;
     const side=state.sides[i];
     const overrides=teamMemberEditor?side.moves:currentMoveOverrides(side);
@@ -3099,7 +3152,7 @@ document.addEventListener('click', event => {
   }
   if (d.picked) {
     if (pickerTarget==='speed') {picker.close();speedState.added.add(d.picked);renderSpeedList();return;}
-    if (pickerScope!==state.scope && (teamMemberEditor || !allowedCalcForm(data.species[d.picked]))) {
+    if (!teamMemberEditor && pickerScope!==state.scope && !allowedCalcForm(data.species[d.picked])) {
       state.scope=pickerScope;
       refreshEngineContext();
       state.sides.forEach(side=>refreshMoves(side,{retain:true}));
