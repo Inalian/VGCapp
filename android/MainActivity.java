@@ -196,8 +196,6 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         WebView web = new WebView(this);
         web.setVerticalScrollBarEnabled(false);
-        web.setOnLongClickListener(view -> true);
-        web.setLongClickable(false);
         web.setBackgroundColor(0xff101f21);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);

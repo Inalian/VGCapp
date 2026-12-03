@@ -3278,7 +3278,9 @@ document.addEventListener('toggle',event=>{
   if (event.target.open) collapsedStats.delete(title);
   else collapsedStats.add(title);
 },true);
-document.addEventListener('contextmenu',event=>event.preventDefault());
+document.addEventListener('contextmenu',event=>{
+  if (!event.target.closest?.('#team-text-import textarea')) event.preventDefault();
+});
 document.addEventListener('copy',event=>{if (!event.target.closest?.('#team-text-import,.team-export-field')) event.preventDefault();});
 
 document.addEventListener('focusin', event => {

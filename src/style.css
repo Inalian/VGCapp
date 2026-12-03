@@ -106,6 +106,7 @@ button.result-form-switch{grid-column:3;justify-self:end;width:fit-content;block
 @media(max-width:640px){header.app-header{display:block}.app-topline{gap:.35rem;margin-bottom:.35rem}.pool-heading{gap:.3rem .5rem}.pool-heading input{font-size:.8rem}.move-title{grid-template-columns:minmax(0,1fr) 2.8rem 1.75rem 3.55rem 3.95rem;gap:.23rem;font-size:.7rem}.move-title>strong{font-size:.78rem}.move-type .type{font-size:.63rem}.result-participant>span{font-size:.8rem}.result-match{gap:.25rem}}
 
 *,*::before,*::after{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#team-text-import textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .type[data-type=Normal]{--type-color:#62686b}
 .type[data-type=Fire]{--type-color:#b43b2b}
 .type[data-type=Water]{--type-color:#2367a3}
