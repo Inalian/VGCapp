@@ -1,10 +1,10 @@
 import * as bundled from '@smogon/calc';
-import {checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive} from '@smogon/calc/dist/mechanics/util.js';
+import {checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getMoveEffectiveness,getQPBoostedStat,isQPActive} from '@smogon/calc/dist/mechanics/util.js';
 import packageInfo from '@smogon/calc/package.json';
 import bundledControls from 'virtual:calc-controls';
 import bundledDefaults from './smogon-field-defaults.json';
 
-const bundledSpeed={checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getQPBoostedStat,isQPActive};
+const bundledSpeed={checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getMoveEffectiveness,getQPBoostedStat,isQPActive};
 export let engine={api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls,counters:bundledDefaults.counters,options:bundledDefaults.options};
 
 const root='/upstream/calc';

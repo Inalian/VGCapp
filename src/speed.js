@@ -26,6 +26,12 @@ const idOf=name=>name.toLowerCase().replace(/[^a-z0-9]/g,'');
 
 const withChanges=(pokemon,changes)=>Object.assign(Object.create(pokemon),changes);
 
+export function speedNaturePercent(gen, nature) {
+  const row=nature?gen.natures.get(idOf(nature)):null;
+  if (!row || row.plus===row.minus) return 100;
+  return row.plus==='spe'?110:row.minus==='spe'?90:100;
+}
+
 export function battleSpeed(pokemon,field,side=field.attackerSide) {
   const active=withChanges(pokemon,{});
   engine.speed.checkItem(active,field.isMagicRoom);
@@ -137,10 +143,9 @@ function speedScenarios(entry, catalog, modifiers) {
   return result;
 }
 
-function commonSpeeds(stats, data, minUsage, tiers) {
+function commonSpeeds(stats, gen, minUsage, tiers) {
   const spreads=stats?.speedSpreads || (stats?.presets || []).map(p=>{
-    const nature=data.natures[p.nature.toLowerCase()];
-    return {points:p.points.spe,percent:nature?.plus==='spe'?110:nature?.minus==='spe'?90:100,rate:p.rate,nature:p.nature};
+    return {points:p.points.spe,percent:speedNaturePercent(gen,p.nature),rate:p.rate,nature:p.nature};
   });
   return spreads.filter(spread=>spread.rate>0 && spread.rate>=minUsage).map(spread=>{
     const standard=Object.values(tiers).find(tier=>tier.points===spread.points && tier.percent===spread.percent);
@@ -175,7 +180,7 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
     if (!added && scope!=='all' && (!entry.legal[rankedMode] || !(rank<=top))) continue;
     const entries = Object.entries(presets).filter(([key])=>key !== 'usage' && tiers.has(key)).map(([,tier])=>tier);
     if (tiers.has('usage')) {
-      for (const common of commonSpeeds(report?.data[id],data,minUsage,presets)) {
+      for (const common of commonSpeeds(report?.data[id],champions,minUsage,presets)) {
         const index=entries.findIndex(entry=>entry.points===common.points && entry.percent===common.percent);
         if (index<0) entries.push(common);
         else entries[index]={...entries[index],nature:common.nature,rate:common.rate};

@@ -10,7 +10,7 @@ import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage
 import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
 import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
-import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
+import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifiers, speedNaturePercent, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
@@ -563,10 +563,9 @@ function reconcileStatsContext(target) {
   if (valid(altSource,altMode)) {context.mode=altMode;context.source=altSource;}
 }
 
-let dexAttackingSpecies;
-function dexMatchupCells(entry,attacking) {
-  const chart=engine.api.Generations.get(entry.champions?0:9).types;
-  return typeMatchups(chart,entry.types,attacking).map(([type,multiplier])=>{
+function dexMatchupCells(entry) {
+  const gen=engine.api.Generations.get(entry.champions?0:9);
+  return typeMatchups(gen,entry.types,engine.speed.getMoveEffectiveness).map(([type,multiplier])=>{
     const marker=multiplier===0?'immune':multiplier>1?'up':multiplier<1?'down':'neutral';
     const indicator=marker==='immune'?'×':marker==='neutral'?'–':'<i></i>'.repeat(multiplier>=4 || multiplier<=0.25?2:1);
     const label=`${typeNames[type] || type} · ${multiplier} 倍`;
@@ -577,12 +576,9 @@ function dexMatchupCells(entry,attacking) {
 }
 
 function dexMatchupSection(entry) {
-  const attacking=dexAttackingSpecies===state.dexId;
   return `<section class="dex-matchups" aria-labelledby="dex-matchup-title">
-    <div class="dex-section-heading"><h3 id="dex-matchup-title">属性相克</h3>
-      <button type="button" data-dex-matchup aria-label="${attacking?'攻击方，切换为防守方':'防守方，切换为攻击方'}">${attacking?'攻击方':'防守方'}</button>
-    </div>
-    <ul class="dex-matchup-grid" id="dex-matchup-grid" role="list" aria-label="${attacking?'攻击单属性的倍率':'受到各属性攻击的倍率'}">${dexMatchupCells(entry,attacking)}</ul>
+    <h3 id="dex-matchup-title">属性相克</h3>
+    <ul class="dex-matchup-grid" id="dex-matchup-grid" role="list" aria-label="受到各属性攻击的倍率">${dexMatchupCells(entry)}</ul>
   </section>`;
 }
 
@@ -2326,8 +2322,7 @@ function importSpeedSides() {
   const mons=state.sides.map((_,i)=>pokemon(i));
   state.sides.forEach((side,i)=>{
     const entry=activeForm(side);
-    const nature=data.natures[statsId(side.nature)];
-    const percent=nature?.plus==='spe' && nature.minus!=='spe'?110:nature?.minus==='spe' && nature.plus!=='spe'?90:100;
+    const percent=speedNaturePercent(generation,side.nature);
     const field=speedField(mons,i);
     const config={points:side.points.spe || 0,percent,nature:side.nature};
     const role=i?'opponent':'own';
@@ -2363,8 +2358,7 @@ function toggleSpeedTeamMember(team,slot) {
   });
   const field=new engine.api.Field();
   engine.speed.checkAirLock(mon,field);
-  const nature=data.natures[statsId(member.nature)];
-  const percent=nature?.plus==='spe' && nature.minus!=='spe'?110:nature?.minus==='spe' && nature.plus!=='spe'?90:100;
+  const percent=speedNaturePercent(gen,member.nature);
   const config={points:member.points?.spe || 0,percent,nature:member.nature || 'Hardy'};
   speedState.imports[key]={id:member.id,role:'team',...speedConfiguration(mon,field,config,entry.baseStats.spe)};
   renderSpeedList();
@@ -2976,17 +2970,6 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.dexPick) {selectDex(d.dexPick);return;}
-  if (d.dexMatchup!==undefined) {
-    const attacking=dexAttackingSpecies!==state.dexId;
-    dexAttackingSpecies=attacking?state.dexId:undefined;
-    const entry=data.species[state.dexId];
-    const grid=document.querySelector('#dex-matchup-grid');
-    grid.innerHTML=dexMatchupCells(entry,attacking);
-    grid.setAttribute('aria-label',attacking?'攻击单属性的倍率':'受到各属性攻击的倍率');
-    button.textContent=attacking?'攻击方':'防守方';
-    button.setAttribute('aria-label',attacking?'攻击方，切换为防守方':'防守方，切换为攻击方');
-    return;
-  }
   if (d.ownerSort && activeOwnerContext) {
     const key=d.ownerSort;
     const defaultOrder=Number(d.defaultOrder) || -1;
