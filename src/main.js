@@ -1921,7 +1921,11 @@ function calcTabs(selected) {
   const highlighting=mainTabs && headerTeamState.calcSelectedSlot!==null && Boolean(teamPage.getTeam(headerTeamState.loaded.calc));
   const tabs = state.sides.map((side,i)=>{
     const entry=activeForm(side);
-    return [String(i),i?'对手':'我方',name(entry),mainTabs?calcSpeciesBadge(entry):''];
+    const unsupported=mainTabs?unsupportedBattleEffects(side):[];
+    const hint=unsupported.length?escape(`当前引擎不支持：${unsupported.join('、')}`):'';
+    const warning=hint?`<span class="calc-tab-warning" role="img" aria-label="${hint}" title="${hint}">!</span>`:'';
+    const source=mainTabs?`<span class="calc-tab-badges">${warning}${calcSpeciesBadge(entry)}</span>`:'';
+    return [String(i),i?'对手':'我方',name(entry),source];
   });
   tabs.push(['environment','环境',environmentSummary(),'']);
   return `<div class="calc-tabs" role="group" aria-label="对战配置">${tabs.map(([key,label,summary,source])=>{

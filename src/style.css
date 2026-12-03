@@ -90,7 +90,9 @@ button.result-form-switch{grid-column:3;justify-self:end;width:fit-content;block
 .result-ability{font-size:inherit}
 .result-ability input{flex:none;margin:0}
 .calc-tabs .combatant-tab{grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:.25rem}
+.combatant-tab .calc-tab-badges{display:inline-flex;align-items:center;justify-self:end;gap:.25rem}
 .combatant-tab .game-badge{justify-self:end;padding:.05rem .22rem;font-size:.64rem}
+.calc-tabs .combatant-tab .calc-tab-warning{display:inline-grid;place-items:center;flex:none;width:1rem;height:1rem;border:1px solid currentColor;border-radius:50%;color:var(--warn);background:var(--warn-bg);font-size:.72rem;font-weight:750;line-height:1}
 .combatant-tab strong{grid-column:1/-1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .result-combatant-group+.results{margin-top:.35rem}
 .calc-toolbar button:last-child{margin-left:0}
