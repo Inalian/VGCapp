@@ -1,3 +1,4 @@
+import {duplicateSpeciesMap} from './battle-forms.js';
 import {engine} from './engine.js';
 import {investmentLimits} from './investment.js';
 import {usageForFormat} from './usage-cache.js';
@@ -186,10 +187,11 @@ export function speedGroups(data, {scope, mode, tiers, modifiers, stages, select
   const report = speedUsageReport(data, scope, mode);
   const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
   const ranks = new Map(ranked.map(([id],i)=>[id,i+1]));
+  const representatives = duplicateSpeciesMap(data, 'champions');
   const groups = new Map();
   for (const [id,entry] of Object.entries(data.species)) {
     const added=selected.has(id);
-    if (!added && ((entry.group && entry.group !== id) || !entry.champions || onlyAdded || !scope)) continue;
+    if (!added && (representatives.get(id) !== id || !entry.champions || onlyAdded || !scope)) continue;
     const rank=ranks.get(id);
     if (!added && scope!=='all' && (!entry.legal[rankedMode] || !(rank<=top))) continue;
     const entries = Object.entries(presets).filter(([key])=>key !== 'usage' && tiers.has(key)).map(([,tier])=>tier);

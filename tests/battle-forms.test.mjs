@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
-import {battleFormSwitchTarget, nextBattleForm, switchBattleFormState} from '../src/battle-forms.js';
+import {
+  availableBattleForms,
+  battleFormSwitchTarget,
+  duplicateSpeciesMap,
+  isBattleOnlyForm,
+  mergedBattleForms,
+  nextBattleForm,
+  switchBattleFormState,
+} from '../src/battle-forms.js';
+
+const snapshot = JSON.parse(fs.readFileSync(new URL('../public/snapshot.json', import.meta.url), 'utf8'));
 
 const forms={
   charizardmegax:['charizard'],
@@ -75,4 +86,48 @@ test('battleFormSwitchTarget and switchBattleFormState enforce requirements and 
     available:Boolean,
     itemAvailable:()=>true,
   }),undefined);
+});
+
+test('mergedBattleForms and isBattleOnlyForm cover champions and national battle-only forms',()=>{
+  const merged=mergedBattleForms(snapshot);
+  assert.deepEqual(merged.charizardmegax,['charizard']);
+  assert.deepEqual(merged.charizardmegay,['charizard']);
+  assert.equal(nextBattleForm(merged,'mewtwo',undefined,id=>Boolean(snapshot.species[id]),eligible),'mewtwomegax');
+  assert.equal(nextBattleForm(merged,'mewtwomegax','mewtwo',id=>Boolean(snapshot.species[id]),eligible),'mewtwomegay');
+  assert.equal(nextBattleForm(merged,'mewtwomegay','mewtwo',id=>Boolean(snapshot.species[id]),eligible),'mewtwo');
+
+  assert.equal(isBattleOnlyForm(snapshot,'charizard'),false);
+  assert.equal(isBattleOnlyForm(snapshot,'charizardmegax'),true);
+  assert.equal(isBattleOnlyForm(snapshot,'palafin'),false);
+  assert.equal(isBattleOnlyForm(snapshot,'palafinhero'),true);
+  assert.equal(isBattleOnlyForm(snapshot,'rotomwash'),false);
+});
+
+test('availableBattleForms resolves usable in-battle transformations per scope',()=>{
+  assert.deepEqual(availableBattleForms(snapshot,'charizard','champions'),['charizardmegax','charizardmegay']);
+  assert.deepEqual(availableBattleForms(snapshot,'palafin','champions'),['palafinhero']);
+  assert.deepEqual(availableBattleForms(snapshot,'greninjabond','champions'),[]);
+  assert.deepEqual(availableBattleForms(snapshot,'mewtwo','national'),['mewtwomegax','mewtwomegay']);
+});
+
+test('duplicateSpeciesMap collapses mechanically identical forms purely via structured fields while preserving battle-distinct forms',()=>{
+  const championsMap=duplicateSpeciesMap(snapshot,'champions');
+  assert.equal(championsMap.get('vivillon'),'vivillon');
+  assert.equal(championsMap.get('vivillonfancy'),'vivillon');
+  assert.equal(championsMap.get('vivillonpokeball'),'vivillon');
+  assert.equal(championsMap.get('polteageistantique'),'polteageist');
+  assert.equal(championsMap.get('sinistchamasterpiece'),'sinistcha');
+  assert.equal(championsMap.get('alcremierainbowswirl'),'alcremie');
+  assert.equal(championsMap.get('squawkabillyblue'),'squawkabilly');
+  assert.notEqual(championsMap.get('squawkabillyyellow'),'squawkabilly');
+  assert.equal(championsMap.get('floetteeternal'),'floetteeternal');
+  assert.equal(championsMap.get('mausholdfour'),'mausholdfour');
+  assert.equal(championsMap.get('dudunsparcethreesegment'),'dudunsparcethreesegment');
+
+  const nationalMap=duplicateSpeciesMap(snapshot,'national');
+  assert.equal(nationalMap.get('cramorantgulping'),'cramorantgulping');
+  assert.equal(nationalMap.get('cramorantgorging'),'cramorantgorging');
+  assert.equal(nationalMap.get('pikachuphd'),'pikachuphd');
+  assert.equal(nationalMap.get('pikachucosplay'),'pikachucosplay');
+  assert.equal(nationalMap.get('gastrodoneast'),'gastrodon');
 });

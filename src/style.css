@@ -909,6 +909,7 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .recommendation-header .recommendation-toggle{height:1.85rem}
 
 /* 5. Pokédex Detail, Resource Owners & Usage Board Alignment */
+.dex-title-actions{display:flex;align-items:center;gap:.35rem;flex:none}
 .dex-title-row button,.dex-section-heading button{
   min-width:4.2rem;height:1.85rem;padding:0 .55rem;font-size:.78rem;
   display:inline-flex;align-items:center;justify-content:center;
