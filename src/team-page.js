@@ -1,4 +1,11 @@
 import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
+import {
+  analyzeTeamBlindSpots,
+  buildCoverageUsageMap,
+  recommendBlindSpotPatches,
+  resolveTeamCoverageMember,
+  sortBlindSpotRecords,
+} from './team-coverage.js';
 import {championTeam, defaultTeamName, duplicateTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
 import {loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam} from './showdown-teams.js';
@@ -8,20 +15,26 @@ const updatedTime=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'
 const uploadTime=new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const statLabels=['HP','攻击','防御','特攻','特防','速度'];
 const browsePageSize=6;
+const coveragePageSize=80;
+const patchPageSize=30;
+const coverageModeLabels={attack:'打击',defense:'防御',both:'双向'};
+const coverageModeOrder=['attack','defense','both'];
+const coverageSortLabels={usage:'使用率',num:'ID',type:'属性'};
 const icon=(paths)=>`<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const searchIcon=icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
 const editIcon=icon('<path d="M12 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h8M11 16l.7-4.3 6.7-6.7a1.4 1.4 0 0 1 2 2l-6.7 6.7L11 16Z"/>');
 const exportIcon=icon('<path d="M12 15V3m-4 4 4-4 4 4M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/>');
 const copyIcon=icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>');
 const deleteIcon=icon('<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>');
 
-export function createTeamPage({root, dialog, data, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange}) {
+export function createTeamPage({root, dialog, sortDialog, data, calcEngine, championCache, typeLabel, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange}) {
   let teams=[];
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(saved)) teams=saved.filter(team=>typeof team?.id==='string' && typeof team.name==='string' && Array.isArray(team.members));
   } catch { /* The page can still open without a previous saved roster. */ }
   let screen='list', activeId='';
-  let draft, browseRequest, browseResults, preview, pendingActionTeam;
+  let draft, browseRequest, browseResults, preview, pendingActionTeam, coverageState;
   let browseMode='doubles';
   let browseLimit=browsePageSize;
   const showcaseForms=new Map();
@@ -91,8 +104,9 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       <div class="team-list">${sorted.map(team=>{
         const editing=team.id===draft?.id;
         const saved=editing && teams.some(row=>row.id===team.id);
+        const hasMembers=team.members.some(Boolean);
         const actions=editing?'<button type="button" data-team-cancel>取消</button><button type="submit" form="team-name-form">保存</button>':
-          `<button type="button" class="team-card-icon" data-team-edit="${escape(team.id)}" aria-label="编辑${escape(team.name)}" title="编辑">${editIcon}</button>`;
+          `<button type="button" class="team-card-icon" data-team-coverage="${escape(team.id)}" aria-label="分析${escape(team.name)}盲点" title="打击与防御盲点" ${hasMembers?'':'disabled'}>${searchIcon}</button><button type="button" class="team-card-icon" data-team-edit="${escape(team.id)}" aria-label="编辑${escape(team.name)}" title="编辑">${editIcon}</button>`;
         const tools=saved?`<div class="team-card-tools">
           <button type="button" class="team-card-icon" data-team-export aria-label="导出队伍" title="导出队伍" ${draft.members.some(Boolean)?'':'disabled'}>${exportIcon}</button>
           <button type="button" class="team-card-icon" data-team-duplicate aria-label="复制队伍" title="复制队伍">${copyIcon}</button>
@@ -411,7 +425,7 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   function click(button) {
     const d=button.dataset;
     try {
-      if (draft && (d.teamAddMenu!==undefined || d.teamOpen || d.teamEdit)) {
+      if (draft && (d.teamAddMenu!==undefined || d.teamOpen || d.teamEdit || d.teamCoverage)) {
         notify('请先保存或取消当前队伍的编辑');
         return true;
       }
@@ -419,6 +433,10 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
       if (d.teamBack!==undefined) showList();
       else if (d.teamAddMenu!==undefined) openAddMenu();
       else if (d.teamOpen) nav('show',d.teamOpen);
+      else if (d.teamCoverage) {
+        const team=teams.find(row=>row.id===d.teamCoverage);
+        if (team?.members.some(Boolean)) openCoverage(team);
+      }
       else if (d.teamEdit) {
         const team=teams.find(team=>team.id===d.teamEdit);
         confirmSharedEdit(team,()=>startEditing(team));
@@ -495,6 +513,303 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     } catch(error) {notify(error.message,true);}
   });
 
+  function coverageTeam() {
+    return coverageState && teams.find(row=>row.id===coverageState.teamId);
+  }
+
+  function getCoverageContext(team) {
+    const {calcApi,moveEffectiveness}=calcEngine();
+    const d=dex();
+    const teamScope=showcaseScope(team);
+    const generation=calcApi.Generations.get(coverageState.scope==='national' || teamScope==='national'?9:0);
+    const slotsKey=[...coverageState.checkedSlots].sort((a,b)=>a-b).join(',');
+    const nextKey=`${team.id}|${team.updated}|${slotsKey}|${coverageState.scope}|${coverageState.attackThreshold}`;
+    if (coverageState.cacheKey!==nextKey) {
+      const checkedMembers=[...coverageState.checkedSlots].sort((a,b)=>a-b).map(slot=>team.members[slot]).filter(Boolean);
+      coverageState.cachedAnalysis=analyzeTeamBlindSpots({
+        calcApi,
+        moveEffectiveness,
+        generation,
+        snapshot:d,
+        teamMembers:checkedMembers,
+        scope:coverageState.scope,
+        attackThreshold:coverageState.attackThreshold,
+      });
+      coverageState.cacheKey=nextKey;
+    }
+    const getUsage=buildCoverageUsageMap({
+      snapshot:d,
+      championCache:championCache?.(),
+      scope:coverageState.scope,
+      statsSource:coverageState.statsSource,
+      mode:coverageState.battleMode,
+    });
+    const rawList=coverageState.cachedAnalysis.results.filter(row=>
+      coverageState.mode==='attack'?row.isAttackBlind:
+      coverageState.mode==='defense'?row.isDefenseBlind:
+      (row.isAttackBlind || row.isDefenseBlind));
+    const validIds=new Set(rawList.map(row=>row.id));
+    for (const id of coverageState.selectedTargets) {
+      if (!validIds.has(id)) coverageState.selectedTargets.delete(id);
+    }
+    const sorted=sortBlindSpotRecords(rawList,{
+      sortBy:coverageState.sortBy,
+      order:coverageState.sortOrder,
+      getUsage,
+      typeLabel,
+    });
+    return {d,teamScope,generation,moveEffectiveness,sorted,getUsage};
+  }
+
+  function coverageSubtitleText() {
+    const scopeText=coverageState.scope==='national'?'全国图鉴':'冠军图鉴';
+    const sourceText=(coverageState.scope==='national' || coverageState.statsSource==='showdown')?'Showdown':'实机';
+    const battleText=coverageState.battleMode==='singles'?'单打':'双打';
+    if (coverageState.sortBy==='usage') return `${scopeText} · ${sourceText}${battleText}`;
+    const arrow=coverageState.sortOrder===1?'升序':'降序';
+    return `${scopeText} · 按${coverageSortLabels[coverageState.sortBy]}${arrow}`;
+  }
+
+  function renderCoverageDialog({focus,preserveScroll=false}={}) {
+    const team=coverageTeam();
+    if (!team) {dialog.close();return;}
+    const prevList=dialog.querySelector('.coverage-scroll-body');
+    const scrollPos=preserveScroll && prevList?prevList.scrollTop:0;
+    const {d,teamScope,generation,moveEffectiveness,sorted,getUsage}=getCoverageContext(team);
+    dialog.classList.add('is-coverage-dialog');
+
+    if (coverageState.view==='patch') {
+      const checkedMembers=[...coverageState.checkedSlots].sort((a,b)=>a-b).map(slot=>team.members[slot]).filter(Boolean);
+      const selectedRecords=sorted.filter(row=>coverageState.selectedTargets.has(row.id));
+      const patches=recommendBlindSpotPatches({
+        generation,
+        moveEffectiveness,
+        snapshot:d,
+        mode:coverageState.mode,
+        selectedTargets:selectedRecords,
+        checkedTeamMembers:checkedMembers,
+        scope:coverageState.scope,
+        getUsage,
+      });
+      const shown=patches.slice(0,coverageState.patchLimit);
+      const scopeText=coverageState.scope==='national'?'全国图鉴':'冠军图鉴';
+      const modeText=coverageState.mode==='attack'?'打击补盲':'防御补盲';
+      const more=patches.length>coverageState.patchLimit
+        ? `<button type="button" class="coverage-more-btn" data-coverage-patch-more>显示更多（剩余 ${patches.length-coverageState.patchLimit} 只）</button>`
+        : '';
+      const cards=shown.length
+        ? shown.map(cand=>{
+          const monName=name(cand.entry);
+          const rateText=cand.usage!=null?`<small class="coverage-patch-rate">${cand.usage.toFixed(1)}%</small>`:'';
+          const solvedChips=cand.solved.map(t=>`<span class="coverage-solved-chip">${escape(name(t.entry))}</span>`).join('');
+          return `<article class="coverage-patch-card">
+            <div class="coverage-patch-head">
+              <div class="coverage-patch-identity">${scrollText(monName,'strong')}<span class="coverage-blind-types">${types(cand.entry)}</span></div>
+              <div class="coverage-patch-meta">${rateText}<span class="badge game-badge ok">解决 ${cand.solved.length}/${selectedRecords.length}</span></div>
+            </div>
+            <div class="coverage-patch-solved" aria-label="可解决的盲点宝可梦">${solvedChips}</div>
+          </article>`;
+        }).join('')+more
+        : '<p class="subtle coverage-empty">当前图鉴范围内没有仅靠本系属性即可解决所选盲点的候选宝可梦。</p>';
+
+      browseObserver?.disconnect();
+      dialog.innerHTML=`<div class="coverage-fixed-top">
+        <div class="coverage-dialog-head">
+          <div class="coverage-title-group">
+            <h2 id="team-workflow-title" tabindex="-1">${modeText}建议</h2>
+            <small class="coverage-subtitle">${escape(`${scopeText} · 已选 ${selectedRecords.length} 个盲点 · 含超级进化`)}</small>
+          </div>
+          <button type="button" data-coverage-patch-back>返回</button>
+        </div>
+      </div>
+      <div class="coverage-scroll-body coverage-patch-list">${cards}</div>`;
+      if (!dialog.open) dialog.showModal();
+      const nextBody=dialog.querySelector('.coverage-scroll-body');
+      if (nextBody) nextBody.scrollTop=scrollPos;
+      if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
+      animate(dialog);
+      return;
+    }
+
+    const memberBoxes=Array.from({length:teamSize},(_,slot)=>{
+      const member=team.members[slot];
+      if (!member) return '<span class="loaded-team-item coverage-team-empty" aria-hidden="true">—</span>';
+      const resolved=resolveTeamCoverageMember(d,member,teamScope);
+      const mon=entry(resolved) || entry(member);
+      const monName=mon?name(mon):resolved.id;
+      const checked=coverageState.checkedSlots.has(slot);
+      return `<button type="button" class="loaded-team-item coverage-team-slot" data-coverage-slot="${slot}" data-type-count="${mon?.types?.length || 0}" aria-pressed="${checked}" title="${escape(monName)}"><span class="result-name loaded-team-name"><strong>${escape(monName)}</strong></span><span class="loaded-team-types">${mon?types(mon):''}</span></button>`;
+    }).join('');
+
+    const arrow=coverageState.sortOrder===1?'↑':'↓';
+    const sortBtnLabel=`排序 · ${coverageSortLabels[coverageState.sortBy]}${arrow}`;
+    const modeBtnLabel=coverageModeLabels[coverageState.mode];
+    const selCount=coverageState.selectedTargets.size;
+    const canPatch=coverageState.mode!=='both' && selCount>0 && coverageState.checkedSlots.size>0;
+    const patchLabel=coverageState.mode!=='both' && selCount>0?`补盲 (${selCount})`:'补盲';
+
+    const allSelected=sorted.length>0 && sorted.every(row=>coverageState.selectedTargets.has(row.id));
+    const thresholdChip=(coverageState.mode==='attack' || coverageState.mode==='both')
+      ? `<button type="button" class="coverage-inline-chip" data-coverage-threshold title="切换打击盲点判定标准">${coverageState.attackThreshold===2?'无拔群 <2×':'被抵抗 <1×'}</button>`
+      : '';
+    const selectAllChip=(coverageState.mode!=='both' && sorted.length>0)
+      ? `<button type="button" class="coverage-inline-chip" data-coverage-select-all>${allSelected?'取消全选':'全选'}</button>`
+      : '';
+    const statusLeft=coverageState.mode==='both'
+      ? `<span class="coverage-legend"><b class="legend-attack">打击</b> · <b class="legend-defense">防御</b> · <b class="legend-both">双盲</b>（${sorted.length}）</span>`
+      : `<span>${modeBtnLabel}盲点 ${sorted.length}${selCount?` · 已选 ${selCount}`:''}</span>`;
+
+    let gridBody;
+    if (!coverageState.checkedSlots.size) {
+      gridBody='<p class="subtle coverage-empty">请至少勾选 1 只我方宝可梦。</p>';
+    } else if (!sorted.length) {
+      gridBody=`<p class="subtle coverage-empty">当前筛选条件下没有${modeBtnLabel}盲点宝可梦。</p>`;
+    } else {
+      const visible=sorted.slice(0,coverageState.limit);
+      const items=visible.map(row=>{
+        const monName=name(row.entry);
+        const typeCount=row.entry.types.length;
+        if (coverageState.mode==='both') {
+          const kindClass=row.isAttackBlind && row.isDefenseBlind?'is-blind-both':row.isAttackBlind?'is-blind-attack':'is-blind-defense';
+          const kindText=row.isAttackBlind && row.isDefenseBlind?'打击+防御双盲点':row.isAttackBlind?'打击盲点':'防御盲点';
+          return `<div class="coverage-blind-item ${kindClass}" data-type-count="${typeCount}" title="${escape(`${monName}（${kindText}）`)}"><span class="result-name coverage-blind-name"><strong>${escape(monName)}</strong></span><span class="coverage-blind-types">${types(row.entry)}</span></div>`;
+        }
+        const pressed=coverageState.selectedTargets.has(row.id);
+        return `<button type="button" class="coverage-blind-item is-selectable" data-coverage-target="${escape(row.id)}" data-type-count="${typeCount}" aria-pressed="${pressed}" title="${escape(monName)}"><span class="result-name coverage-blind-name"><strong>${escape(monName)}</strong></span><span class="coverage-blind-types">${types(row.entry)}</span></button>`;
+      }).join('');
+      const more=sorted.length>coverageState.limit
+        ? `<button type="button" class="coverage-more-btn" data-coverage-more>显示更多（剩余 ${sorted.length-coverageState.limit} 只）</button>`
+        : '';
+      gridBody=`<div class="coverage-blind-grid">${items}${more}</div>`;
+    }
+
+    browseObserver?.disconnect();
+    dialog.innerHTML=`<div class="coverage-fixed-top">
+      <div class="coverage-dialog-head">
+        <div class="coverage-title-group">
+          <h2 id="team-workflow-title" tabindex="-1">${scrollText(team.name)}</h2>
+          <small class="coverage-subtitle">${escape(coverageSubtitleText())}</small>
+        </div>
+        <button type="button" data-team-dialog-close>关闭</button>
+      </div>
+      <div class="loaded-team-grid coverage-team-grid" role="group" aria-label="参与盲点计算的我方宝可梦">${memberBoxes}</div>
+      <div class="coverage-toolbar">
+        <button type="button" data-coverage-open-sort aria-haspopup="dialog">${escape(sortBtnLabel)}</button>
+        <button type="button" data-coverage-mode aria-label="当前${modeBtnLabel}模式，点击切换打击、防御或双向">${modeBtnLabel}</button>
+        <button type="button" data-coverage-open-patch ${canPatch?'':'disabled'}>${escape(patchLabel)}</button>
+      </div>
+      <div class="coverage-meta-bar">${statusLeft}<span class="coverage-meta-chips">${thresholdChip}${selectAllChip}</span></div>
+    </div>
+    <div class="coverage-scroll-body">${gridBody}</div>`;
+    if (!dialog.open) dialog.showModal();
+    const nextBody=dialog.querySelector('.coverage-scroll-body');
+    if (nextBody) nextBody.scrollTop=scrollPos;
+    if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
+    animate(dialog);
+  }
+
+  function updateCoverageTargetUI(sortedLength) {
+    const selCount=coverageState.selectedTargets.size;
+    const patchBtn=dialog.querySelector('[data-coverage-open-patch]');
+    if (patchBtn) {
+      patchBtn.disabled=coverageState.mode==='both' || selCount===0 || coverageState.checkedSlots.size===0;
+      patchBtn.textContent=coverageState.mode!=='both' && selCount>0?`补盲 (${selCount})`:'补盲';
+    }
+    const statusText=dialog.querySelector('.coverage-meta-bar>span:first-child');
+    if (statusText && coverageState.mode!=='both') {
+      const modeBtnLabel=coverageModeLabels[coverageState.mode];
+      statusText.textContent=`${modeBtnLabel}盲点 ${sortedLength}${selCount?` · 已选 ${selCount}`:''}`;
+    }
+    const selectAllBtn=dialog.querySelector('[data-coverage-select-all]');
+    if (selectAllBtn) {
+      selectAllBtn.textContent=(sortedLength>0 && selCount>=sortedLength)?'取消全选':'全选';
+    }
+  }
+
+  function openCoverage(team) {
+    resetBrowse();
+    const nonEmpty=team.members.map((m,i)=>m?i:-1).filter(i=>i>=0);
+    coverageState={
+      teamId:team.id,
+      view:'blindspots',
+      checkedSlots:new Set(nonEmpty),
+      mode:'attack',
+      attackThreshold:2,
+      sortBy:'usage',
+      sortOrder:-1,
+      scope:'champions',
+      statsSource:'champions',
+      battleMode:'doubles',
+      selectedTargets:new Set(),
+      limit:coveragePageSize,
+      patchLimit:patchPageSize,
+      cacheKey:'',
+      cachedAnalysis:null,
+      savedScroll:0,
+    };
+    renderCoverageDialog({focus:'#team-workflow-title'});
+  }
+
+  function renderCoverageSortDialog() {
+    if (!sortDialog || !coverageState) return;
+    const isNational=coverageState.scope==='national';
+    const effectiveSource=isNational?'showdown':coverageState.statsSource;
+    const sortButtons=Object.entries(coverageSortLabels).map(([key,lbl])=>{
+      const active=coverageState.sortBy===key;
+      const dir=active?(coverageState.sortOrder===1?' ↑':' ↓'):'';
+      return `<button type="button" data-coverage-sort-by="${key}" aria-pressed="${active}">${lbl}${dir}</button>`;
+    }).join('');
+    sortDialog.innerHTML=`<div class="coverage-sort-head">
+        <h2 id="team-coverage-sort-title">排序与筛选</h2>
+        <button type="button" data-coverage-sort-close>关闭</button>
+      </div>
+      <div class="coverage-sort-body">
+        <div class="coverage-sort-group">
+          <span class="coverage-sort-label">排序方式（再次点击切换升降序）</span>
+          <div class="coverage-sort-row cols-3">${sortButtons}</div>
+        </div>
+        <div class="coverage-sort-group">
+          <span class="coverage-sort-label">图鉴范围</span>
+          <div class="coverage-sort-row cols-2">
+            <button type="button" data-coverage-scope="champions" aria-pressed="${!isNational}">冠军图鉴</button>
+            <button type="button" data-coverage-scope="national" aria-pressed="${isNational}">全国图鉴</button>
+          </div>
+        </div>
+        <div class="coverage-sort-group">
+          <span class="coverage-sort-label">使用率来源</span>
+          <div class="coverage-sort-row cols-2">
+            <button type="button" data-coverage-source="champions" aria-pressed="${effectiveSource==='champions'}" ${isNational?'disabled title="全国图鉴仅支持 Showdown 统计"':''}>冠军实机</button>
+            <button type="button" data-coverage-source="showdown" aria-pressed="${effectiveSource==='showdown'}">Showdown</button>
+          </div>
+        </div>
+        <div class="coverage-sort-group">
+          <span class="coverage-sort-label">使用率赛制</span>
+          <div class="coverage-sort-row cols-2">
+            <button type="button" data-coverage-battle="doubles" aria-pressed="${coverageState.battleMode==='doubles'}">双打</button>
+            <button type="button" data-coverage-battle="singles" aria-pressed="${coverageState.battleMode==='singles'}">单打</button>
+          </div>
+        </div>
+        <div class="coverage-sort-group">
+          <span class="coverage-sort-label">打击盲点标准</span>
+          <div class="coverage-sort-row cols-2">
+            <button type="button" data-coverage-atk-limit="2" aria-pressed="${coverageState.attackThreshold===2}">无拔群 (&lt;2×)</button>
+            <button type="button" data-coverage-atk-limit="1" aria-pressed="${coverageState.attackThreshold===1}">被抵抗 (&lt;1×)</button>
+          </div>
+        </div>
+      </div>`;
+    if (!sortDialog.open) sortDialog.showModal();
+  }
+
+  function exitCoveragePatch() {
+    if (!coverageState || coverageState.view!=='patch') return false;
+    coverageState.view='blindspots';
+    const saved=coverageState.savedScroll || 0;
+    renderCoverageDialog({focus:'[data-coverage-open-patch]'});
+    const body=dialog.querySelector('.coverage-scroll-body');
+    if (body) body.scrollTop=saved;
+    return true;
+  }
+
   function resetBrowse() {
     browseObserver?.disconnect();
     browseRequest?.abort();
@@ -508,10 +823,56 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
 
   dialog.addEventListener('close',()=>{
     if (dialog.open) return;
+    if (sortDialog?.open) sortDialog.close();
     pendingActionTeam=undefined;
+    coverageState=undefined;
+    dialog.classList.remove('is-coverage-dialog');
     resetBrowse();
     dialog.replaceChildren();
   });
+
+  if (sortDialog) {
+    let sortBackdropPressed=false;
+    sortDialog.addEventListener('pointerdown',event=>{
+      sortBackdropPressed=event.target===sortDialog;
+    });
+    sortDialog.addEventListener('click',event=>{
+      if (event.target===sortDialog) {
+        event.preventDefault();
+        if (sortBackdropPressed) sortDialog.close();
+        return;
+      }
+      const button=event.target.closest('button');
+      if (!button || button.disabled || !coverageState) return;
+      const d=button.dataset;
+      if (d.coverageSortClose!==undefined) {
+        sortDialog.close();
+        dialog.querySelector('[data-coverage-open-sort]')?.focus({preventScroll:true});
+        return;
+      }
+      if (d.coverageSortBy) {
+        const key=d.coverageSortBy;
+        if (coverageState.sortBy===key) coverageState.sortOrder=-coverageState.sortOrder;
+        else {
+          coverageState.sortBy=key;
+          coverageState.sortOrder=key==='num'?1:-1;
+        }
+      } else if (d.coverageScope) {
+        coverageState.scope=d.coverageScope;
+        if (d.coverageScope==='national') coverageState.statsSource='showdown';
+        coverageState.limit=coveragePageSize;
+      } else if (d.coverageSource) {
+        if (coverageState.scope!=='national') coverageState.statsSource=d.coverageSource;
+      } else if (d.coverageBattle) {
+        coverageState.battleMode=d.coverageBattle;
+      } else if (d.coverageAtkLimit) {
+        coverageState.attackThreshold=Number(d.coverageAtkLimit);
+        coverageState.limit=coveragePageSize;
+      } else return;
+      renderCoverageSortDialog();
+      renderCoverageDialog({preserveScroll:false});
+    });
+  }
 
   dialog.addEventListener('click',event=>{
     const button=event.target.closest('button');
@@ -568,6 +929,58 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
     } else if (d.teamBrowseSave!==undefined && preview) {
       try {importTeam(preview.team);}
       catch(error) {notify(error.message,true);}
+    } else if (coverageState) {
+      if (d.coverageSlot!==undefined) {
+        const slot=Number(d.coverageSlot);
+        if (coverageState.checkedSlots.has(slot)) coverageState.checkedSlots.delete(slot);
+        else coverageState.checkedSlots.add(slot);
+        coverageState.limit=coveragePageSize;
+        renderCoverageDialog({focus:`[data-coverage-slot="${slot}"]`,preserveScroll:false});
+      } else if (d.coverageOpenSort!==undefined) {
+        renderCoverageSortDialog();
+      } else if (d.coverageMode!==undefined) {
+        const idx=coverageModeOrder.indexOf(coverageState.mode);
+        coverageState.mode=coverageModeOrder[(idx+1)%coverageModeOrder.length];
+        coverageState.selectedTargets.clear();
+        coverageState.limit=coveragePageSize;
+        renderCoverageDialog({focus:'[data-coverage-mode]',preserveScroll:false});
+      } else if (d.coverageThreshold!==undefined) {
+        coverageState.attackThreshold=coverageState.attackThreshold===2?1:2;
+        coverageState.limit=coveragePageSize;
+        renderCoverageDialog({focus:'[data-coverage-threshold]',preserveScroll:false});
+      } else if (d.coverageTarget) {
+        const id=d.coverageTarget;
+        if (coverageState.selectedTargets.has(id)) coverageState.selectedTargets.delete(id);
+        else coverageState.selectedTargets.add(id);
+        button.setAttribute('aria-pressed',String(coverageState.selectedTargets.has(id)));
+        const team=coverageTeam();
+        const sortedLength=team?getCoverageContext(team).sorted.length:0;
+        updateCoverageTargetUI(sortedLength);
+      } else if (d.coverageSelectAll!==undefined) {
+        const team=coverageTeam();
+        if (!team) return;
+        const {sorted}=getCoverageContext(team);
+        const allSelected=sorted.length>0 && sorted.every(row=>coverageState.selectedTargets.has(row.id));
+        if (allSelected) coverageState.selectedTargets.clear();
+        else for (const row of sorted) coverageState.selectedTargets.add(row.id);
+        for (const item of dialog.querySelectorAll('[data-coverage-target]')) {
+          item.setAttribute('aria-pressed',String(coverageState.selectedTargets.has(item.dataset.coverageTarget)));
+        }
+        updateCoverageTargetUI(sorted.length);
+      } else if (d.coverageMore!==undefined) {
+        coverageState.limit+=coveragePageSize;
+        renderCoverageDialog({preserveScroll:true});
+      } else if (d.coverageOpenPatch!==undefined && coverageState.mode!=='both' && coverageState.selectedTargets.size>0) {
+        coverageState.savedScroll=dialog.querySelector('.coverage-scroll-body')?.scrollTop || 0;
+        coverageState.view='patch';
+        coverageState.patchLimit=patchPageSize;
+        renderCoverageDialog({focus:'#team-workflow-title',preserveScroll:false});
+      } else if (d.coveragePatchBack!==undefined) {
+        exitCoveragePatch();
+      } else if (d.coveragePatchMore!==undefined) {
+        coverageState.patchLimit+=patchPageSize;
+        renderCoverageDialog({preserveScroll:true});
+      }
     }
   });
 
@@ -584,9 +997,11 @@ export function createTeamPage({root, dialog, data, escape, name, term, types, b
   });
 
   function handleBack() {
+    if (sortDialog?.open) {sortDialog.close();return true;}
     const sharedDialog=root.querySelector('.team-shared-edit[open]');
     if (sharedDialog) {sharedDialog.close('cancel');return true;}
     if (dialog.open) {
+      if (coverageState?.view==='patch') return exitCoveragePatch();
       if (preview) {
         const {id,scroll}=preview;
         preview=undefined;

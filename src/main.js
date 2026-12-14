@@ -2676,7 +2676,11 @@ function renderHeaderTeamBar() {
   headerTeamAction.setAttribute('aria-pressed',meta.pressed);
 }
 
-const teamPage=createTeamPage({root:app,dialog:teamWorkflow,data:()=>data,escape,name,term,types,badge:sourceBadge,
+const teamCoverageSort=document.querySelector('#team-coverage-sort');
+const teamPage=createTeamPage({root:app,dialog:teamWorkflow,sortDialog:teamCoverageSort,data:()=>data,
+  calcEngine:()=>({calcApi:engine.api,moveEffectiveness:engine.speed.getMoveEffectiveness}),
+  championCache:()=>championCache,typeLabel:type=>typeNames[type] || type,
+  escape,name,term,types,badge:sourceBadge,
   stats:teamStats,gender:(member,entry)=>{
     const sex=member.gender || (entry && lockedGender(entry));
     const [glyph,label]=genderLabels[sex] || ['—','性别未指定'];
@@ -2738,7 +2742,7 @@ function restoreViewSnapshot(snapshot) {
 function handleGlobalBack({fromPopstate=false}={}) {
   if (!fromPopstate) {
     if (app.querySelector('.team-shared-edit[open]') && teamPage.handleBack()) return true;
-    for (const id of ['launcher-color-editor','effect-picker','picker','dex-resource-detail','dex-kind-picker','calc-editor','launcher-icon-editor']) {
+    for (const id of ['team-coverage-sort','launcher-color-editor','effect-picker','picker','dex-resource-detail','dex-kind-picker','calc-editor','launcher-icon-editor']) {
       const openDialog=document.getElementById(id);
       if (openDialog?.open) {openDialog.close();return true;}
     }

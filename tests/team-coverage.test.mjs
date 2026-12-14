@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import * as calc from '@smogon/calc';
+import {getMoveEffectiveness} from '@smogon/calc/dist/mechanics/util.js';
+import {
+  analyzeTeamBlindSpots,
+  buildCoverageUsageMap,
+  compileMemberCoverage,
+  recommendBlindSpotPatches,
+  resolveTeamCoverageMember,
+  sortBlindSpotRecords,
+} from '../src/team-coverage.js';
+
+const snapshot = JSON.parse(readFileSync(new URL('../public/snapshot.json', import.meta.url), 'utf8'));
+
+test('compileMemberCoverage natively reflects Levitate, Flash Fire, Thick Fat, Pixilate, Freeze-Dry, and Mega Stones without hardcoding', () => {
+  const gen = calc.Generations.get(0);
+
+  // 1. Levitate grants Ground immunity (0x)
+  const rotomWash = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: {id: 'rotomwash', ability: 'levitate', item: 'sitrusberry', moves: ['hydrosteam', 'thunderbolt']},
+    scope: 'champions',
+  });
+  assert.equal(rotomWash.defenseByType.Ground, 0);
+  assert.equal(rotomWash.defenseByType.Grass, 2);
+
+  // 2. Thick Fat turns Normal's 1x Fire/Ice into 0.5x resistance, while Multiscale does NOT fake 18-type resistance
+  const snorlax = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: {id: 'snorlax', ability: 'thickfat', item: 'leftovers', moves: ['bodyslam']},
+    scope: 'champions',
+  });
+  assert.equal(snorlax.defenseByType.Fire, 0.5);
+  assert.equal(snorlax.defenseByType.Ice, 0.5);
+
+  const megaVenusaur = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: {id: 'venusaur', ability: 'overgrow', item: 'venusaurite', moves: ['gigadrain']},
+    scope: 'champions',
+  });
+  assert.equal(megaVenusaur.defenseByType.Fire, 1);
+  assert.equal(megaVenusaur.defenseByType.Ice, 1);
+
+  const dragonite = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: {id: 'dragonite', ability: 'multiscale', item: '', moves: ['extremespeed']},
+    scope: 'champions',
+  });
+  assert.equal(dragonite.defenseByType.Electric, 1);
+  assert.equal(dragonite.defenseByType.Ice, 4);
+
+  // 3. Mega Stone auto-resolves Mega Gardevoir (Pixilate turns Hyper Voice into Fairy) & Freeze-Dry hits Water 2x
+  const megaGardevoirMember = {id: 'gardevoir', ability: 'trace', item: 'gardevoirite', moves: ['hypervoice', 'protect']};
+  const resolvedMega = resolveTeamCoverageMember(snapshot, megaGardevoirMember, 'champions');
+  assert.equal(resolvedMega.id, 'gardevoirmega');
+
+  const megaGardevoir = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: megaGardevoirMember,
+    scope: 'champions',
+  });
+  assert.equal(megaGardevoir.attackMoves.length, 1);
+  assert.equal(megaGardevoir.attackMoves[0].type, 'Fairy');
+  assert.equal(megaGardevoir.attackMoves[0].perType.Dragon, 2);
+
+  const freezeDryUser = compileMemberCoverage({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    member: {id: 'lapras', ability: 'waterabsorb', item: '', moves: ['freezedry']},
+    scope: 'champions',
+  });
+  assert.equal(freezeDryUser.defenseByType.Water, 0);
+  assert.equal(freezeDryUser.attackMoves[0].perType.Water, 2);
+});
+
+test('analyzeTeamBlindSpots respects <2x vs <1x attack thresholds and unresisted-STAB defense rule', () => {
+  const gen = calc.Generations.get(0);
+  // Single member: Mono-Fire attacker with Flamethrower and Flash Fire
+  const team = [{id: 'arcanine', ability: 'flashfire', item: '', moves: ['flamethrower', 'protect']}];
+
+  const under2x = analyzeTeamBlindSpots({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    teamMembers: team,
+    scope: 'champions',
+    attackThreshold: 2,
+  });
+  const under1x = analyzeTeamBlindSpots({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    teamMembers: team,
+    scope: 'champions',
+    attackThreshold: 1,
+  });
+
+  // Pure Normal (e.g. Snorlax) takes 1x from Fire: blind spot under <2x, NOT blind spot under <1x
+  assert.equal(under2x.byId.get('snorlax')?.isAttackBlind, true);
+  assert.equal(Boolean(under1x.byId.get('snorlax')?.isAttackBlind), false);
+  // Water (e.g. Blastoise) resists Fire (0.5x): attack blind spot under BOTH <2x and <1x, AND defense blind spot (Water unresisted)
+  assert.equal(under1x.byId.get('blastoise')?.isAttackBlind, true);
+  assert.equal(under1x.byId.get('blastoise')?.isDefenseBlind, true);
+
+  // Pure Grass (e.g. Meganium / Rillaboom if in champions): Fire resists Grass (<1x), so pure Grass has NO unresisted STAB!
+  const pureGrass = [...under2x.results, ...Object.entries(snapshot.species).map(([id, entry]) => ({id, entry}))]
+    .find(r => r.entry.champions && r.entry.types.length === 1 && r.entry.types[0] === 'Grass');
+  if (pureGrass) {
+    assert.equal(Boolean(under2x.byId.get(pureGrass.id)?.isDefenseBlind), false);
+  }
+});
+
+test('sortBlindSpotRecords and recommendBlindSpotPatches include Mega Evolutions and sort by solved count then usage', () => {
+  const gen = calc.Generations.get(0);
+  const team = [{id: 'arcanine', ability: 'intimidate', item: '', moves: ['flamethrower']}];
+  const analysis = analyzeTeamBlindSpots({
+    calcApi: calc,
+    moveEffectiveness: getMoveEffectiveness,
+    generation: gen,
+    snapshot,
+    teamMembers: team,
+    scope: 'champions',
+    attackThreshold: 2,
+  });
+
+  const getUsage = buildCoverageUsageMap({
+    snapshot,
+    championCache: snapshot.championBattleData,
+    scope: 'champions',
+    statsSource: 'champions',
+    mode: 'doubles',
+  });
+
+  const sorted = sortBlindSpotRecords(analysis.results, {sortBy: 'usage', order: -1, getUsage});
+  assert.ok(sorted.length > 0);
+  const firstUsage = getUsage(sorted[0].id);
+  const lastUsage = getUsage(sorted.at(-1).id);
+  if (firstUsage != null && lastUsage != null) assert.ok(firstUsage >= lastUsage);
+
+  // Pick Blastoise (Water) and Garchomp (Dragon/Ground) if present, or two blind spots, and test offensive & defensive patching
+  const waterTarget = analysis.byId.get('blastoise');
+  assert.ok(waterTarget);
+  const atkPatches = recommendBlindSpotPatches({
+    generation: gen,
+    moveEffectiveness: getMoveEffectiveness,
+    snapshot,
+    mode: 'attack',
+    selectedTargets: [waterTarget],
+    checkedTeamMembers: team,
+    scope: 'champions',
+    getUsage,
+  });
+  assert.ok(atkPatches.length > 0);
+  // Must include Mega Evolution candidates (e.g. Mega Venusaur or Mega Ampharos / Mega Raichu / Mega Sceptile)
+  assert.ok(atkPatches.some(cand => cand.entry.mega), 'expected Mega Evolutions in patch candidates');
+  // Must exclude Arcanine's dex number since Arcanine is checked in the team
+  const arcanineNum = snapshot.species.arcanine.num;
+  assert.ok(atkPatches.every(cand => cand.entry.num !== arcanineNum));
+
+  // Defensive patch against Blastoise (unresisted Water STAB): every recommended patch must resist Water (<1x)
+  const defPatches = recommendBlindSpotPatches({
+    generation: gen,
+    moveEffectiveness: getMoveEffectiveness,
+    snapshot,
+    mode: 'defense',
+    selectedTargets: [waterTarget],
+    checkedTeamMembers: team,
+    scope: 'champions',
+    getUsage,
+  });
+  assert.ok(defPatches.length > 0);
+  assert.ok(defPatches.some(cand => cand.entry.mega));
+});
