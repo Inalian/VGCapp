@@ -1,7 +1,7 @@
 import {duplicateSpeciesMap} from './battle-forms.js';
 import {engine} from './engine.js';
 import {investmentLimits} from './investment.js';
-import {usageForFormat} from './usage-cache.js';
+import {championStatsSpecies} from './battle-data.js';
 
 export const speedTiers = {
   max:{label:'极速',percent:110,natureLabel:'性格加速'}, neutral:{label:'满速',percent:100,natureLabel:'性格不变'},
@@ -169,37 +169,26 @@ function commonSpeeds(stats, gen, minUsage, tiers) {
   });
 }
 
-export function speedUsageReport(data, scope, preferredMode = 'doubles') {
-  if (!data) return undefined;
-  if (scope === 'doubles' || scope === 'singles') {
-    return usageForFormat(data.usage?.[scope], data.formats?.[scope]);
-  }
-  return usageForFormat(data.usage?.[preferredMode], data.formats?.[preferredMode]) ||
-    ['doubles', 'singles'].map(mode => usageForFormat(data.usage?.[mode], data.formats?.[mode])).find(Boolean);
-}
-
-export function speedGroups(data, {scope, mode, tiers, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=80}) {
+export function speedGroups(data, {scope, stats, tiers, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=80}) {
   const {Generations,Pokemon,Stats}=engine.api;
   const champions=Generations.get(0);
   const catalog=speedEffectCatalog(data);
   const presets=speedTierPresets(data);
-  const rankedMode = scope === 'all' ? mode : scope;
-  const report = speedUsageReport(data, scope, mode);
-  const ranked = Object.entries(report?.data || {}).filter(([,row])=>Number.isFinite(row.usage) && row.usage>0).sort((a,b)=>b[1].usage-a[1].usage);
-  const ranks = new Map(ranked.map(([id],i)=>[id,i+1]));
+  const {ranks,rows,source}=stats;
   const representatives = duplicateSpeciesMap(data, 'champions');
   const groups = new Map();
   for (const [id,entry] of Object.entries(data.species)) {
     const added=selected.has(id);
     if (!added && (representatives.get(id) !== id || !entry.champions || onlyAdded || !scope)) continue;
-    const rank=ranks.get(id);
-    if (!added && scope!=='all' && (!entry.legal[rankedMode] || !(rank<=top))) continue;
+    const statsId=source==='champions'?championStatsSpecies(data,id):id;
+    const rank=ranks.get(id) ?? ranks.get(statsId);
+    if (!added && scope!=='all' && (!entry.legal[scope] || !(rank<=top))) continue;
     const entries = Object.entries(presets).filter(([key])=>key !== 'usage' && tiers.has(key)).map(([,tier])=>tier);
     if (tiers.has('usage')) {
-      for (const common of commonSpeeds(report?.data[id],champions,minUsage,presets)) {
+      for (const common of commonSpeeds(rows[statsId],champions,minUsage,presets)) {
         const index=entries.findIndex(entry=>entry.points===common.points && entry.percent===common.percent);
         if (index<0) entries.push(common);
-        else entries[index]={...entries[index],nature:common.nature,rate:common.rate};
+        else entries[index]={...entries[index],nature:common.nature,rate:common.rate,estimated:common.estimated};
       }
     }
     if (!entries.length && added) entries.push(speedTiers.uninvested);

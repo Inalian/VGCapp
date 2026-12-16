@@ -319,15 +319,21 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-stage-axis{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:.13rem;margin-top:.45rem}
 .speed-stage-axis button{padding:.2rem 0;font-size:.72rem;font-variant-numeric:tabular-nums;min-width:0}
 .speed-stage-axis button[aria-disabled=true]{cursor:default}
-.speed-controls .speed-filter:first-child h3{margin-top:0}
-.speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 3.15rem;gap:.25rem;align-items:stretch}
-.speed-scope-options input,.speed-tier-options input{min-width:0;width:3.15rem;padding:.3rem .2rem!important;text-align:center}
+#speed-scope-picker{width:min(17rem,calc(100% - 2rem));padding:.75rem}
+#speed-scope-picker .speed-chips{display:grid;gap:.35rem}
+#speed-scope-picker button{min-height:2.1rem;font-size:.82rem}
+#speed-scope-picker form{margin-top:.5rem}
+.speed-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+.speed-selectors>div{display:grid;gap:.32rem;min-width:0}
+.speed-selectors h3{margin:0}
+.speed-selectors button{min-width:0;height:var(--control-sm-height);padding:0 .2rem;font-size:.82rem;white-space:nowrap}
+.speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem;align-items:stretch}
 .speed-tier-options button{padding:.35rem .08rem;min-width:0;display:grid;align-content:start;gap:.25rem;line-height:1.28;font-size:.82rem}
 .speed-tier-options button small{font-size:.66rem}
 .speed-configs{margin-top:.35rem;font-size:.75rem}
 .speed-config{display:grid;grid-template-columns:2.5rem minmax(0,1fr);gap:.35rem;padding:.32rem 0;border-top:1px solid var(--line)}
 .speed-config .tokens{margin-top:.15rem}
-@media(max-width:400px){.speed-tier-options{grid-template-columns:repeat(5,minmax(0,1fr)) 2.6rem}.speed-tier-options input{width:2.6rem}.speed-tier-options button small{font-size:.59rem}}
+@media(max-width:400px){.speed-tier-options button small{font-size:.59rem}}
 .speed-entry>small{display:block;margin-top:.17rem;overflow-wrap:anywhere}
 .speed-list-header{display:flex;justify-content:space-between;align-items:center;gap:.45rem;margin-bottom:.55rem}
 .speed-report .speed-group{display:block;padding:.4rem 0}
@@ -346,12 +352,6 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-pin [data-speed-remove]{display:grid;place-items:center;flex:none;width:1.5rem;height:1.4rem;margin-inline-end:.2rem;padding:0;border:0;font-size:.95rem;line-height:1}
 .speed-pin button:focus-visible{outline-offset:-2px}
 #speed-clear-dialog .speed-clear-actions{float:none;display:flex;justify-content:flex-end;gap:.4rem}
-.speed-controls{--speed-input-width:3.15rem}
-.speed-controls .speed-scope-options{display:grid;grid-template-columns:repeat(3,max-content) minmax(0,1fr) var(--speed-input-width);gap:.25rem}
-.speed-controls .speed-tier-options{grid-template-columns:repeat(5,minmax(0,1fr)) var(--speed-input-width)}
-.speed-controls input[type=number]{grid-column:-2;width:var(--speed-input-width);height:var(--speed-input-width);padding:.2rem!important;border-radius:0;justify-self:end;align-self:center;appearance:textfield}
-.speed-controls input[type=number]::-webkit-inner-spin-button,
-.speed-controls input[type=number]::-webkit-outer-spin-button{appearance:none;margin:0}
 .speed-added-panel{margin-bottom:.8rem}
 .speed-added-panel .speed-actions{margin-top:0}
 .speed-report .speed-group{border:0;scroll-margin-top:6rem}
@@ -379,7 +379,7 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-rail-thumb{right:.07rem;width:.44rem;height:1.15rem;border-radius:999px;background:var(--accent)}
 .speed-rail-tip{right:1.25rem;padding:.26rem .55rem;border-radius:999px;background:var(--accent);color:var(--panel);font-weight:700;font-variant-numeric:tabular-nums;visibility:hidden}
 .speed-rail-active .speed-rail-tip{visibility:visible}
-@media(max-width:400px){.speed-controls{--speed-input-width:2.6rem}.speed-controls .speed-scope-options button{padding:.38rem .29rem}}
+
 
 .champion-stats-toolbar{align-items:center;margin:.55rem -.3rem .75rem}
 .champion-stats-toolbar .stats-context-info{grid-column:span 2;min-width:0;font-size:.55rem;line-height:1.2}
@@ -937,12 +937,6 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .calc-rules{margin:.65rem 0 0}
 
 /* 7. Speed Tiers Unified Row Heights, Equal Buttons & Boundary Alignment */
-.speed-controls{--speed-input-width:3.25rem}
-.speed-controls .speed-scope-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) var(--speed-input-width);gap:.25rem;align-items:center}
-.speed-controls .speed-scope-options button{height:var(--control-height);padding:0 .25rem;font-size:.82rem;display:inline-flex;align-items:center;justify-content:center}
-.speed-controls #speed-top{grid-column:4;width:100%;height:var(--control-height);padding:0 .2rem!important;border-radius:8px;text-align:center}
-.speed-controls .speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) var(--speed-input-width);gap:.25rem;align-items:stretch}
-.speed-controls #speed-min-usage{grid-column:6;width:100%;height:auto;align-self:stretch;padding:.2rem!important;border-radius:8px;text-align:center}
 .speed-controls .speed-modifier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem}
 .speed-controls .speed-modifier-options button{height:var(--control-height);padding:0 .18rem;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center}
 .speed-stage-axis button{height:1.75rem;display:inline-flex;align-items:center;justify-content:center}
@@ -950,8 +944,6 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .speed-added-panel .speed-actions button{height:var(--control-height);padding:0 .3rem;font-size:.82rem;display:inline-flex;align-items:center;justify-content:center}
 .speed-list-header button{height:var(--control-sm-height);padding:0 .55rem;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center;gap:.2rem}
 @media(max-width:400px){
-  .speed-controls{--speed-input-width:2.75rem}
-  .speed-controls .speed-scope-options button{font-size:.76rem;padding:0 .15rem}
   .speed-controls .speed-modifier-options button{font-size:.74rem;padding:0 .1rem}
   .speed-added-panel .speed-actions button{font-size:.77rem;padding:0 .18rem}
 }
