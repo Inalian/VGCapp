@@ -75,7 +75,9 @@ Invoke-Checked (Join-Path $Tools.FullName 'zipalign.exe') @('-f','4',$Unsigned,$
 if (!(Test-Path -LiteralPath $Key)) {
     Invoke-Checked $Keytool @('-genkeypair','-keystore',$Key,'-storepass','android','-keypass','android','-alias','androiddebugkey','-keyalg','RSA','-keysize','2048','-validity','10000','-dname','CN=Android Debug,O=Android,C=US')
 }
-$Destination = [System.IO.Path]::GetFullPath($OutFile)
+# Resolve against the PowerShell project location, independent of the host process directory.
+$Destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutFile)
+[void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($Destination))
 $StorePass = if ($env:VGC_SIGNING_STOREPASS) { 'env:VGC_SIGNING_STOREPASS' } else { 'pass:android' }
 Invoke-Checked $ApkSigner @('sign','--ks',$Key,'--ks-pass',$StorePass,'--v4-signing-enabled','false','--out',$Destination,$Zip)
 Invoke-Checked $ApkSigner @('verify','--verbose',$Destination)
