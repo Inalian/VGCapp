@@ -108,6 +108,9 @@ public class MainActivity extends Activity {
     }
 
     private static String upstreamUrl(String path) {
+        if (path.matches("/upstream/vgcpastes/(index|regs/champions-[a-z0-9-]{1,60})\\.json")) {
+            return "https://raw.githubusercontent.com/pizzacatz/vgcpastes-site/main/data/" + path.substring("/upstream/vgcpastes/".length());
+        }
         if (path.matches("/upstream/showdown-teams/gen[0-9]+champions[a-z0-9]*\\.json")) {
             String format = path.substring(path.lastIndexOf('/') + 1, path.length() - 5);
             return "https://teams.pokemonshowdown.com/api/searchteams?format=" + format + "&count=20";
@@ -169,7 +172,7 @@ public class MainActivity extends Activity {
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(25000);
-            connection.setRequestProperty("User-Agent", "VGCCompanion/0.3");
+            connection.setRequestProperty("User-Agent", path.startsWith("/upstream/showdown-teams/") ? "Mozilla/5.0 VGCCompanion/0.3" : "VGCCompanion/0.3");
             if (path.equals("/upstream/showdown-head") || path.equals("/upstream/pokeapi-head")) {
                 connection.setRequestProperty("Accept", "application/x-git-upload-pack-advertisement");
             }

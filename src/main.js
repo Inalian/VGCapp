@@ -8,6 +8,7 @@ import {cleanFormatLabel,evaluateChampionMode,evaluateDataAvailability,evaluateS
 import {availableBattleForms, battleFormSwitchTarget, duplicateSpeciesMap, isBattleOnlyForm, mergedBattleForms, nextBattleForm, switchBattleFormState} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
 import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
+import {createTeamSearch} from './team-search.js';
 import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent, speedSignature, speedTierPresets, speedTiers, speedUsageReport} from './speed.js';
@@ -2691,6 +2692,8 @@ renderHeaderTeamBar();
 
 const navHistory=[];
 const maxNavHistory=40;
+const teamSearch=createTeamSearch({root:app,data:()=>data,escape,name,animate:updateResultNames,
+  ...teamPage.searchTools,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory()});
 const isAndroidShell=/VGCCompanion\//.test(navigator.userAgent);
 function viewSnapshot() {
   return {
@@ -2699,7 +2702,7 @@ function viewSnapshot() {
     dexId:state.dexId,
     dexStats:Boolean(state.dexStats),
     dexNationalMoves:Boolean(state.dexNationalMoves),
-    teamViewId:state.page==='teams'?teamPage.viewTeamId():'',
+    teamViewId:state.page==='search' && teamSearch.hasDetail()?'search-detail':state.page==='teams'?teamPage.viewTeamId():'',
   };
 }
 function sameViewSnapshot(left,right) {
@@ -2761,6 +2764,10 @@ function handleGlobalBack({fromPopstate=false}={}) {
       return true;
     }
   }
+  if (state.page==='search' && teamSearch.close()) {
+    if (navHistory.at(-1)?.page==='search' && !navHistory.at(-1).teamViewId) navHistory.pop();
+    return true;
+  }
   if (state.page==='teams' && teamPage.handleBack()) return true;
   while (navHistory.length) {
     const previous=navHistory.pop();
@@ -2781,6 +2788,7 @@ function render() {
   document.querySelectorAll('[data-page]').forEach(button => button.setAttribute('aria-current',button.dataset.page===state.page?'page':'false'));
   if (state.page === 'dex') renderDex();
   else if (state.page === 'teams') teamPage.render();
+  else if (state.page === 'search') teamSearch.render();
   else if (state.page === 'calc') renderCalc();
   else if (state.page === 'speed') renderSpeed();
   else if (state.page === 'usage') renderUsageBoard();
@@ -2823,7 +2831,7 @@ function speciesRows(query, target, scope=dexScope()) {
   const pickAttribute = inDex ? 'data-dex-pick' : 'data-picked';
   return result.map(([id,entry])=>speciesRow(id,entry,{pickAttribute,richName:inDex,
     label:typeof target==='number'?calcSpeciesBadge(entry,true):sourceBadge(entry.champions?'champions':'national',entry,!inDex && entry.champions && !entry.legal[state.mode]),
-    pressed:target==='speed'?speedState.added.has(id):selected===id})).join('') || '<p>没有匹配的宝可梦。</p>';
+    pressed:target==='search'?teamSearch.selected.has(id):target==='speed'?speedState.added.has(id):selected===id})).join('') || '<p>没有匹配的宝可梦。</p>';
 }
 
 function pickerList(query) {
@@ -2836,7 +2844,7 @@ function pickerList(query) {
 
 function openPokemonPicker(target) {
   pickerTarget=target;
-  pickerScope=target==='speed'?speedPickerScope || dexScope():target==='defaultDex'?dexScope():state.scope;
+  pickerScope=target==='search'?'champions':target==='speed'?speedPickerScope || dexScope():target==='defaultDex'?dexScope():state.scope;
   pickerSearch.value='';
   pickerList('');
   picker.showModal();
@@ -3023,6 +3031,12 @@ document.addEventListener('click', event => {
     headerTeamTrigger?.focus({preventScroll:true});
     return;
   }
+  if (state.page==='search' && teamSearch.hasDetail() && ('publicBack' in d || d.page==='search')) {
+    if (!isAndroidShell && navHistory.at(-1)?.page==='search') history.back();
+    else handleGlobalBack();
+    return;
+  }
+  if (state.page==='search' && app.contains(button)) {teamSearch.click(button);return;}
   if (d.page) {
     closeHeaderTeamMenu();
     if (d.page!==state.page) pushNavHistory();
@@ -3389,6 +3403,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.picked) {
+    if (pickerTarget==='search') {picker.close();teamSearch.select(d.picked);return;}
     if (pickerTarget==='speed') {picker.close();addSpeedSpecies(d.picked,pickerScope);renderSpeedList();return;}
     if (pickerTarget==='defaultDex') {
       settings.defaultDexMode='fixed';

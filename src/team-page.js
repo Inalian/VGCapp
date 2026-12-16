@@ -62,6 +62,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     if (previous && fields.members && !sameTeamMembers(previous.members,fields.members)) {
       delete next.code;
       delete next.sharer;
+      delete next.publicId;
       delete next.showdown;
     }
     save(previous?teams.map(row=>row.id===team.id?next:row):[next,...teams]);
@@ -143,7 +144,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     });
   }
 
-  function showcase(team,online=false) {
+  function showcase(team,online=false,search=false) {
     const scope=showcaseScope(team);
     const keyPrefix=online?'preview':team.id;
     const cards=[];
@@ -179,9 +180,9 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`队伍码 ${team.code || '—'}`)}</small><small>${scrollText(`分享人 ${team.sharer || '—'}`)}</small></div>`:
       team.showdown?.author?`<div class="team-share-meta"><small>${scrollText(`上传者 ${team.showdown.author}`)}</small>${Number.isFinite(team.showdown.uploaded)?`<small>${scrollText(`上传 ${updatedTime.format(team.showdown.uploaded)}`)}</small>`:''}</div>`:'';
     const hasMembers=team.members.some(Boolean);
-    const actions=online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
+    const actions=search?'':online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
       `<div class="team-showcase-actions">${back}<div class="team-showcase-tools"><button type="button" data-team-export ${hasMembers?'':'disabled'}>导出</button><button type="button" data-team-delete>删除</button></div></div>`;
-    return `<section class="panel team-showcase"><div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>
+    return `<section class="panel team-showcase">${search?'':`<div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>`}
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
 
@@ -222,19 +223,19 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
   }
 
-  function browseCard(team,ranking) {
+  function browseCard(team,ranking,index) {
     const roster=Array.from({length:teamSize},(_,slot)=>{
       const set=team.sets[slot];
       if (!set) return '<span class="team-browse-slot team-browse-empty" aria-hidden="true">—</span>';
       const pokemon=dex().species[statsId(set.species)];
       return `<span class="team-browse-slot">${scrollText(pokemon?name(pokemon):set.species)}<span class="team-member-types">${pokemon?types(pokemon):''}</span></span>`;
     }).join('');
-    const author=ranking?.username || team.author;
-    const rating=ranking?`<small class="team-browse-rank" title="上传者的当前 Showdown 天梯排名与积分">#${ranking.rank} · ${ranking.elo} Elo</small>`:'';
-    const date=Number.isFinite(team.uploaded)?`<time datetime="${new Date(team.uploaded).toISOString()}" title="${escape(updatedTime.format(team.uploaded))}">${escape(uploadTime.format(team.uploaded))}</time>`:'';
-    return `<button type="button" class="team-browse-card" data-team-browse-row="${team.id}">
+    const author=ranking?.username || team.author || (index!==undefined?'未知上传者':'');
+    const rating=index!==undefined?`<small class="team-browse-rank">${escape(team.score || '暂无成绩')}</small>`:ranking?`<small class="team-browse-rank" title="上传者的当前 Showdown 天梯排名与积分">#${ranking.rank} · ${ranking.elo} Elo</small>`:'';
+    const date=index!==undefined?`<time>${escape(team.date || '时间未知')}</time>`:Number.isFinite(team.uploaded)?`<time datetime="${new Date(team.uploaded).toISOString()}" title="${escape(updatedTime.format(team.uploaded))}">${escape(uploadTime.format(team.uploaded))}</time>`:'';
+    return `<button type="button" class="team-browse-card" ${index===undefined?`data-team-browse-row="${team.id}"`:`data-public-row="${index}"`}>
       <span class="team-browse-heading">${scrollText(team.name,'strong')}<small>${author?scrollText(author):''}</small>${rating}${date}</span>
-      <span class="team-browse-roster">${roster}</span></button>`;
+      <span class="team-browse-roster">${roster}</span>${index!==undefined?`<span class="public-footer">${scrollText(team.event || team.player || 'Showdown')}${team.code?'<small class="badge ok">有队伍码</small>':''}</span>`:''}</button>`;
   }
 
   function paintBrowseList() {
@@ -388,8 +389,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     });
   }
 
-  function toggleShowcaseForm(slot,online=false) {
-    const team=online?preview?.team:active();
+  function toggleShowcaseForm(slot,online=false,external) {
+    const team=external || (online?preview?.team:active());
     const baseMember=team?.members?.[slot];
     if (!team || !baseMember) return;
     const scope=showcaseScope(team);
@@ -412,6 +413,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     });
     if (next.id===baseMember.id && !next.formOrigin) showcaseForms.delete(cacheKey);
     else showcaseForms.set(cacheKey,{...baseMember,...next});
+    if (external) return;
     if (online) {
       const scroll=dialog.scrollTop;
       showDialog(showcase(preview.team,true),`[data-team-form-switch="${slot}"]`);
@@ -1019,7 +1021,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     return false;
   }
 
-  return {render,showList,click,setView,handleBack,isShowcase:()=>screen==='show' && Boolean(active()),
+  return {searchTools:{card:browseCard,showcase,toggleForm:toggleShowcaseForm,
+      save:({name,...fields},row)=>newTeam(name,{...fields,publicId:row.id}),
+      findSaved:row=>teams.some(team=>team.publicId===row.id || (row.format && team.showdown?.id===row.id))},
+    render,showList,click,setView,handleBack,isShowcase:()=>screen==='show' && Boolean(active()),
     isEditing:()=>Boolean(draft),viewTeamId:()=>screen==='show' && active()?active().id:'',
     getTeams:()=>[...teams].sort((a,b)=>b.updated-a.updated),getTeam:id=>teams.find(team=>team.id===id),openTeam:id=>nav('show',id)};
 }

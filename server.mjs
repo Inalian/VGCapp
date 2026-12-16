@@ -19,6 +19,9 @@ function update() {
 }
 
 function upstreamUrl(route) {
+  if (/^\/upstream\/vgcpastes\/(index|regs\/champions-[a-z0-9-]{1,60})\.json$/.test(route)) {
+    return 'https://raw.githubusercontent.com/pizzacatz/vgcpastes-site/main/data/'+route.slice('/upstream/vgcpastes/'.length);
+  }
   const publicTeams=/^\/upstream\/showdown-teams\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
   if (publicTeams) return `https://teams.pokemonshowdown.com/api/searchteams?format=${publicTeams[1]}&count=20`;
   const ladder=/^\/upstream\/showdown-ladder\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
@@ -60,7 +63,7 @@ createServer(async (req,res) => {
       const remote=upstreamUrl(route);
       if (!remote) {res.writeHead(404).end();return;}
       const releaseTag=route==='/upstream/app-release-tag';
-      const response=await fetch(remote,{redirect:releaseTag?'manual':'error',signal:AbortSignal.timeout(releaseTag?12000:30000)});
+      const response=await fetch(remote,{headers:route.startsWith('/upstream/showdown-teams/')?{'User-Agent':'Mozilla/5.0 VGCCompanion/0.3'}:{},redirect:releaseTag?'manual':'error',signal:AbortSignal.timeout(releaseTag?12000:30000)});
       if (releaseTag) {
         const tag=/^https:\/\/github\.com\/Inalian\/VGCapp\/releases\/tag\/(v?\d{1,6}\.\d{1,6}\.\d{1,6})$/.exec(response.headers.get('location') || '')?.[1];
         await response.body?.cancel();

@@ -830,7 +830,7 @@ main{max-width:1360px;margin:auto;padding:.65rem 1rem 2rem}
   main{padding:.4rem var(--page-gutter) 1.2rem}
 }
 .app-topline{gap:.4rem;margin-bottom:.45rem}
-header.app-header nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem;width:100%;margin:0}
+header.app-header nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;width:100%;margin:0}
 header.app-header nav button{height:var(--control-height);padding:0 .4rem;display:inline-flex;align-items:center;justify-content:center;font-size:.84rem}
 .gear-button{width:var(--control-height);min-width:var(--control-height);height:var(--control-height);padding:0}
 .team-dropdown-trigger{height:var(--control-height);padding:0 .55rem}
@@ -1067,3 +1067,33 @@ button.coverage-blind-item[aria-pressed="true"]{border-color:var(--accent);backg
 .coverage-sort-row.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .coverage-sort-row.cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .coverage-sort-row button{height:var(--control-sm-height);padding:0 .35rem;font-size:.8rem;display:inline-flex;align-items:center;justify-content:center}
+
+/* Public team search */
+header.app-header nav button{min-width:0;padding-inline:.1rem;font-size:clamp(.68rem,3.7vw,.84rem)}
+.public-search{max-width:72rem;margin:auto}
+.public-filters,.public-info{display:grid;gap:.58rem;padding:.7rem}
+.public-search .speed-chips{align-items:center}
+.public-search button:not(.team-browse-card,.team-showcase-member){min-height:2.1rem;padding:.32rem .62rem;font-size:.82rem}
+.public-refresh,.public-save{margin-left:auto}
+.public-regs{padding-block:.5rem;border-block:1px solid var(--line)}
+.public-regs button{flex:1 0 auto}
+.public-search [data-public-remove],.public-code strong{color:var(--accent);background:var(--accent-soft)}
+.public-count,.public-footer,.public-code{display:flex;align-items:center;justify-content:space-between;gap:.45rem}
+.public-count strong{font-size:.77rem;white-space:nowrap}
+.public-count small,.public-meta small,.public-footer{font-size:.72rem;color:var(--muted)}
+.public-search .team-browse-list{margin-top:.55rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,29rem),1fr));gap:.55rem}
+.public-search .team-browse-card{background:var(--panel);width:100%}
+.public-search .team-browse-heading{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.public-search .team-browse-heading>small:first-of-type{grid-row:2;grid-column:1;font-size:.76rem}
+.public-search .team-browse-rank,.public-search .team-browse-heading time{grid-column:2;text-align:right}
+.public-search .team-browse-rank{grid-row:1;color:var(--accent);font-weight:700;font-size:.8rem;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.public-footer{min-width:0}
+.public-more{margin:.65rem 0;width:100%}
+.public-info,.public-search .team-showcase{max-width:44rem;margin:0 auto .55rem}
+.public-info h2{font-size:1.03rem;overflow-wrap:anywhere;margin:0}
+.public-meta{display:flex;gap:.2rem .7rem;flex-wrap:wrap;overflow-wrap:anywhere}
+.public-code{justify-content:flex-start;font-size:.84rem}
+.public-code strong{user-select:text;letter-spacing:.06em;border-radius:5px;padding:.2rem .4rem}
+.public-search .public-save{background:var(--accent);color:var(--panel);font-weight:650}
+.public-search [role=status]:empty{display:none}
+.public-search .team-showcase{padding:.55rem}
