@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {championTeam,defaultTeamName,duplicateTeamName,encodeTeamCode,exportShowdownTeam,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
+import {championTeam,defaultTeamName,duplicateTeamName,encodeTeamCode,exportShowdownTeam,incompleteStatPointMembers,parseShowdownTeam,resolveTeamCode,sameTeamMembers,startingTeamMember,teamMember} from '../src/teams.js';
+import {fullStatPoints} from '../src/investment.js';
 import {compileShowdownTeamsSource} from '../src/showdown-teams-compiler.js';
 import {instantiateShowdownTeams} from '../src/showdown-teams-codec.js';
 import {loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam} from '../src/showdown-teams.js';
@@ -134,4 +135,12 @@ test('Showdown sim/teams.ts compiler handles packed imports, Chinese lookups, an
   assert.match(reexported,/Pokeball: Cherish Ball/);
   assert.deepEqual(parseShowdownTeam(snapshot,reexported),rich);
   assert.throws(()=>parseShowdownTeam(snapshot,'Pikachu\nSPs: 252 SpA\n- Protect'),/上限/);
+
+  const incomplete=teamMember(snapshot,'pikachu',{points:{hp:0,atk:0,def:0,spa:32,spd:0,spe:32}});
+  const complete=teamMember(snapshot,'venusaur',{points:{hp:32,atk:0,def:2,spa:32,spd:0,spe:0}});
+  assert.equal(fullStatPoints(snapshot,incomplete.points),false);
+  assert.equal(fullStatPoints(snapshot,complete.points),true);
+  assert.deepEqual(incompleteStatPointMembers(snapshot,[null,complete,incomplete]).map(m=>m.id),['pikachu']);
+  const customSnap={...snapshot,investmentLimits:{champions:{perStat:32,total:64}}};
+  assert.equal(fullStatPoints(customSnap,incomplete.points),true);
 });

@@ -1,7 +1,7 @@
 import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
-import {investmentLimits,validInvestment} from './investment.js';
-import {startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
+import {investmentLimits,investmentValues,validInvestment} from './investment.js';
+import {dexResource,startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
 import {getShowdownTeams} from './showdown-teams-codec.js';
 import {moveSlotCount} from './pokemon-settings.js';
 
@@ -48,7 +48,7 @@ export function prepareShowdownTeam(snapshot,team) {
   const lookup=(value,table,label)=>{
     if (!value) return '';
     const id=statsId(value);
-    if (Object.hasOwn(snapshot.champions[table],id) || Object.hasOwn(snapshot.national[table],id)) return id;
+    if (dexResource(snapshot,table,id)) return id;
     throw Error(`图鉴中没有找到${label}「${value}」。`);
   };
   const normalized=team.sets.map(set=>{
@@ -60,7 +60,7 @@ export function prepareShowdownTeam(snapshot,team) {
     const slot={0:species.abilities[0],1:species.abilities[1],H:species.abilities.at(-1)};
     const ability=lookup(Object.hasOwn(slot,set.ability)?slot[set.ability]:set.ability,'abilities','特性');
     const item=lookup(set.item,'items','道具');
-    const values=teamAxes.map(axis=>set.evs?.[axis] ?? 0);
+    const values=investmentValues(set.evs);
     if (!validInvestment(values,limit)) throw Error('公开队伍的能力点数超出了当前冠军规则范围。');
     if (set.level!==undefined && (!Number.isInteger(set.level) || set.level<1 || set.level>100)) throw Error('公开队伍的等级配置无效。');
     if (set.nature && !snapshot.natures[statsId(set.nature)]) throw Error(`图鉴中没有找到性格「${set.nature}」。`);

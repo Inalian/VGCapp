@@ -1,5 +1,5 @@
 // A full-height list lets the thumb jump directly to rows that haven't been painted yet.
-export function mountList(list,{rows,draw,height,scroller=window}={}) {
+export function mountList(list,{rows,draw,height,scroller=globalThis.window}={}) {
   if (!list) return;
   const rail=document.createElement('vgc-list-rail');
   rail.hidden=true;

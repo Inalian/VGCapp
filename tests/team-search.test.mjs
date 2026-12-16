@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {dailyCache,searchKey,pasteTeams,matchesTeam,pasteRule,reportedScore,resultPeriod,sortTeams} from '../src/team-search.js';
+import {fullStatPoints,teamHasStatPoints} from '../src/investment.js';
 import {createTeamPage} from '../src/team-page.js';
 import {clearProfiles,loadRating,prepareShowdownTeam,profileElo} from '../src/showdown-teams.js';
 
@@ -12,19 +13,34 @@ const row={id:'A1',owner:'Sample',rank:'Top 8',date:'2026-12-01',replicaCode:'ab
     {species:'Charizard',moves:['Protect'],item:'Charizardite X',nature:'Timid',evs:{spe:32}},
     {species:'Incineroar',moves:['Fake Out']},
   ]};
-test('search matches all chosen species, including listed Mega and starting forms',()=>{
+test('search matches chosen species, in-battle forms and duplicate representatives purely from dex data, and filters uninvested teams',()=>{
   const [team]=pasteTeams({key,teams:[row]},key);
   assert.equal(team.code,'AB12345678');
   assert.equal(team.score,'Top 8');
-  assert.equal(team.incomplete,true);
+  assert.equal('incomplete' in team,false);
+  assert.equal('forms' in team,false);
+  assert.equal(teamHasStatPoints(team.sets),true);
   assert.ok(matchesTeam(team,new Set(['charizardmegax','incineroar']),snapshot));
   assert.ok(matchesTeam(team,new Set(['charizard','incineroar']),snapshot));
   assert.ok(!matchesTeam(team,new Set(['charizardmegay','incineroar']),snapshot));
+  assert.ok(matchesTeam(team,new Set(),snapshot,{hideUninvested:true}));
+
+  const uninvested={sets:[
+    {species:'Floette-Eternal',item:'Floettite',moves:['Moonblast'],evs:{hp:0,atk:0,def:0,spa:0,spd:0,spe:0}},
+    {species:'Tatsugiri-Droopy',item:'Tatsugirinite',moves:['Draco Meteor']},
+    {species:'Sinistcha-Masterpiece',moves:['Matcha Gotcha']},
+  ]};
+  assert.equal(teamHasStatPoints(uninvested.sets),false);
+  assert.ok(matchesTeam(uninvested,new Set(['floettemega','tatsugiricurlymega','sinistcha']),snapshot));
+  assert.ok(matchesTeam(uninvested,new Set(),snapshot,{hideUninvested:false}));
+  assert.equal(matchesTeam(uninvested,new Set(),snapshot,{hideUninvested:true}),false);
+
   const local=prepareShowdownTeam(snapshot,team);
   assert.equal(local.members[0].points.spe,32);
   assert.equal(local.members[1].moves[0],'fakeout');
   assert.equal(local.members[1].nature,'Hardy');
   assert.deepEqual(Object.values(local.members[1].points),[0,0,0,0,0,0]);
+  assert.equal(fullStatPoints(snapshot,local.members[0].points),false);
 });
 test('ignore empty rosters and unusable codes, order by public date',()=>{
   const teams=pasteTeams({key,teams:[null,{},row,{...row,date:'2026-12-02',replicaCode:'—'}]},key);
@@ -109,6 +125,56 @@ test('公开卡片复用成员布局，只有带队伍码的 VGCPastes 队伍显
   assert.doesNotMatch(showdown,/>码<|Elo/);
   assert.match(showdown,/#5 · 1800/);
   assert.match(showdown,/Alice · Showdown/);
+});
+
+test('能力点数未满提示仅在本地队伍一览时间栏最右侧和本地详情信息下方展示',()=>{
+  const store=new Map();
+  const prevStorage=globalThis.localStorage;
+  globalThis.localStorage={
+    getItem:k=>store.get(k) ?? null,
+    setItem:(k,v)=>store.set(k,String(v)),
+  };
+  try {
+    const partialTeam={
+      id:'t-partial',name:'未满队',updated:1700000000000,
+      members:[
+        {id:'pikachu',nature:'Timid',points:{hp:0,atk:0,def:0,spa:32,spd:0,spe:32},moves:['thunderbolt','','','']},
+        {id:'incineroar',nature:'Careful',points:{hp:32,atk:2,def:0,spa:0,spd:32,spe:0},moves:['fakeout','','','']},
+      ],
+    };
+    const fullTeam={
+      id:'t-full',name:'满配队',updated:1700000001000,
+      members:[
+        {id:'incineroar',nature:'Careful',points:{hp:32,atk:2,def:0,spa:0,spd:32,spe:0},moves:['fakeout','','','']},
+      ],
+    };
+    store.set('vgc-teams-v1',JSON.stringify([fullTeam,partialTeam]));
+    const root={innerHTML:'',addEventListener(){},querySelector:()=>null};
+    const dialog={addEventListener(){}};
+    const page=createTeamPage({
+      root,dialog,sortDialog:dialog,data:()=>snapshot,
+      escape:String,name:p=>p.zh || p.name,term:(row,fb)=>row?.zh || row?.name || fb || '',
+      types:()=>'',badge:s=>`<span>${s}</span>`,stats:()=>({}),gender:()=>'',animate(){},
+    });
+    page.render();
+    const cards=root.innerHTML.split('<article class="panel team-card">').slice(1);
+    assert.equal(cards.length,2);
+    assert.doesNotMatch(cards[0],/能力点数未满/);
+    assert.match(cards[1],/<div class="team-card-footer"><small class="team-updated">[^<]+<\/small><span class="badge warn team-points-badge" title="能力点数分配未满：皮卡丘">能力点数未满<\/span><\/div>/);
+
+    page.openTeam('t-partial');
+    assert.match(root.innerHTML,/team-showcase-heading[\s\S]*?<p class="subtle team-points-note">能力点数分配未满：皮卡丘<\/p>\s*<div class="team-showcase-roster">/);
+
+    page.openTeam('t-full');
+    assert.doesNotMatch(root.innerHTML,/能力点数分配未满/);
+
+    const onlinePreview=page.searchTools.showcase(partialTeam,true,false);
+    const searchDetail=page.searchTools.showcase(partialTeam,false,true);
+    assert.doesNotMatch(onlinePreview,/能力点数分配未满/);
+    assert.doesNotMatch(searchDetail,/能力点数分配未满/);
+  } finally {
+    globalThis.localStorage=prevStorage;
+  }
 });
 
 test('搜索结果与积分跨重启复用，隔离单双打和账号权限，跨日和刷新跳过缓存',async()=>{

@@ -1,5 +1,7 @@
 import {mountList} from './list-rail.js';
 import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
+import {cleanFormatLabel} from './data-availability.js';
+import {fullStatPoints, teamHasStatPoints} from './investment.js';
 import {
   analyzeTeamBlindSpots,
   buildCoverageUsageMap,
@@ -7,7 +9,7 @@ import {
   resolveTeamCoverageMember,
   sortBlindSpotRecords,
 } from './team-coverage.js';
-import {championTeam, defaultTeamName, duplicateTeamName, exportShowdownTeam, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
+import {championTeam, defaultTeamName, dexResource, duplicateTeamName, exportShowdownTeam, incompleteStatPointMembers, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
 import {watchRating,loadShowdownLadder, loadShowdownTeams, prepareShowdownTeam} from './showdown-teams.js';
 
@@ -25,7 +27,7 @@ const exportIcon=icon('<path d="M12 15V3m-4 4 4-4 4 4M5 13v7a1 1 0 0 0 1 1h12a1 
 const copyIcon=icon('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>');
 const deleteIcon=icon('<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>');
 
-export function createTeamPage({root, dialog, sortDialog, data, calcEngine, championCache, typeLabel, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange}) {
+export function createTeamPage({root, dialog, sortDialog, data, calcEngine, championCache, typeLabel, escape, name, term, types, badge, stats, gender, editMember, notify, animate, onChange, hideUninvested=()=>false}) {
   let teams=[];
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey));
@@ -40,7 +42,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   const entry=member=>dex().species[member.id];
   const label=member=>entry(member)?name(entry(member)):member.id;
   const source=team=>badge(championTeam(dex(),team.members)?'champions':'national');
-  const resource=(table,id)=>dex().champions[table][id] || dex().national[table][id];
+  const resource=(table,id)=>dexResource(dex(),table,id);
   const scrollText=(text,tag='span',title=text)=>`<span class="team-overflow result-name" title="${escape(title)}"><${tag}>${escape(text)}</${tag}></span>`;
   const back='<button type="button" data-team-back>返回</button>';
 
@@ -111,11 +113,14 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
           <button type="button" class="team-card-icon" data-team-duplicate aria-label="复制队伍" title="复制队伍">${copyIcon}</button>
           <button type="button" class="team-card-icon" data-team-delete aria-label="删除队伍" title="删除队伍">${deleteIcon}</button>
           </div>`:'';
+        const current=editing?draft:team;
+        const unfilled=incompleteStatPointMembers(dex(),current.members);
+        const pointsBadge=unfilled.length?`<span class="badge warn team-points-badge" title="${escape(`能力点数分配未满：${unfilled.map(label).join('、')}`)}">能力点数未满</span>`:'';
         return `<article class="panel team-card">
         <div class="team-card-heading">${editing?`<form id="team-name-form"><input name="name" aria-label="队伍名称" maxlength="${teamNameLimit}" value="${escape(draft.name)}" required></form>`:
           `<button type="button" class="team-title" data-team-open="${escape(team.id)}">${scrollText(team.name,'strong')}</button>`}
           <div class="team-heading-actions">${editing?draft.badge:source(team)}${actions}</div>
-        </div>${memberGrid(editing?draft:team,editing)}<div class="team-card-footer"><small class="team-updated">最后编辑 ${escape(updatedTime.format(team.updated))}</small>${tools}</div></article>`;
+        </div>${memberGrid(current,editing)}<div class="team-card-footer"><small class="team-updated">最后编辑 ${escape(updatedTime.format(team.updated))}</small>${tools}${pointsBadge}</div></article>`;
       }).join('') || '<p class="subtle">还没有队伍。</p>'}</div>`;
   }
 
@@ -145,10 +150,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   function showcase(team,online=false,search=false) {
     const scope=showcaseScope(team);
     const keyPrefix=online?'preview':team.id;
-    const cards=[];
+    const local=!online && !search;
+    const cards=[],unfilled=[];
     for (const [slot,baseMember] of team.members.entries()) {
       if (!baseMember) continue;
       const member=showcaseForms.get(`${keyPrefix}:${slot}`) || baseMember;
+      if (local && !fullStatPoints(dex(),member.points)) unfilled.push(label(member));
       const targetId=showcaseFormTarget(member,scope);
       const nature=dex().natures[String(member.nature).toLowerCase()];
       const numbers=entry(member)?stats(member):{};
@@ -180,7 +187,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     const hasMembers=team.members.some(Boolean);
     const actions=search?'':online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
       `<div class="team-showcase-actions">${back}<div class="team-showcase-tools"><button type="button" data-team-export ${hasMembers?'':'disabled'}>导出</button><button type="button" data-team-delete>删除</button></div></div>`;
-    return `<section class="panel team-showcase">${search?'':`<div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>`}
+    const pointsNote=local && unfilled.length?`<p class="subtle team-points-note">能力点数分配未满：${escape(unfilled.join('、'))}</p>`:'';
+    return `<section class="panel team-showcase">${search?'':`<div class="team-card-heading team-showcase-heading"><div class="team-showcase-title"><h2${online?' id="team-workflow-title" tabindex="-1"':''}>${scrollText(team.name)}</h2>${metadata}</div><div class="team-heading-actions">${source(team)}</div></div>`}${pointsNote}
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
 
@@ -250,13 +258,14 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     toggle.textContent=mode;
     toggle.disabled=!browseResults?.[browseMode==='doubles'?'singles':'doubles']?.format;
     toggle.setAttribute('aria-label',`当前${mode}，切换到${browseMode==='doubles'?'单打':'双打'}`);
-    const {format,teams=[],rankings,failed,cap}=browseResults[browseMode] || {};
+    const {format,teams:allTeams=[],rankings,failed,cap}=browseResults[browseMode] || {};
+    const teams=hideUninvested()?allTeams.filter(team=>teamHasStatPoints(team.sets)):allTeams;
     dialog.querySelector('.team-browse-note').textContent=cap?`最近 ${teams.length} 支 · 上限 ${cap}`:'最新公开队伍';
-    const ruleText=format?format.name.replace(/^\[[^\]]+\]\s*/,'')+(failed?' · 读取失败':''):'暂无已公布规则';
+    const ruleText=format?cleanFormatLabel(format)+(failed?' · 读取失败':''):'暂无已公布规则';
     dialog.querySelector('[data-team-browse-rule]').innerHTML=scrollText(ruleText);
     const list=dialog.querySelector('.team-browse-list');
     const scroll=dialog.scrollTop;
-    list.innerHTML=teams.length || failed?'':`<p class="subtle">当前实机${mode}赛制暂无公开队伍。</p>`;
+    list.innerHTML=teams.length || failed?'':`<p class="subtle">${allTeams.length?'没有包含能力点数配置的公开队伍。':`当前实机${mode}赛制暂无公开队伍。`}</p>`;
     if (teams.length) list.innerHTML=teams.map(team=>browseCard(team,rankings?.get(team.author))).join('');
     const signal=mountList(list,{scroller:dialog});
     teams.forEach((team,i)=>{
@@ -275,8 +284,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     showDialog(`<p id="team-workflow-title" class="subtle" role="status" tabindex="-1">正在读取 Showdown 最新公开队伍……</p><div class="team-dialog-actions">${closeButton}</div>`);
     try {
       const get=path=>fetch(`/upstream/${path}`,{cache:'no-store',signal:controller.signal});
-      const {loadChampionRankedFormats}=await import('./upstream.js');
-      const formats=Object.entries(await loadChampionRankedFormats(get,dex()?.formats));
+      const formats=Object.entries(dex()?.formats || {}).filter(([,format])=>format?.id);
+      if (!formats.length) throw Error('暂无已公布规则');
       const ladders=Promise.allSettled(formats.map(([,format])=>loadShowdownLadder(get,format.id)));
       const caps={};
       const teams=await Promise.allSettled(formats.map(([mode,format])=>loadShowdownTeams(get,format.id,dex(),

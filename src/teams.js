@@ -1,11 +1,14 @@
 import {statsId} from './battle-data.js';
-import {investmentLimits,validInvestment} from './investment.js';
+import {fullStatPoints,investmentAxes,investmentLimits,investmentValues,validInvestment} from './investment.js';
 import {championConfiguration,moveSlotCount} from './pokemon-settings.js';
 import {getShowdownTeams} from './showdown-teams-codec.js';
 
 export const teamSize = 6;
 export const teamNameLimit = 64;
-export const teamAxes = ['hp','atk','def','spa','spd','spe'];
+export const teamAxes = investmentAxes;
+export const dexResource = (snapshot,table,id) => snapshot?.champions?.[table]?.[id] || snapshot?.national?.[table]?.[id];
+export const incompleteStatPointMembers = (snapshot,members) =>
+  (members || []).filter(member=>member && !fullStatPoints(snapshot,member.points));
 const zeros = () => Object.fromEntries(teamAxes.map(axis=>[axis,0]));
 
 function numberedTeamName(base, existingNames = [], alwaysNumber = false) {
@@ -84,7 +87,7 @@ export function championTeam(snapshot,members) {
     if (!entry || species.has(family) || member.item && items.has(member.item) ||
         (snapshot.battleForms?.champions?.[member.id] || snapshot.battleForms?.national?.[member.id]) ||
         member.evs || member.teraType || member.level!==50 || Object.values(member.ivs || {}).some(iv=>iv!==31) ||
-        !validInvestment(teamAxes.map(axis=>member.points[axis]),investmentLimits(snapshot,'champions')) || !championConfiguration(snapshot,member)) return false;
+        !validInvestment(investmentValues(member.points),investmentLimits(snapshot,'champions')) || !championConfiguration(snapshot,member)) return false;
     species.add(family);
     if (member.item) items.add(member.item);
     return true;
@@ -144,7 +147,7 @@ export function parseShowdownTeam(snapshot,text) {
     const moves=set.moves.filter(Boolean).map(move=>lookup(move,dex.moves,'招式'));
     if (new Set(moves).size!==moves.length) throw Error('每只宝可梦最多 4 个招式，且招式不能重复。');
     member.moves=Array.from({length:moveSlotCount},(_,i)=>moves[i] || '');
-    const values=teamAxes.map(axis=>set.evs?.[axis] ?? 0);
+    const values=investmentValues(set.evs);
     if (values.some(value=>!Number.isInteger(value) || value<0)) throw Error('无法识别能力值。');
     if (values.some(value=>value>0)) {
       const investment=Object.fromEntries(teamAxes.map((axis,i)=>[axis,values[i]]));
@@ -167,7 +170,7 @@ export function parseShowdownTeam(snapshot,text) {
 }
 
 export function exportShowdownTeam(snapshot,members) {
-  const effectName=(table,id)=>snapshot.champions[table][id]?.name || snapshot.national[table][id]?.name || id;
+  const effectName=(table,id)=>dexResource(snapshot,table,id)?.name || id;
   const teams=getShowdownTeams(snapshot);
   const sets=members.map(member=>({
     name:'',

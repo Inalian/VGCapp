@@ -67,7 +67,7 @@ const championErrors=new Map();
 const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红', amber:'琥珀', pokeball:'精灵球'};
 const defaultDexModes = {last:'上一次', random:'随机', fixed:'指定'};
 const settings = {theme:'green',nightMode:true,showNational:false,hideBattleForms:false,hideDuplicateSpecies:true,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:false,
-  defaultDexMode:'last',defaultDexId:defaultDexSpecies,lastDexId:'',
+  hideUninvestedTeams:false,defaultDexMode:'last',defaultDexId:defaultDexSpecies,lastDexId:'',
   speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{},dismissedDataIssues:[]};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
@@ -83,6 +83,7 @@ try {
   settings.typeIcons=saved?.typeIcons===true;
   settings.stellarIcons=saved?.stellarIcons!==false;
   settings.hideStatusMoves=saved?.hideStatusMoves===true;
+  settings.hideUninvestedTeams=saved?.hideUninvestedTeams===true;
   if (Object.hasOwn(defaultDexModes,saved?.defaultDexMode)) settings.defaultDexMode=saved.defaultDexMode;
   if (typeof saved?.defaultDexId==='string' && saved.defaultDexId) settings.defaultDexId=saved.defaultDexId;
   if (typeof saved?.lastDexId==='string') settings.lastDexId=saved.lastDexId;
@@ -846,8 +847,7 @@ function paintResourceList() {
 }
 
 function statsRule(source,mode,report) {
-  const name=data.formats[mode]?.name?.replace(/^\[[^\]]+\]\s*/,'');
-  if (source==='showdown') return name || '';
+  if (source==='showdown') return cleanFormatLabel(data.formats[mode]);
   return report?.regulation || '';
 }
 
@@ -1015,7 +1015,7 @@ function renderSettings() {
       </div></section>
     <section class="panel settings-panel"><h2>伤害计算器</h2>
       <label class="setting-row"><span>隐藏无直接伤害的招式结果</span><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}></label></section>
-    <section class="panel settings-panel"><h2>冠军速度线</h2>
+    <section class="panel settings-panel settings-speed-panel"><h2>冠军速度线</h2>
       <div class="setting-with-hint">
         <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
         <small id="speed-top-hint">按所选单双打的 Showdown 宝可梦使用率排名。「全冠军图鉴」和手动添加的宝可梦不受此限制。</small>
@@ -1024,7 +1024,9 @@ function renderSettings() {
         <label class="setting-row"><span>常用速度配置门槛</span><span class="setting-value"><input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage}" aria-describedby="speed-min-usage-hint"> %</span></label>
         <small id="speed-min-usage-hint">同一只宝可梦的速度点数和性格修正组合达到此使用占比时，列入 Showdown 常用配置。</small>
       </div></section>
-    <section class="panel settings-panel" data-showdown-panel hidden></section>
+    <section class="panel settings-panel"><h2>队伍搜索</h2>
+      <label class="setting-row"><span>隐藏无能力点数配置的队伍</span><input id="hide-uninvested-teams" type="checkbox" ${settings.hideUninvestedTeams?'checked':''}></label></section>
+    <section class="panel settings-panel settings-account-panel" data-showdown-panel hidden></section>
     <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
       <label class="setting-row"><span>每周执行同步</span><input id="weekly-sync" type="checkbox" ${settings.weeklySync?'checked':''}></label>
       <div id="sync-diagnostics"></div></section>
@@ -2724,14 +2726,16 @@ const teamPage=createTeamPage({root:app,dialog:teamWorkflow,sortDialog:teamCover
     const sex=member.gender || (entry && lockedGender(entry));
     const [glyph,label]=genderLabels[sex] || ['—','性别未指定'];
     return `<span class="team-gender-glyph${sex==='M' || sex==='F'?` team-gender-${sex}`:''}" role="img" aria-label="${label}" title="${label}">${glyph}</span>`;
-  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames,onChange:renderHeaderTeamBar});
+  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames,onChange:renderHeaderTeamBar,
+  hideUninvested:()=>settings.hideUninvestedTeams});
 
 renderHeaderTeamBar();
 
 const navHistory=[];
 const maxNavHistory=40;
 const teamSearch=createTeamSearch({root:app,stored,data:()=>data,escape,name,animate:updateResultNames,
-  ...teamPage.searchTools,scrollText,notify:teamNotice,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory()});
+  ...teamPage.searchTools,scrollText,notify:teamNotice,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory(),
+  hideUninvested:()=>settings.hideUninvestedTeams});
 const isAndroidShell=/VGCCompanion\//.test(navigator.userAgent);
 function viewSnapshot() {
   return {
@@ -3647,6 +3651,7 @@ document.addEventListener('change', event => {
   if (e.id==='hide-battle-forms') {settings.hideBattleForms=e.checked;applySettings();return;}
   if (e.id==='hide-duplicate-species') {settings.hideDuplicateSpecies=e.checked;applySettings();return;}
   if (e.id==='hide-status-moves') {settings.hideStatusMoves=e.checked;saveSettings();return;}
+  if (e.id==='hide-uninvested-teams') {settings.hideUninvestedTeams=e.checked;saveSettings();return;}
   if (e.id==='speed-top' || e.id==='speed-min-usage') {
     const key=e.id==='speed-top'?'speedTop':'speedMinUsage';
     if (e.value!=='') settings[key]=key==='speedTop'?positiveInteger(e.value,Number(e.max)):usageThreshold(e.value);

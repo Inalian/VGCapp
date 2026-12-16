@@ -1,7 +1,10 @@
 import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
+import {battleFormSwitchTarget,duplicateSpeciesMap} from './battle-forms.js';
+import {cleanFormatLabel} from './data-availability.js';
+import {teamHasStatPoints} from './investment.js';
 import {clearProfiles,loadShowdownLadder,loadShowdownTeams,loadRating,watchRating,prepareShowdownTeam} from './showdown-teams.js';
-import {teamNameLimit,teamSize} from './teams.js';
+import {dexResource,teamNameLimit,teamSize} from './teams.js';
 import {mountList} from './list-rail.js';
 const text=value=>typeof value==='string'?value.trim().slice(0,180):'';
 const keyPattern=/^champions-[a-z0-9-]{1,60}$/;
@@ -42,19 +45,49 @@ export function pasteTeams(data,key) {
       name:(text(row.title) || text(row.event) || author || '公开队伍').slice(0,teamNameLimit),
       score,selfReported:!rank && !!score,points,placement:!points && placement>0?placement:null,
       code:/^[A-Z0-9]{10}$/.test(code)?code:'',
-      uploaded:Date.parse(date),forms:Array.isArray(row.mons)?row.mons.map(text):[],
-      incomplete:row.sets.some(s=>!s.nature || !s.evs),pasteAuthor:text(row.pasteAuthor),
+      uploaded:Date.parse(date),pasteAuthor:text(row.pasteAuthor),
     }];
   }).sort((a,b)=>b.date.localeCompare(a.date));
 }
 
-// Match both the starting roster and the battle forms listed by VGCPastes.
-export function matchesTeam(row,selected,snapshot) {
+// Match starting forms, reachable in-battle forms, and duplicate representative forms from dex data.
+export function matchesTeam(row,selected,snapshot,{hideUninvested=false}={}) {
+  if (hideUninvested && !teamHasStatPoints(row?.sets)) return false;
   if (!selected.size) return true;
-  const ids=new Set([...row.sets.map(s=>s.species),...(row.forms || [])].map(statsId));
-  for (const id of ids) {
-    const origins=snapshot.battleForms?.champions?.[id];
-    if (origins?.length===1) ids.add(origins[0]);
+  const forms=snapshot.battleForms?.champions;
+  const requirements=snapshot.battleFormRequirements?.champions;
+  const reps=duplicateSpeciesMap(snapshot,'champions');
+  const ids=new Set();
+  const add=id=>{
+    if (!id) return;
+    ids.add(id);
+    const rep=reps.get(id);
+    if (rep) ids.add(rep);
+  };
+  for (const set of row.sets) {
+    const startId=statsId(set.species);
+    add(startId);
+    const origins=forms?.[startId];
+    if (origins?.length===1) add(origins[0]);
+    const species=snapshot.species?.[startId];
+    if (!species || !forms) continue;
+    const slot={0:species.abilities?.[0],1:species.abilities?.[1],H:species.abilities?.at(-1)};
+    const rawAbility=Object.hasOwn(slot,set.ability)?slot[set.ability]:set.ability;
+    const base={id:startId,item:statsId(set.item),ability:statsId(rawAbility),moves:(set.moves || []).map(statsId)};
+    const origin=origins?.length===1?{id:origins[0],ability:base.ability}:undefined;
+    let current=base;
+    const seen=new Set([startId]);
+    while (true) {
+      const next=battleFormSwitchTarget({
+        forms,requirements,species:snapshot.species,current,origin,
+        available:id=>Boolean(snapshot.species[id]?.champions),
+        itemAvailable:id=>Boolean(snapshot.champions?.items?.[id]?.available),
+      });
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      add(next);
+      current={...current,id:next};
+    }
   }
   for (const id of selected) if (!ids.has(id)) return false;
   return true;
@@ -110,7 +143,7 @@ export function searchKey(source,mode,limit) {
   return source==='VGCPastes'?source:source+'/'+mode+'/'+limit;
 }
 
-export function createTeamSearch({root,stored,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail}) {
+export function createTeamSearch({root,stored,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail,hideUninvested=()=>false}) {
   const selected=new Set();
   let source='VGCPastes',mode='doubles',rows=[],detail,loading=false,error='';
   let cap=null,format,results=[];
@@ -119,7 +152,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
   const active=()=>root.querySelector('.public-search');
   const paint=()=>{if (active()) render();};
   const back='<button data-public-back>返回</button>';
-  const ruleName=()=>format?.name?.replace(/^\[[^\]]+\]\s*/,'') || '正在获取规则';
+  const ruleName=()=>cleanFormatLabel(format) || '暂无已公布规则';
   const modeName=()=>mode==='singles'?'单打':'双打';
 
   const cache=dailyCache(stored);
@@ -153,32 +186,18 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
     started=loading=true;
     error='';
     rows=[];cap=null;
-    const snapshot=data().formats;
-    format=snapshot?.[mode];
+    format=data()?.formats?.[mode];
     paint();
     let previous;
     try {
+      if (!format?.id) {error='暂时无法确认冠军实机规则，请在设置中更新数据。';return;}
       if (!isPaste() && showdownSession.state.available && ['unknown','checking','offline'].includes(showdownSession.state.status)) {
         await showdownSession.check();
         if (controller!==request) return;
       }
       const key=searchKey(source,mode,access());
-      const [saved,rules]=await Promise.all([cache.read(key,day),cache.read('formats',day,refresh)]);
+      const saved=await cache.read(key,day);
       if (controller!==request) return;
-      let formats=rules;
-      if (!formats) {
-        const {loadChampionRankedFormats}=await import('./upstream.js');
-        const timeout=AbortSignal.timeout(10000);
-        const fresh=await loadChampionRankedFormats(path=>fetch('/upstream/'+path,{
-          cache:'no-store',signal:AbortSignal.any([request.signal,timeout])
-        }),snapshot).catch(()=>null);
-        if (controller!==request) return;
-        formats=fresh || await cache.read('formats',day) || snapshot;
-        if (controller!==request) return;
-        if (formats) cache.write('formats',day,formats);
-      }
-      format=formats?.[mode];
-      if (!format) {error='暂时无法确认冠军实机规则，请稍后重新进入。';return;}
       if (saved?.format===format.id && Array.isArray(saved.rows)) previous=saved;
       if (!refresh && previous) {
         dataset=previous;
@@ -225,7 +244,8 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
 
   function list() {
     const paste=isPaste();
-    const matches=rows.filter(row=>matchesTeam(row,selected,data()));
+    const uninvestedHidden=hideUninvested();
+    const matches=rows.filter(row=>matchesTeam(row,selected,data(),{hideUninvested:uninvestedHidden}));
     results=sortTeams(matches,byScore,ascending);
     const chips=[...selected].map(id=>{
       const label=name(data().species[id]);
@@ -233,6 +253,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
     });
     const direction=ascending?'升序':'降序';
     const login=!paste && showdownSession.state.available && showdownSession.state.status!=='signed' && (cap===20 || showdownSession.state.status==='guest');
+    const emptyText=rows.length?(selected.size?'没有匹配队伍，请减少筛选条件。':'没有包含能力点数配置的公开队伍。'):'该赛制暂时没有公开队伍。';
     return `<section class="panel public-filters">
       <div class="public-toolbar">
         <button data-public-source aria-label="切换数据源，当前${source}">${source}</button>
@@ -250,7 +271,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
       <div class="public-count"><small>${scrollText(resultPeriod(results))}</small><strong>${loading?'读取中…':results.length+' 支'}</strong></div>
       </section>
       ${login?`<section class="panel public-login"><small>未登录只能查看前 20 支队伍<br>登录后最多可查看 200 支队伍</small><button data-showdown-account>登录</button></section>`:''}
-      <p class="subtle" role="status">${error || (!results.length && !loading?(rows.length?'没有匹配队伍，请减少筛选条件。':'该赛制暂时没有公开队伍。'):'')}</p>
+      <p class="subtle" role="status">${error || (!results.length && !loading?emptyText:'')}</p>
       <div class="team-browse-list"></div>`;
   }
 
@@ -283,7 +304,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
       const missing=[];
       const sets=row.sets.map(set=>{
         const id=statsId(set.ability);
-        if (!isPaste() || !id || snapshot.champions.abilities[id] || snapshot.national.abilities[id]) return set;
+        if (!isPaste() || !id || dexResource(snapshot,'abilities',id)) return set;
         missing.push(set.species+'（'+set.ability+'）');
         return {...set,ability:''};
       });
