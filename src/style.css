@@ -322,7 +322,7 @@ button.stat-move{display:block;padding:.34rem .3rem}
 #speed-item-options label:first-child{border-top:0}
 #sync-policy-source{font-size:.87rem}
 .filter-bar,.calc-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
-.filter-bar{margin-bottom:.65rem;padding:.55rem .7rem}
+.filter-bar.panel{margin-bottom:.65rem;padding:.55rem .7rem}
 :is(.filter-bar,.calc-tabs)>button{
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1rem 1.15rem;row-gap:.14rem;
   align-content:center;align-items:center;min-width:0;height:3.15rem;padding:.3rem .6rem;
@@ -334,14 +334,9 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .filter-bar>button:disabled{border-style:dashed}
 @media(max-width:640px){
   .filter-bar,.calc-tabs{gap:.3rem}
-  .filter-bar{padding:.45rem}
+  .filter-bar.panel{padding:.45rem}
   :is(.filter-bar,.calc-tabs)>button{padding-inline:.45rem}
   :is(.filter-bar,.calc-tabs)>button strong{font-size:.82rem}
-}
-@media(max-width:400px){.filter-bar>button{padding-inline:.35rem .12rem}}
-@media(max-width:340px){
-  .filter-bar{gap:.2rem;padding-inline:.25rem}
-  .filter-bar>button{padding-inline:.25rem .08rem}
 }
 .speed-tier-heading,.speed-range-actions{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
 .speed-tier-heading{margin:0 0 .32rem}
@@ -412,11 +407,11 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-rail-active .speed-rail-tip{visibility:visible}
 
 
-.champion-stats-toolbar{align-items:center;margin:.55rem -.3rem .75rem}
-.champion-stats-toolbar .stats-context-info{grid-column:span 2;min-width:0;font-size:.55rem;line-height:1.2}
-.champion-stats-toolbar .stats-context-info span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stats-context-info{display:grid;gap:.06rem;font-size:.7rem;line-height:1.25;font-variant-numeric:tabular-nums}
-.stats-source-line,.nature-mod>span{white-space:nowrap}
+.champion-stats-toolbar{align-items:center;grid-template-columns:repeat(2,minmax(4.5rem,1fr)) minmax(0,2fr);margin:.55rem 0 .75rem}
+.champion-stats-toolbar .stats-context-info{font-size:.55rem;line-height:1.2}
+.stats-context-info{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:.06rem;font-size:.7rem;line-height:1.4;font-variant-numeric:tabular-nums}
+.stats-context-info>span{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.nature-mod>span{white-space:nowrap}
 .dex-spread-table{margin:.15rem 0 0;table-layout:fixed;font-size:.79rem;font-variant-numeric:tabular-nums}
 .dex-spread-table th,.dex-spread-table td{padding:.33rem .12rem;text-align:center;white-space:nowrap}
 .dex-spread-table thead th{font-size:.72rem;font-weight:600}
@@ -504,14 +499,9 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .unavailable-effect{color:var(--muted);opacity:.7}
 .battle-select{display:inline-flex;align-items:center;gap:.35rem;font-size:.82rem}
 .battle-select input[type=number]{width:4rem;padding:.22rem .4rem}
-.choice-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem}
-.choice-toolbar .calc-choice{height:2.8rem}
-.cycle-icon{margin-inline-start:.25em;color:var(--accent);font-weight:700}
-.choice-toolbar .calc-choice :is(small,strong){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .usage-heading{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;padding-bottom:.6rem;margin-bottom:.4rem;border-bottom:1px solid var(--line)}
 .usage-heading h2{margin:0}
-.usage-heading .stats-context-info{min-width:0;max-width:100%;line-height:1.4}
-.usage-heading .stats-context-info span{white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.usage-heading .stats-context-info{max-width:100%}
 .calc-choice{min-width:0;display:grid;gap:.12rem;text-align:left;padding:.42rem .65rem;align-content:center}
 .calc-choice small{font-size:.74rem}
 .calc-choice strong{font-size:.85rem;overflow-wrap:anywhere}
@@ -531,15 +521,6 @@ button.stat-move{display:block;padding:.34rem .3rem}
   .with-max .stage-button{padding-inline:.15rem}
   .with-max .point-editor button{font-size:.59rem;padding-inline:0}
 }
-@media(max-width:640px){.champion-stats-toolbar{margin-inline:0}}
-@media(max-width:560px){
-  .choice-toolbar{gap:.27rem}
-  .champion-stats-toolbar{margin-inline:-.25rem}
-  .choice-toolbar .calc-choice{padding:.33rem .27rem}
-  .choice-toolbar .calc-choice small{font-size:.68rem}
-  .choice-toolbar .calc-choice strong{font-size:.75rem}
-}
-@media(max-width:340px){.champion-stats-toolbar .stats-context-info{font-size:.5rem}}
 
 .dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:.55rem}
 .dialog-heading h2{min-width:0;margin:0}
@@ -915,9 +896,6 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .owner-list-header button{height:1.55rem}
 #owner-results{padding:.35rem;gap:.26rem}
 
-.champion-stats-toolbar{margin:.55rem 0 .75rem}
-@media(max-width:640px){.champion-stats-toolbar{margin-inline:0}}
-@media(max-width:560px){.champion-stats-toolbar{margin-inline:0}}
 .usage-board-row{margin:.15rem 0}
 
 /* 6. Damage Calculator Alignment */
@@ -1039,7 +1017,7 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 header.app-header nav button{min-width:0;padding-inline:.1rem;font-size:clamp(.68rem,3.7vw,.84rem)}
 .public-search{max-width:72rem;margin:auto}
 .public-filters,.public-info{display:grid;gap:.58rem;padding:.7rem}
-.public-search button:not(.team-browse-card,.team-showcase-member,.speed-pin){min-height:2.1rem;padding:.32rem .62rem;font-size:.82rem}
+.public-search button:not(.team-browse-card,.team-showcase-member,.speed-pin,.filter-bar>button){min-height:2.1rem;padding:.32rem .62rem;font-size:.82rem}
 .public-actions{display:grid;grid-template-columns:1fr 1fr .64fr 2.15rem;gap:.35rem}
 .public-search .public-actions button:not(.speed-pin){min-width:0;white-space:nowrap;padding-inline:.1rem;font-size:clamp(.72rem,3.65vw,.82rem)}
 .public-search .public-actions [data-public-direction]:not(.speed-pin){font-size:1rem;padding:0}
@@ -1081,13 +1059,12 @@ vgc-list-rail:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .public-search .team-browse-list .team-browse-card{min-height:7.65rem;align-content:space-between}
 .public-search .team-browse-rank{min-width:0;display:flex;align-items:flex-start;justify-content:flex-end}
 .public-search .team-browse-rank sup{font-size:.74rem;line-height:1;margin-left:.09rem}
-.public-toolbar{display:flex;align-items:center;gap:.35rem;border-bottom:1px solid var(--line);padding-bottom:.55rem}
-.public-toolbar button{white-space:nowrap;flex:none}
-.public-toolbar [data-public-source]{width:6.25rem}
-.public-rule{flex:1;min-width:0;text-align:right;color:var(--muted);font-size:.71rem;line-height:1rem;height:2rem}
+.public-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding-bottom:.55rem}
+.public-toolbar .filter-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+.public-rule{min-width:0;text-align:right;color:var(--muted);font-size:.71rem;line-height:1rem}
 .public-rule .result-name>:first-child{margin-left:auto}
 .public-rule .is-overflowing>:first-child{margin-left:0}
-.public-rule .result-name:first-child{color:var(--ink);font-weight:650}
+.public-rule .result-name{color:var(--ink);font-weight:650}
 .public-info,.public-filters{grid-template-columns:minmax(0,1fr)}
 .public-info h2{min-width:0;font-size:1.02rem;line-height:1.45rem;margin:0}
 .public-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.36rem .65rem;font-size:.76rem;margin:0}

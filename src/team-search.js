@@ -144,7 +144,7 @@ export function searchKey(source,mode,limit) {
   return source==='VGCPastes'?source:source+'/'+mode+'/'+limit;
 }
 
-export function createTeamSearch({root,stored,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail,hideUninvested=()=>false}) {
+export function createTeamSearch({root,stored,data,escape,name,filterButton,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail,hideUninvested=()=>false}) {
   const selected=new Set();
   let source='VGCPastes',mode='doubles',rows=[],detail,loading=false,error='';
   let cap=null,format,results=[];
@@ -257,10 +257,12 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
     const emptyText=rows.length?(selected.size?'没有匹配队伍，请减少筛选条件。':'没有包含能力点数配置的公开队伍。'):'该赛制暂时没有公开队伍。';
     return `<section class="panel public-filters">
       <div class="public-toolbar">
-        <button data-public-source aria-label="切换数据源，当前${source}">${source}</button>
-        <button data-public-mode aria-label="切换单双打，当前${modeName()}" ${paste?'disabled title="VGCPastes 仅支持双打"':''}>${modeName()}</button>
+        <div class="filter-bar" role="group" aria-label="队伍搜索筛选">
+          ${filterButton('数据来源',source,'data-public-source')}
+          ${filterButton('对战类型',modeName(),paste?'data-public-mode title="VGCPastes 仅支持双打"':'data-public-mode',paste)}
+        </div>
+        <div class="public-rule"><span>当前赛制</span>${scrollText(ruleName())}</div>
         <button data-public-refresh ${loading?'disabled':''}>刷新</button>
-        <div class="public-rule">${scrollText(ruleName())}${scrollText(source+' · '+modeName())}</div>
       </div>
       <div class="public-actions">
         <button data-public-pick ${selected.size>=teamSize?'disabled':''}>添加宝可梦</button>
