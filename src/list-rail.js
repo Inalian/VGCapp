@@ -86,6 +86,7 @@ export function mountList(list,{rows,draw,height,scroller=window,visible}={}) {
   };
   list.append(rail);
   queue();
+  return signal;
 }
 
 if (typeof customElements!=='undefined') {

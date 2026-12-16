@@ -1,6 +1,6 @@
 import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
-import {loadShowdownLadder,loadShowdownTeams,watchRating,prepareShowdownTeam} from './showdown-teams.js';
+import {loadShowdownLadder,loadShowdownTeams,loadRating,watchRating,prepareShowdownTeam} from './showdown-teams.js';
 import {teamNameLimit,teamSize} from './teams.js';
 import {mountList} from './list-rail.js';
 const text=value=>typeof value==='string'?value.trim().slice(0,180):'';
@@ -20,9 +20,9 @@ export function reportedScore(row) {
   if (/(?:almost|nearly|trying to|want to|didn.t|couldn.t|failed to|aiming to)\s+(?:reach|hit|achieve)|目標|を目指/.test(source.toLowerCase())) return '';
   const rating=/(?:\b(?:peaked|reached|hit|hitting|achieved)(?: at)?\s+|\b(?:elo|rating)[:： ]+|レート[:： ]*)([12]\d{3})(?![a-z0-9]|の目前|を目指|目標|未満|まであと)|(?:^|[^a-z0-9])([12]\d{3})(?:\s*elo\b|に到達|まで上げ[たれ]|達成)/i.exec(source);
   const value=rating?.[1] || rating?.[2];
-  if (value) return '自报 '+value+' 分';
+  if (value) return value+' 分';
   const placement=/\btop\s+(\d{1,4})\s+(?:cart |showdown )?ladder\b/i.exec(source);
-  return placement?'自报 Top '+placement[1]:'';
+  return placement?'Top '+placement[1]:'';
 }
 
 export function pasteTeams(data,key) {
@@ -33,10 +33,15 @@ export function pasteTeams(data,key) {
     const author=text(row.owner) || text(row.player) || text(row.pasteAuthor);
     const code=text(row.replicaCode).toUpperCase();
     const date=/^\d{4}-\d{2}-\d{2}$/.test(row.date)?row.date:'';
+    const rank=text(row.rank);
+    const score=rank || reportedScore(row);
+    const placement=Number(score.match(/\d+/)?.[0] || row.rankN);
+    const points=score.endsWith(' 分')?placement:null;
     return [{
       id:key+'-'+text(row.id),sets:row.sets,author,date,player:text(row.player),event:text(row.event),
       name:(text(row.title) || text(row.event) || author || '公开队伍').slice(0,teamNameLimit),
-      score:text(row.rank) || reportedScore(row),code:/^[A-Z0-9]{10}$/.test(code)?code:'',
+      score,selfReported:!rank && !!score,points,placement:!points && placement>0?placement:null,
+      code:/^[A-Z0-9]{10}$/.test(code)?code:'',
       uploaded:Date.parse(date),forms:Array.isArray(row.mons)?row.mons.map(text):[],
       incomplete:row.sets.some(s=>!s.nature || !s.evs),pasteAuthor:text(row.pasteAuthor),
     }];
@@ -44,8 +49,7 @@ export function pasteTeams(data,key) {
 }
 
 // Match both the starting roster and the battle forms listed by VGCPastes.
-export function matchesTeam(row,selected,codesOnly,snapshot) {
-  if (codesOnly && !row.code) return false;
+export function matchesTeam(row,selected,snapshot) {
   if (!selected.size) return true;
   const ids=new Set([...row.sets.map(s=>s.species),...(row.forms || [])].map(statsId));
   for (const id of ids) {
@@ -56,19 +60,48 @@ export function matchesTeam(row,selected,codesOnly,snapshot) {
   return true;
 }
 
+export function resultPeriod(rows) {
+  const available=rows.filter(row=>row.format?Number.isFinite(row.uploaded):row.date);
+  if (!available.length) return '—';
+  if (available[0].format) {
+    const times=available.map(row=>row.uploaded);
+    const first=dateFormat.format(Math.min(...times)),last=dateFormat.format(Math.max(...times));
+    if (first===last) return first;
+    return first+' 至 '+(first.slice(0,10)===last.slice(0,10)?last.slice(-5):last);
+  }
+  const dates=available.map(row=>row.date).sort();
+  return dates[0]===dates.at(-1)?dates[0]:dates[0]+' 至 '+dates.at(-1);
+}
+
+// Placements and points use different scales. Keep them in separate groups.
+export function sortTeams(rows,byScore,ascending) {
+  const direction=ascending?1:-1;
+  return [...rows].sort((a,b)=>{
+    if (byScore) {
+      const group=row=>Number.isFinite(row.placement)?0:Number.isFinite(row.points)?1:2;
+      const order=group(a)-group(b);
+      if (order) return order;
+      const delta=group(a)===0?b.placement-a.placement:a.points-b.points;
+      if (delta) return direction*delta;
+    }
+    const known=Number.isFinite(b.uploaded)-Number.isFinite(a.uploaded);
+    return known || (a.uploaded-b.uploaded)*(byScore?-1:direction) || 0;
+  });
+}
+
 export function createTeamSearch({root,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail}) {
   const selected=new Set();
   let source='VGCPastes',mode='doubles',rows=[],detail,loading=false,error='';
-  let cap=null,format,formats,checked=0,results=[],snapshotFormats,offlineRule=false;
-  let codesOnly=false,controller,started=false,scroll=0,revision=0;
+  let cap=null,format,formats,checked=0,results=[],snapshotFormats;
+  let byScore=false,ascending=false,controller,started=false,scroll=0,revision=0;
   const isPaste=()=>source==='VGCPastes';
   const active=()=>root.querySelector('.public-search');
   const paint=()=>{if (active()) render();};
-  const back='<button data-public-back>返回列表</button>';
+  const back='<button data-public-back>返回</button>';
   const ruleName=()=>format?.name?.replace(/^\[[^\]]+\]\s*/,'') || '正在获取规则';
   const modeName=()=>mode==='singles'?'单打':'双打';
 
-  async function load(refresh=false) {
+  async function load() {
     controller?.abort();
     const request=controller=new AbortController();
     const timer=setTimeout(()=>request.abort(),40000);
@@ -80,27 +113,24 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     }
     started=loading=true;
     error='';
-    if (!refresh) {rows=[];cap=null;}
-    const previous=format;
+    rows=[];cap=null;
     snapshotFormats=data().formats;
     format=formats?.[mode] || snapshotFormats?.[mode];
     paint();
     try {
-      if (refresh || !formats || Date.now()-checked>900000) {
+      if (!formats || Date.now()-checked>900000) {
         const {loadChampionRankedFormats}=await import('./upstream.js');
         const timeout=AbortSignal.timeout(10000);
         const fresh=await loadChampionRankedFormats(path=>fetch('/upstream/'+path,{
           cache:'no-store',signal:AbortSignal.any([request.signal,timeout])
         }),snapshotFormats).catch(()=>null);
         if (controller!==request) return;
-        offlineRule=!fresh;
         if (fresh) {formats=fresh;checked=Date.now();}
         else formats=formats || snapshotFormats;
       }
       if (controller!==request) return;
       format=formats?.[mode];
-      if (!format || format.id!==previous?.id) {rows=[];cap=null;}
-      if (!format) {error='暂时无法确认冠军实机规则，请刷新。';return;}
+      if (!format) {error='暂时无法确认冠军实机规则，请稍后重新进入。';return;}
       paint();
       if (isPaste()) {
         const index=await json('index');
@@ -119,11 +149,11 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
         rows=teams.map(row=>{
           const rating=ratings?.get(row.author);
           return {...row,date:Number.isFinite(row.uploaded)?dateFormat.format(row.uploaded):'',
-            author:rating?.username || row.author,score:rating?'#'+rating.rank+' · '+rating.elo+' Elo':''};
+            author:rating?.username || row.author,points:rating?.elo,score:rating?'#'+rating.rank+' · '+rating.elo+' Elo':''};
         });
       }
     } catch {
-      if (controller===request) error=rows.length?'刷新失败，仍显示上次结果。':'读取队伍失败，请检查网络后重试或切换来源。';
+      if (controller===request) error='读取队伍失败，请检查网络后重新进入或切换来源。';
     } finally {
       clearTimeout(timer);
       if (controller===request) {loading=false;paint();}
@@ -132,23 +162,51 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
 
   function list() {
     const paste=isPaste();
-    results=rows.filter(row=>matchesTeam(row,selected,paste && codesOnly,data()));
-    const chips=[...selected].map(id=>`<button data-public-remove="${escape(id)}" aria-label="移除${escape(name(data().species[id]))}">${escape(name(data().species[id]))} ×</button>`);
-    const hint=offlineRule?'使用最近同步的规则':paste?'赛事成绩 / 作者自报':`上传者 Elo${cap?' · 上限 '+cap+' 支':''}`;
+    const matches=rows.filter(row=>matchesTeam(row,selected,data()));
+    results=sortTeams(matches,byScore,ascending);
+    const chips=[...selected].map(id=>{
+      const label=name(data().species[id]);
+      return `<button class="speed-pin" data-public-remove="${escape(id)}" aria-label="移除${escape(label)}">${scrollText(label)}<span aria-hidden="true">×</span></button>`;
+    });
+    const direction=ascending?'升序':'降序';
+    const login=!paste && showdownSession.state.available && cap===20;
     return `<section class="panel public-filters">
       <div class="public-toolbar">
         <button data-public-source aria-label="切换数据源，当前${source}">${source}</button>
         <button data-public-mode aria-label="切换单双打，当前${modeName()}" ${paste?'disabled title="VGCPastes 仅支持双打"':''}>${modeName()}</button>
-        <button data-public-refresh ${loading?'disabled':''}>刷新</button>
+        ${login?'<button data-showdown-account>登录</button>':''}
         <div class="public-rule">${scrollText(ruleName())}${scrollText(source+' · '+modeName())}</div>
       </div>
-      <div class="speed-chips"><button data-public-pick ${selected.size>=teamSize?'disabled':''}>＋ 添加宝可梦</button>
-      ${paste?`<button data-public-codes aria-pressed="${codesOnly}">仅有队伍码</button>`:showdownSession.state.available && cap===20?'<button data-showdown-account>登录 Showdown</button>':''}
-      ${chips.length?'<button data-public-clear>清空</button>':''}${chips.join('')}</div>
-      <div class="public-count"><small>${hint}</small><strong>${loading?'读取中…':(selected.size>1?'同时包含 · ':'')+results.length+' 支'}</strong></div>
+      <div class="public-actions">
+        <button data-public-pick ${selected.size>=teamSize?'disabled':''}>添加宝可梦</button>
+        <button data-public-clear ${selected.size?'':'disabled'}>清空宝可梦</button>
+        <button data-public-sort aria-label="切换排序，当前按${byScore?'成绩':'日期'}">${byScore?'成绩':'日期'}</button>
+        <button data-public-direction aria-label="切换排序方向，当前${direction}" title="${direction}">${ascending?'↑':'↓'}</button>
+      </div>
+      ${chips.length?`<div class="public-pins">${chips.join('')}</div>`:''}
+      <div class="public-count"><small>${scrollText(resultPeriod(results))}</small><strong>${loading?'读取中…':results.length+' 支'}</strong></div>
       </section>
       <p class="subtle" role="status">${error || (!results.length && !loading?(rows.length?'没有匹配队伍，请减少筛选条件。':'该赛制暂时没有公开队伍。'):'')}</p>
       <div class="team-browse-list"></div>`;
+  }
+
+  // Sorting by Elo needs the off-screen players too. Resolve once per dataset
+  // and update the ordering together so cards don't move on every response.
+  function completeScores(signal) {
+    if (!byScore || isPaste() || !results.length) return;
+    const missing=results.filter(row=>!row.score && !row.ratingChecked);
+    if (!missing.length) return;
+    const count=root.querySelector('.public-count strong');
+    let done=0;
+    count.textContent='查分 0/'+missing.length;
+    Promise.all(missing.map(async row=>{
+      await loadRating(row,signal);
+      if (signal.aborted) return;
+      row.ratingChecked=true;
+      count.textContent='查分 '+(++done)+'/'+missing.length;
+    })).then(()=>{
+      if (!signal.aborted && active() && !detail && byScore) render();
+    });
   }
 
   function open(row) {
@@ -176,19 +234,19 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
   function details() {
     const {row,team}=detail;
     const saved=findSaved(row);
-    const field=(label,value,wide=false)=>`<div class="${wide?'wide':label==='上传者 Elo'?'public-elo':''}"><dt>${label}</dt><dd>${scrollText(value || '—')}</dd></div>`;
+    const field=(label,value,wide=false)=>`<div class="${label==='上传者 Elo'?'wide public-elo':wide?'wide':label==='配置上传'?'public-uploader':''}"><dt>${label}</dt><dd>${scrollText(value || '—')}</dd></div>`;
+    const score=row.score?row.score+(row.selfReported?'（自报）':''):'未提供';
     const meta=[
-      field('赛制',ruleName()),field('来源',source+' · '+modeName()),
-      field('日期',row.date),field(isPaste()?'成绩':'上传者 Elo',row.score || '未提供'),
-      field('分享人',row.author),isPaste()?field('选手',row.player):'',
+      field('来源',source+' · '+modeName()),field('日期',row.date),
+      field('分享人',row.author),isPaste()?field('配置上传',row.pasteAuthor):'',
+      isPaste()?field('选手',row.player):'',field(isPaste()?'成绩':'上传者 Elo',score,!isPaste()),
       isPaste()?field('赛事',row.event,true):'',
-      isPaste()?field('配置上传',row.pasteAuthor,true):'',
     ];
+    const code=row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
     const warnings=[detail.warning,row.incomplete?'部分性格或能力点未公开，缺失项按无修正性格或 0 点预览和导入。':'',detail.error].filter(Boolean);
-    return `<section class="panel public-info"><div class="speed-chips">${back}
-      <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入本地':'导入到本地'}</button></div>
+    return `<section class="panel public-info"><div class="public-detail-actions">${back}${code}
+      <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入':'导入'}</button></div>
       <h2>${scrollText(row.name)}</h2><dl class="public-meta">${meta.join('')}</dl>
-      <div class="public-code">队伍码 <strong>${escape(row.code || '未公开')}</strong>${row.code?'<button data-public-copy>复制</button>':''}</div>
       ${warnings.map(w=>`<div class="subtle">${scrollText(w)}</div>`).join('')}</section>
       ${team?showcase(team,false,true):`<section class="panel">${row.sets.map(s=>scrollText([s.species,s.item,s.ability,...s.moves].filter(Boolean).join(' · '))).join('')}</section>`}`;
   }
@@ -196,15 +254,18 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
   function render() {
     const entering=!active();
     root.innerHTML=`<div class="public-search">${detail?details():list()}</div>`;
-    if (!detail && (!started || (entering && !loading && (snapshotFormats!==data().formats || Date.now()-checked>900000)))) {
+    if (!detail && (!started || (entering && !loading && (error || snapshotFormats!==data().formats || Date.now()-checked>900000)))) {
       if (snapshotFormats!==data().formats) formats=null;
       void load();
       return;
     }
     if (detail && !isPaste()) watchRating(detail.row,root.querySelector('.public-info'),controller.signal);
-    if (!detail) mountList(root.querySelector('.team-browse-list'),{
-      rows:results,height:'9.25rem',draw:(row,i)=>card(row,null,i),visible:watchRating,
-    });
+    if (!detail) {
+      const signal=mountList(root.querySelector('.team-browse-list'),{
+        rows:results,height:'9.25rem',draw:(row,i)=>card(row,null,i),visible:byScore?undefined:watchRating,
+      });
+      completeScores(signal);
+    }
     animate(root);
   }
   function close() {
@@ -227,18 +288,18 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
         if (isPaste()) mode='doubles';
       } else if (!isPaste()) mode=mode==='singles'?'doubles':'singles';
       void load();
-    } else if ('publicRefresh' in d) void load(true);
+    } else if ('publicSort' in d) {byScore=!byScore;render();}
+    else if ('publicDirection' in d) {ascending=!ascending;render();}
     else if ('publicPick' in d) pick();
     else if (d.publicRemove) select(d.publicRemove);
     else if ('publicClear' in d) {selected.clear();render();}
-    else if ('publicCodes' in d) {codesOnly=!codesOnly;render();}
     else if ('publicRow' in d) open(results[Number(d.publicRow)]);
     else if ('teamFormSwitch' in d && detail?.team) {toggleForm(Number(d.teamFormSwitch),false,detail.team);render();}
     else if ('publicSave' in d && detail?.team) {
       try {
         const {id,changed,...fields}=detail.team;
         save(fields,detail.row);
-        button.textContent='已导入本地';
+        button.textContent='已导入';
         button.disabled=true;
         if (changed) button.title=`已转换 ${changed} 个对战形态`;
       } catch {notify('保存失败，请检查本地存储空间。',true);}

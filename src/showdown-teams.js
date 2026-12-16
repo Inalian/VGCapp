@@ -103,7 +103,7 @@ export function profileElo(ratings,format) {
   return Number.isFinite(elo) && elo>0?Math.round(elo):null;
 }
 
-export function watchRating(row,item,signal) {
+export async function loadRating(row,signal) {
   if (!row.format || row.score || !/^[a-z0-9]{1,30}$/.test(row.author)) return;
   const userid=row.author;
   for (const [id,entry] of profiles) if (entry.expires<Date.now()) profiles.delete(id);
@@ -115,11 +115,16 @@ export function watchRating(row,item,signal) {
     profiles.set(userid,cached);
     pump();
   }
-  cached.request.then(ratings=>{
-    const elo=profileElo(ratings,row.format);
-    if (!elo || signal.aborted) return;
-    row.score=elo+' Elo';
-    if (!item.isConnected) return;
+  const elo=profileElo(await cached.request,row.format);
+  if (!elo || signal.aborted) return;
+  row.points=elo;
+  row.score=elo+' Elo';
+  return elo;
+}
+
+export function watchRating(row,item,signal) {
+  loadRating(row,signal).then(elo=>{
+    if (!elo || !item.isConnected) return;
     const label=item.querySelector('.team-browse-rank,.public-elo dd');
     const track=label?.querySelector('.result-name > :first-child');
     if (track) {

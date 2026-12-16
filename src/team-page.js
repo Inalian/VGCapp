@@ -225,7 +225,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     }).join('');
     const author=ranking?.username || team.author || (index!==undefined?'未知上传者':'');
     const score=team.score || (ranking?`#${ranking.rank} · ${ranking.elo} Elo`:'—');
-    const rating=`<small class="team-browse-rank">${scrollText(score)}</small>`;
+    const rating=`<small class="team-browse-rank">${scrollText(score)}${team.selfReported?'<sup aria-label="自报">*</sup>':''}</small>`;
     const date=index!==undefined?`<time>${escape(team.date || '时间未知')}</time>`:Number.isFinite(team.uploaded)?`<time datetime="${new Date(team.uploaded).toISOString()}" title="${escape(updatedTime.format(team.uploaded))}">${escape(uploadTime.format(team.uploaded))}</time>`:'';
     return `<button type="button" class="team-browse-card" ${index===undefined?`data-team-browse-row="${team.id}"`:`data-public-row="${index}"`}>
       <span class="team-browse-heading">${scrollText(team.name,'strong')}<small>${author?scrollText(author):''}</small>${rating}${date}</span>
