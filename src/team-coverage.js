@@ -1,8 +1,9 @@
+import {scopedSpecies} from './investment.js';
 import {championStatsSpecies, statsId} from './battle-data.js';
 import {battleFormSwitchTarget, duplicateSpeciesMap, switchBattleFormState} from './battle-forms.js';
 import {usableChampionRanking} from './data-availability.js';
 import {createCalculatorPokemon} from './pokemon-settings.js';
-import {usageForFormat} from './usage-cache.js';
+import {showdownContext} from './usage-cache.js';
 
 function maxResultDamage(result) {
   const dmg = result?.damage;
@@ -61,7 +62,6 @@ export function resolveTeamCoverageMember(snapshot, member, scope = 'champions')
 function buildProbePokemon(calcApi, generation, {name = 'Pikachu', types = ['Normal'], ability = '', item = '', teraType, damaged = false} = {}) {
   const baseStats = {hp: 100, atk: 100, def: 100, spa: 100, spd: 100, spe: 100};
   const mon = createCalculatorPokemon(calcApi, generation, 'Pikachu', {
-    level: 100,
     nature: 'Hardy',
     ability: ability || undefined,
     item: item || undefined,
@@ -113,7 +113,7 @@ function createProbeMove(calcApi, generation, moveData) {
  */
 export function compileMemberCoverage({calcApi, moveEffectiveness, generation, snapshot, member, scope = 'champions'}) {
   const resolved = resolveTeamCoverageMember(snapshot, member, scope);
-  const entry = snapshot.species[resolved.id];
+  const entry = scopedSpecies(snapshot,resolved.id,scope);
   if (!entry) return null;
   const types = standardBattleTypes(generation);
   const abilityName = resolveAbilityName(snapshot, generation, resolved.ability);
@@ -135,7 +135,7 @@ export function compileMemberCoverage({calcApi, moveEffectiveness, generation, s
   for (const rawMoveId of resolved.moves || []) {
     const moveId = statsId(rawMoveId);
     if (!moveId) continue;
-    const moveData = snapshot.champions?.moves?.[moveId] || snapshot.national?.moves?.[moveId];
+    const moveData = snapshot[scope]?.moves?.[moveId] || snapshot.national?.moves?.[moveId];
     if (!moveData || !moveData.category || moveData.category === 'Status') continue;
     if (!moveData.type || moveData.type === '???') continue;
 
@@ -223,6 +223,7 @@ export function coverageSpeciesPool(snapshot, scope = 'champions') {
       if (Object.hasOwn(forms, id) && !entry.mega && !entry.requiredItems?.length) return false;
       return true;
     })
+    .map(([id])=>[id,scopedSpecies(snapshot,id,scope)])
     .sort(([, a], [, b]) => a.num - b.num || a.name.localeCompare(b.name));
   return entries;
 }
@@ -252,17 +253,9 @@ export function buildCoverageUsageMap({snapshot, championCache, scope = 'champio
       return null;
     };
   }
-  const pairs = scope === 'national'
-    ? [['championNationalFormats', 'championNationalUsage'], ['nationalFormats', 'nationalUsage']]
-    : [['formats', 'usage']];
-  for (const [formatsKey, usageKey] of pairs) {
-    const report = usageForFormat(snapshot?.[usageKey]?.[mode], snapshot?.[formatsKey]?.[mode]);
-    if (report?.data && Object.keys(report.data).length) {
-      for (const [id, row] of Object.entries(report.data)) {
-        if (Number.isFinite(row?.usage)) rates.set(id, row.usage * 100);
-      }
-      break;
-    }
+  const {report}=showdownContext(snapshot,scope,mode);
+  for (const [id,row] of Object.entries(report?.data || {})) {
+    if (Number.isFinite(row.usage)) rates.set(id,row.usage*100);
   }
   return id => (rates.has(id) ? rates.get(id) : null);
 }

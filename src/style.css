@@ -156,7 +156,6 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
   --investment-columns:var(--point-width);
   --stage-width:2.15rem;
 }
-.with-max.has-ivs{--investment-columns:repeat(2,var(--point-width))}
 .with-max .stat-control{
   grid-template-columns:1.65rem var(--investment-columns) 1.9rem var(--stage-width);
   justify-content:space-between;
@@ -512,7 +511,9 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .choice-toolbar .calc-choice{height:2.8rem}
 .cycle-icon{margin-inline-start:.25em;color:var(--accent);font-weight:700}
 .choice-toolbar .calc-choice :is(small,strong){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.calc-settings{margin-bottom:.65rem;padding:.55rem .7rem}
+.usage-heading{display:flex;align-items:center;justify-content:space-between}
+.usage-heading .calc-choice{min-width:6rem}
+.calc-settings{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:.65rem;padding:.55rem .7rem}
 .calc-choice{min-width:0;display:grid;gap:.12rem;text-align:left;padding:.42rem .65rem;align-content:center}
 .calc-choice small{font-size:.74rem}
 .calc-choice strong{font-size:.85rem;overflow-wrap:anywhere}
@@ -520,7 +521,7 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .compact-choice :is(small,strong){font-size:.76rem}
 .field-choice{gap:.3rem;min-height:0;padding:0;border:0;background:transparent;font-size:.77rem;font-weight:400}
 .field-choice .field-choice-value{display:grid;place-items:center;width:var(--field-box)}
-.field-choice .field-choice-value,.side-level input[type=number]{height:var(--field-box);border:1px solid var(--line);border-radius:.2rem;background:var(--canvas);font-size:.69rem;line-height:1}
+.field-choice .field-choice-value{height:var(--field-box);border:1px solid var(--line);border-radius:.2rem;background:var(--canvas);font-size:.69rem;line-height:1}
 .field-choice[data-choice-key="isSwitching"] .field-choice-value{width:calc(2 * var(--field-box))}
 .result-controls{gap:.2rem .65rem}
 .result-controls>*{flex:none}
@@ -560,8 +561,6 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .side-head .gender-F{background:#ac3855;color:#fff}
 .species-weight{white-space:nowrap;font-variant-numeric:tabular-nums}
 .side-level{display:inline-flex;align-items:center;gap:.22rem;white-space:nowrap;color:var(--muted);font-size:.73rem}
-.side-level input[type=number]{appearance:textfield;width:2.75rem;height:1.65rem;min-width:0;padding:0 .18rem;text-align:center;font-variant-numeric:tabular-nums}
-.side-level input::-webkit-inner-spin-button,.side-level input::-webkit-outer-spin-button{appearance:none;margin:0}
 .resource-list{display:grid;gap:.35rem}
 .resource-effect-row,.resource-detail-heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.5rem}
 .resource-detail-heading>.game-badge{justify-self:end}
@@ -685,35 +684,8 @@ button.team-showcase-member{width:100%;text-align:inherit;font:inherit;font-size
 .team-member-editor .with-max .stat-control{grid-template-columns:1.65rem var(--investment-columns) 2.45rem}
 .with-max.has-base .stat-control{grid-template-columns:1.65rem 2.15rem var(--investment-columns) 2.45rem}
 .with-max.has-base.has-stages .stat-control{grid-template-columns:1.65rem 1.85rem var(--investment-columns) 1.9rem var(--stage-width)}
-.with-max.has-base.has-ivs.has-stages{
-  --stat-input:1.78rem;--shortcut-width:1.52rem;--point-gap:.08rem;--stage-width:1.95rem;
-}
-.with-max.has-base.has-ivs.has-stages .stat-control{
-  grid-template-columns:1.55rem 1.7rem var(--investment-columns) 1.75rem var(--stage-width);
-  column-gap:.16rem;
-}
 .stat-base{text-align:center;font-variant-numeric:tabular-nums;color:var(--muted)}
 .all-dex-hint{display:grid;gap:.18rem}
-@media(max-width:480px){
-  .with-max.has-base.has-ivs.has-stages{
-    --stat-input:1.58rem;--shortcut-width:1.38rem;--point-gap:.06rem;--stage-width:1.72rem;
-  }
-  .with-max.has-base.has-ivs.has-stages .stat-control{
-    grid-template-columns:1.45rem 1.52rem var(--investment-columns) 1.62rem var(--stage-width);
-    column-gap:.12rem;font-size:.75rem;
-  }
-  .with-max.has-base.has-ivs.has-stages .stage-button{padding-inline:.12rem}
-  .with-max.has-base.has-ivs.has-stages .point-editor button{font-size:.58rem;padding-inline:0}
-}
-@media(max-width:360px){
-  .with-max.has-base.has-ivs.has-stages{
-    --stat-input:1.42rem;--shortcut-width:1.26rem;--point-gap:.05rem;--stage-width:1.58rem;
-  }
-  .with-max.has-base.has-ivs.has-stages .stat-control{
-    grid-template-columns:1.36rem 1.4rem var(--investment-columns) 1.5rem var(--stage-width);
-    column-gap:.08rem;
-  }
-}
 #effect-move-sort{margin-top:.45rem}
 #effect-move-sort .pool-move-header{margin:0;padding:.16rem .65rem}
 #effect-choices .move-option .move-title{--move-columns:2.15rem minmax(0,1fr) 2.15rem 2.15rem 2.15rem;gap:.3rem}

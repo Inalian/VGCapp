@@ -45,7 +45,7 @@ function upstreamUrl(route) {
   const csv=/^\/upstream\/pokeapi\/([0-9a-f]{40})\/(pokemon_species_names|pokemon_form_names|pokemon_forms|move_names|ability_names|item_names|nature_names|version_groups|ability_flavor_text|item_flavor_text)\.csv$/.exec(route);
   if (csv) return `https://raw.githubusercontent.com/PokeAPI/pokeapi/${csv[1]}/data/v2/csv/${csv[2]}.csv`;
   if (/^\/upstream\/showdown\/[0-9a-f]{40}\/(config\/formats|data\/aliases|data\/tags|data\/(mods\/[a-z0-9]+\/|text\/(zh-cn\/)?)?(pokedex|formats-data|learnsets|moves|abilities|items|natures|rulesets|scripts|names))\.ts$/.test(route)) return `https://raw.githubusercontent.com/smogon/pokemon-showdown/${route.slice('/upstream/showdown/'.length)}`;
-  if (route==='/upstream/stats/' || /^\/upstream\/stats\/20\d{2}-(0[1-9]|1[0-2])\/chaos\/(?:gen\d+champions[a-z0-9]+|gen9nationaldex(?:doubles)?)-1630\.json$/.test(route)) return `https://www.smogon.com${route.slice('/upstream'.length)}`;
+  if (route==='/upstream/stats/' || /^\/upstream\/stats\/20\d{2}-(0[1-9]|1[0-2])\/chaos\/(?:gen\d+champions[a-z0-9]+|gen\d+nationaldex(?:doubles)?)-1630\.json$/.test(route)) return `https://www.smogon.com${route.slice('/upstream'.length)}`;
   if (/^\/upstream\/battle-data\/rankings\/(Singles|Doubles)$/.test(route)) return `https://championsbattledata.com/api/rankings?format=${route.split('/').at(-1)}`;
   if (/^\/upstream\/battle-data\/battle\/(Singles|Doubles)\/[a-z0-9]{1,60}$/.test(route)) return `https://championsbattledata.com/api/${route.slice('/upstream/battle-data/'.length)}`;
 }

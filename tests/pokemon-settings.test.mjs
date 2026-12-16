@@ -32,51 +32,54 @@ test('Champion configuration checks the current item and the species move pool',
   assert.equal(championConfiguration(snapshot, {...mega, item:''}, 'venusaur'), false);
 });
 
-test('Champion custom level and HP survive the calculator copying its combatants', () => {
-  const generation = calc.Generations.get(0);
-  const create = (name, level, curHP) => createCalculatorPokemon(calc, generation, name,
-    {level, curHP, nature:'Timid', evs:{spe:32}});
-  const attacker = create('Pikachu', 75, 150);
-  const defender = create('Blastoise', 50);
-  const result = calc.calculate(generation, attacker, defender, new calc.Move(generation, 'Thunderbolt'));
-  const standard = calc.calculate(generation, create('Pikachu', 50), defender, new calc.Move(generation, 'Thunderbolt'));
-  assert.equal(result.attacker.level, 75);
-  assert.equal(result.attacker.curHP(), 150);
-  assert.equal(result.attacker.rawStats.spe, 231);
-  assert.ok(result.range()[0] > standard.range()[0]);
+test('两个引擎统一使用 50 级，32+32+2 在伤害计算和复制过程中不被截断', () => {
+  const builds=[0,9].map(n=>{
+    const generation=calc.Generations.get(n);
+    const create=name=>createCalculatorPokemon(calc,generation,name,{
+      level:75,nature:'Timid',points:{hp:32,spa:32,spe:2},
+    });
+    return calc.calculate(generation,create('Pikachu'),create('Blastoise'),new calc.Move(generation,'Thunderbolt'));
+  });
+  for (const result of builds) {
+    assert.equal(result.attacker.level,50);
+    assert.equal(result.attacker.rawStats.spe,123);
+  }
+  assert.deepEqual(builds[0].attacker.rawStats,builds[1].attacker.rawStats);
+  assert.deepEqual(builds[0].range(),builds[1].range());
 });
 
 test('pokemonSettingsOptions and renderStatControls share one template driven by display flags', () => {
-  const champCalc = pokemonSettingsOptions({rule: 'champions', isTeamEditor: false, showMax: false, hasBoostStages: true});
+  const champCalc = pokemonSettingsOptions({scope: 'champions', isTeamEditor: false, showMax: false, hasBoostStages: true});
   assert.deepEqual(champCalc, {
-    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showIVs: false, showStages: true,
+    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showStages: true,
     showCondition: true, showHP: true, showTera: false, showMax: false,
   });
-  const gen9Calc = pokemonSettingsOptions({rule: 'gen9', isTeamEditor: false, showMax: true, hasBoostStages: true});
+  const gen9Calc = pokemonSettingsOptions({scope: 'national', isTeamEditor: false, showMax: true, hasBoostStages: true});
   assert.deepEqual(gen9Calc, {
-    pointLabel: '努力', sectionLabel: '努力值', showBaseStats: true, showIVs: true, showStages: true,
+    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showStages: true,
     showCondition: true, showHP: true, showTera: true, showMax: true,
   });
-  const teamEdit = pokemonSettingsOptions({rule: 'champions', isTeamEditor: true, showMax: true, hasBoostStages: true});
+  const teamEdit = pokemonSettingsOptions({scope: 'champions', isTeamEditor: true, showMax: true, hasBoostStages: true});
   assert.deepEqual(teamEdit, {
-    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showIVs: false, showStages: false,
+    pointLabel: '能力点数', sectionLabel: '能力点数', showBaseStats: true, showStages: false,
     showCondition: false, showHP: false, showTera: false, showMax: false,
   });
 
   const baseArgs = {
     slot: 0, axes: ['hp', 'spe'], labels: ['HP', '速度'],
     baseStats: {hp: 80, spe: 100}, points: {hp: 32, spe: 0},
-    ivs: () => 31, ivBounds: [0, 31], maxPoint: 32,
+    maxPoint: 32,
   };
-  const teamHtml = renderStatControls({...baseArgs, pointLabel: teamEdit.pointLabel, showBaseStats: teamEdit.showBaseStats, showIVs: teamEdit.showIVs, showStages: teamEdit.showStages});
+  const teamHtml = renderStatControls({...baseArgs, pointLabel: teamEdit.pointLabel, showBaseStats: teamEdit.showBaseStats, showStages: teamEdit.showStages});
   assert.match(teamHtml, /class="stat-controls with-max has-base"/);
   assert.match(teamHtml, /<span>种族<\/span>/);
   assert.match(teamHtml, /<span class="stat-base">80<\/span>/);
   assert.doesNotMatch(teamHtml, /data-boost-picker/);
 
-  const gen9Html = renderStatControls({...baseArgs, pointLabel: gen9Calc.pointLabel, showBaseStats: gen9Calc.showBaseStats, showIVs: gen9Calc.showIVs, showStages: gen9Calc.showStages});
-  assert.match(gen9Html, /class="stat-controls with-max has-base has-ivs has-stages"/);
-  assert.match(gen9Html, /<span>种族<\/span><span>个体<\/span><span>努力<\/span>/);
+  const gen9Html = renderStatControls({...baseArgs, pointLabel: gen9Calc.pointLabel, showBaseStats: gen9Calc.showBaseStats, showStages: gen9Calc.showStages});
+  assert.match(gen9Html, /class="stat-controls with-max has-base has-stages"/);
+  assert.match(gen9Html, /能力点数/);
+  assert.doesNotMatch(gen9Html, /个体|努力|data-iv/);
   assert.match(gen9Html, /<span class="stat-base">80<\/span>/);
   assert.match(gen9Html, /data-boost-picker="spe"/);
 });

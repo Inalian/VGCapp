@@ -66,8 +66,8 @@ export function prepareShowdownTeam(snapshot,team) {
     if (set.nature && !snapshot.natures[statsId(set.nature)]) throw Error(`图鉴中没有找到性格「${set.nature}」。`);
     const member=teamMember(snapshot,id,{item,moves,gender:/^[MFN]$/.test(set.gender)?set.gender:undefined,
       nature:snapshot.natures[statsId(set.nature)]?.name || 'Hardy',
-      level:set.level ?? 50,
-      points:Object.fromEntries(teamAxes.map((axis,index)=>[axis,values[index]])),ivs:set.ivs,teraType:set.teraType});
+      level:50,
+      points:Object.fromEntries(teamAxes.map((axis,index)=>[axis,values[index]])),teraType:set.teraType});
     if (ability) member.ability=ability;
     return startingTeamMember(snapshot,member);
   });

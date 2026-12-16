@@ -1,5 +1,6 @@
 import {duplicateSpeciesMap} from './battle-forms.js';
-import {engine} from './engine.js';
+import {engine,generationFor} from './engine.js';
+import {scopedSpecies,statPointsToEVs} from './investment.js';
 import {defaultSpeedRanges,defaultSpeedUsage,speedEntries,speedTierPresets,speedTiers} from './speed-config.js';
 import {championStatsSpecies} from './battle-data.js';
 
@@ -25,6 +26,7 @@ export function speedModifierOptions(catalog) {
   };
 }
 
+const speedInvestment=(gen,points)=>gen.num?statPointsToEVs(points):points;
 const natureByPercent = {90:'Brave',100:'Serious',110:'Timid'};
 const idOf=name=>name.toLowerCase().replace(/[^a-z0-9]/g,'');
 
@@ -71,7 +73,7 @@ export function speedConfiguration(pokemon,field,config,base) {
   }
   if (probe.status==='par') record('status','麻痹',measure(probe),reference);
   const raw=pokemon.rawStats.spe;
-  const baseSpeed=engine.api.Stats.calcStat(pokemon.gen,'spe',base,31,config.points,pokemon.level,'Serious');
+  const baseSpeed=engine.api.Stats.calcStat(pokemon.gen,'spe',base,31,speedInvestment(pokemon.gen,config.points),pokemon.level,'Serious');
   return {config,base,baseSpeed,stage,raw,modified:getModifiedStat(raw,stage,pokemon.gen),factors,value};
 }
 
@@ -82,10 +84,10 @@ export function speedEffectCatalog(data,national=false) {
   const scope=national?'national':'champions';
   const cached=catalogCache.get(data);
   if (cached?.engine===engine && cached[scope]) return cached[scope];
-  const {Generations,Pokemon,Field}=engine.api;
-  const champions=Generations.get(0), controls=engine.controls[0];
+  const {Pokemon,Field}=engine.api;
+  const gen=generationFor(scope), controls=engine.controls[gen.num];
   const catalog={ability:{},item:{},field:{},status:{}};
-  const neutral=new Pokemon(champions,'Pikachu',{level:50});
+  const neutral=new Pokemon(gen,'Pikachu',{level:50});
   neutral.rawStats.spe=128;
   const normal=new Field();
   const speed=battleSpeed(neutral,normal);
@@ -103,7 +105,7 @@ export function speedEffectCatalog(data,national=false) {
   for (const ability of controls.speedAbilities) {
     const id=idOf(ability);
     const entry=data[scope].abilities[id];
-    if (!entry || (!national && !entry.available)) continue;
+    if (!entry || !gen.abilities.get(id) || (!national && !entry.available)) continue;
     const boostedStat=controls.boostedStat.includes(ability)?'spe':undefined;
     for (const {weather,terrain,...candidate} of [...candidates,...(boostedStat?[{boostedStat}]:[])]) {
       const scenario={ability,...candidate};
@@ -116,9 +118,9 @@ export function speedEffectCatalog(data,national=false) {
   for (const item of controls.speedItems) {
     const id=idOf(item);
     const entry=data[scope].items[id];
-    if (entry && (national || entry.available) && champions.items.get(id)) measure('item',id,entry.zh || entry.name,{item});
+    if (entry && (national || entry.available) && gen.items.get(id)) measure('item',id,entry.zh || entry.name,{item});
   }
-  const tailwind=data.champions.moves.tailwind;
+  const tailwind=data[scope].moves.tailwind;
   if (tailwind?.available && controls.inputs.Side.isTailwind) measure('field','tailwind',tailwind.zh || tailwind.name,{},
     new Field({attackerSide:{isTailwind:true}}));
   if (pokemonInputs.status?.values.includes('par')) measure('status','par',speedModifiers.paralysis.label,{status:'par'});
@@ -149,29 +151,30 @@ function speedScenarios(entry, catalog, modifiers) {
 }
 
 export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false, ranges=defaultSpeedRanges, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=defaultSpeedUsage[stats.source]}) {
-  const {Generations,Pokemon,Stats}=engine.api;
-  const champions=Generations.get(0);
+  const {Pokemon,Stats}=engine.api;
+  const gen=generationFor(scope);
   const national=scope==='national';
   const catalog=speedEffectCatalog(data,national);
   const presets=speedTierPresets(data);
   const {ranks,rows,source}=stats;
   const representatives=duplicateSpeciesMap(data,national?'national':'champions');
   const groups = new Map();
-  for (const [id,entry] of Object.entries(data.species)) {
+  for (const id of Object.keys(data.species)) {
+    const entry=scopedSpecies(data,id,scope);
     const added=selected.has(id);
-    if (!added && (representatives.get(id)!==id || (!national && !entry.champions) || onlyAdded || !scope)) continue;
+    if ((!national && !entry.champions) || !added && (representatives.get(id)!==id || onlyAdded || !scope)) continue;
     const statsId=source==='champions'?championStatsSpecies(data,id):id;
     const rank=ranks.get(id) ?? ranks.get(statsId);
     if (!added && topOnly && ranks.size && (!(rank<=top) || (!national && !entry.legal[stats.mode]))) continue;
     const rowStats=rows[statsId];
     const spreads=rowStats?.speedSpreads || (rowStats?.presets || []).map(p=>({
-      points:p.points.spe,percent:speedNaturePercent(champions,p.nature),rate:p.rate,nature:p.nature,
+      points:p.points.spe,percent:speedNaturePercent(gen,p.nature),rate:p.rate,nature:p.nature,
     }));
     const entries=speedEntries(presets,tiers,entry.baseStats.spe,adaptive?ranges:null,spreads,minUsage);
     if (!entries.length && added && !adaptive) entries.push(speedTiers.uninvested);
     if (!entries.length) continue;
-    const subject = new Pokemon(champions,entry.name,{level:50,overrides:{name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg}});
-    const computed = entries.map(config=>({config,raw:Stats.calcStat(champions,'spe',entry.baseStats.spe,31,config.points,50,natureByPercent[config.percent])}));
+    const subject = new Pokemon(gen,entry.name,{level:50,overrides:{name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg}});
+    const computed = entries.map(config=>({config,raw:Stats.calcStat(gen,'spe',entry.baseStats.spe,31,speedInvestment(gen,config.points),50,natureByPercent[config.percent])}));
     for (const {field,...scenario} of speedScenarios(entry,catalog,modifiers)) {
       Object.assign(subject,scenario);
       for (const stage of stages || [0]) for (const {config,raw} of computed) {

@@ -3,8 +3,7 @@ import {usageForFormat, validUsage} from './usage-cache.js';
 
 const smogonGroups = [
   ['formats', 'usage', '冠军图鉴'],
-  ['championNationalFormats', 'championNationalUsage', '冠军全国'],
-  ['nationalFormats', 'nationalUsage', 'Gen9全国'],
+  ['nationalFormats', 'nationalUsage', '全国图鉴'],
 ];
 
 export function cleanFormatLabel(format) {
@@ -104,7 +103,7 @@ export function evaluateDataAvailability({snapshot, championCache, engine}) {
     }
   };
 
-  if (!engine?.api || !engine?.controls?.[0] || !engine?.controls?.[9]) {
+  if (!engine?.api || !engine?.controls?.[0] || !engine?.controls?.[engine.mainline ?? Math.max(...Object.keys(engine.controls).map(Number))]) {
     addIssue({
       id: 'engine:core',
       source: 'engine',

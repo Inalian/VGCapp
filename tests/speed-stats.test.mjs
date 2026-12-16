@@ -52,10 +52,10 @@ test('旧范围拆为图鉴、排名和对战类型，重新打开保留全国�
   assert.deepEqual(readSpeedFilters(next,'doubles'),next);
 });
 
-test('不将空排名或零使用率作为可选统计，新增冠军全国双打可自动选取',()=>{
+test('不将空排名或零使用率作为可选统计，新增正作全国双打可自动选取',()=>{
   const noStats={...data,usage:{doubles:{format:'d',data:{a:{usage:0}}}}};
   assert.equal(speedStats(noStats,{},'champions','doubles','showdown').choices.length,0);
-  const national={championNationalFormats:data.formats,championNationalUsage:data.usage};
+  const national={nationalFormats:data.formats,nationalUsage:data.usage};
   const result=speedStats(national,cache,'national','singles','champions');
   assert.deepEqual(result.choices.map(c=>[c.source,c.mode]),[['showdown','doubles']]);
   assert.equal(result.ranks.get('b'),1);

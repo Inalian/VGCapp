@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import * as calc from '@smogon/calc';
 import {championPresetIds} from '../src/battle-data.js';
-import {metadataFiles, readEngineMetadata} from '../src/engine-metadata.js';
+import {mainline, readCalcControls} from './calc-controls.mjs';
 import {resourceCatalog} from '../src/resource-dex.js';
 
 const require = createRequire(import.meta.url);
@@ -43,12 +43,7 @@ const baselineEngine = JSON.parse(baselineEngineText);
 const current = JSON.parse(currentText);
 const calcPkg = JSON.parse(await readFile(require.resolve('@smogon/calc/package.json'), 'utf8'));
 
-const readCalcSource = file => require.resolve(`@smogon/calc/src/${file}.ts`);
-const sourceCache = Object.fromEntries(await Promise.all(metadataFiles.map(async file => [file, await readFile(readCalcSource(file), 'utf8')])));
-const currentControls = {
-  0: readEngineMetadata(file => sourceCache[file], 0),
-  9: readEngineMetadata(file => sourceCache[file], 9),
-};
+const currentControls = readCalcControls();
 
 const speciesLabel = (id, snap = current) => {
   const row = snap.species?.[id] || baseline.species?.[id];
@@ -64,7 +59,7 @@ console.log('=== 1. 版本与赛制对比 ===');
 console.log(`Showdown Commit: ${baseline.commit} -> ${current.commit}${baseline.commit === current.commit ? ' (未变更)' : ' (已更新)'}`);
 console.log(`Snapshot 更新时间: ${baseline.updated} -> ${current.updated}`);
 console.log(`@smogon/calc 版本: ${baselineEngine.calcVersion} -> ${calcPkg.version}`);
-for (const [label, key] of [['冠军排位赛制', 'formats'], ['冠军全国赛制', 'championNationalFormats'], ['Gen9全国赛制', 'nationalFormats']]) {
+for (const [label, key] of [['冠军排位赛制', 'formats'], ['正作全国赛制', 'nationalFormats']]) {
   for (const mode of ['doubles', 'singles']) {
     const oldId = baseline[key]?.[mode]?.id || '—';
     const newId = current[key]?.[mode]?.id || '—';
@@ -108,7 +103,7 @@ for (const [table, title] of [['moves', '冠军可用招式'], ['abilities', '�
 }
 
 console.log('\n=== 3. 使用率与统计数据对比 ===');
-for (const [reports, label] of [['usage', 'Smogon 冠军'], ['championNationalUsage', 'Smogon 冠军全国'], ['nationalUsage', 'Smogon Gen9全国']]) {
+for (const [reports, label] of [['usage', 'Smogon 冠军'], ['nationalUsage', 'Smogon 正作全国']]) {
   for (const mode of ['doubles', 'singles']) {
     const oldR = baseline[reports]?.[mode];
     const newR = current[reports]?.[mode];
@@ -156,21 +151,21 @@ for (const mode of ['doubles', 'singles']) {
 }
 
 const gen0 = calc.Generations.get(0);
-const gen9 = calc.Generations.get(9);
+const modern = calc.Generations.get(mainline);
 const missingEngineSpecies0 = newChampSpecies.filter(id => !gen0.species.get(id));
 const missingEngineMoves0 = Object.keys(newChampCat.moves).filter(id => !gen0.moves.get(id));
 const missingEngineAbilities0 = Object.keys(newChampCat.abilities).filter(id => !gen0.abilities.get(id));
 const missingEngineItems0 = Object.keys(newChampCat.items).filter(id => !gen0.items.get(id));
-const missingEngineSpecies9 = Object.keys(current.species || {}).filter(id => current.species[id]?.national && !gen9.species.get(id));
+const missingNationalSpecies = Object.keys(current.species || {}).filter(id => current.species[id]?.national && !modern.species.get(id));
 
 console.log(`- @smogon/calc Gen0 未收录冠军宝可梦: ${formatList(missingEngineSpecies0, id => speciesLabel(id))}`);
 console.log(`- @smogon/calc Gen0 未收录冠军招式: ${formatList(missingEngineMoves0, id => resourceLabel('moves', id))}`);
 console.log(`- @smogon/calc Gen0 未收录冠军特性: ${formatList(missingEngineAbilities0, id => resourceLabel('abilities', id))}`);
 console.log(`- @smogon/calc Gen0 未收录冠军道具: ${formatList(missingEngineItems0, id => resourceLabel('items', id))}`);
-console.log(`- @smogon/calc Gen9 未收录全国形态: ${formatList(missingEngineSpecies9, id => speciesLabel(id))}`);
+console.log(`- @smogon/calc Gen${mainline} 未收录全国形态: ${formatList(missingNationalSpecies, id => speciesLabel(id))}`);
 
 console.log('\n=== 5. 计算引擎控件元数据对比 ===');
-for (const gen of [0, 9]) {
+for (const gen of [0, mainline]) {
   const oldMeta = baselineEngine.controls?.[gen] || {};
   const newMeta = currentControls[gen] || {};
   const diffs = [];

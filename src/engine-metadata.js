@@ -212,11 +212,23 @@ function effectSources(roots) {
     effectPrerequisites:prerequisites,auraFields:[...auraFields]};
 }
 
-export const metadataFiles = ['mechanics/champions','mechanics/gen789','mechanics/util','desc','state','data/interface'];
+export const metadataFiles = ['mechanics/util','desc','state','data/interface'];
 
-export function readEngineMetadata(read, gen = 0) {
-  const [champions,modern,util,description,state,data] = metadataFiles.map(file=>parse(read(file),{sourceType:'module',plugins:['typescript'],attachComment:false}).program);
-  const mechanics=gen===0?champions:modern;
+// Read the same dispatch table the package uses to select damage mechanics.
+export function mechanicsByGeneration(source) {
+  const {body}=parse(source,{sourceType:'module',plugins:['typescript']}).program;
+  const imports=new Map();
+  for (const node of body) {
+    if (node.type!=='ImportDeclaration' || !/^\.\/mechanics\/\w+$/.test(node.source.value)) continue;
+    for (const {local} of node.specifiers) imports.set(local.name,node.source.value.slice(2));
+  }
+  const table=body.flatMap(node=>node.declarations || []).find(d=>d.id.name==='MECHANICS')?.init?.elements;
+  if (!table?.length) throw Error('无法识别 Smogon 引擎世代');
+  return table.map(row=>imports.get(row?.name));
+}
+
+export function readEngineMetadata(read, mechanicsFile) {
+  const [mechanics,util,description,state,data] = [mechanicsFile,...metadataFiles].map(file=>parse(read(file),{sourceType:'module',plugins:['typescript'],attachComment:false}).program);
   const helpers = new Map();
   walk(util,node=>{if (node.type==='FunctionDeclaration') helpers.set(node.id.name,node);});
   const reached = new Set();

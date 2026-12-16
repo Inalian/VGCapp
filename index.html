@@ -42,7 +42,7 @@ SOFTWARE.
     <use href="#team-pokeball" transform="translate(8.4 8.4) scale(.72) translate(-12 -12)"/>
   </g>
   <use href="#team-pokeball" transform="translate(15.6 15.6) scale(.72) translate(-12 -12)"/>
-</svg></button><button class="gear-button" data-page="usage" aria-label="冠军使用率榜" title="冠军使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">冠军速度线</button><button data-page="search">队伍搜索</button></nav></header>
+</svg></button><button class="gear-button" data-page="usage" aria-label="使用率榜" title="使用率榜"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5h16M6.5 15.5v-4m5.5 4V5m5.5 10.5v-7"/></svg></button><button class="gear-button" data-page="settings" aria-label="设置" title="设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4l.5 2.6 2 .9 2.2-1.5 2.8 2.8-1.4 2.2.8 2 2.6.5v4l-2.6.5-.8 2 1.4 2.2-2.8 2.8-2.2-1.4-2 .8-.5 2.1h-4l-.5-2.1-2-.8-2.2 1.4-2.8-2.8 1.4-2.2-.8-2L.5 15v-4l2.6-.5.8-2-1.4-2.2 2.8-2.8 2.2 1.5 2-.9z" transform="translate(1.5 0) scale(.875)"/><circle cx="12" cy="11.5" r="3.1"/></svg></button></div><nav aria-label="工具"><button data-page="dex" aria-current="page">宝可梦图鉴</button><button data-page="calc">伤害计算器</button><button data-page="speed">速度线</button><button data-page="search">队伍搜索</button></nav></header>
   <main id="app"><p>正在读取图鉴……</p></main><div id="team-notice" popover="manual" role="status" hidden></div>
   <dialog id="team-workflow" aria-labelledby="team-workflow-title"></dialog>
   <dialog id="team-coverage-sort" aria-labelledby="team-coverage-sort-title"></dialog>
@@ -147,9 +147,9 @@ SOFTWARE.
         <p>Smogon 是宝可梦竞技对战社区，制定部分在 Showdown 上运行的竞技赛制，并发布天梯使用率统计。Smogon 也维护 Showdown 的官方网页伤害计算器。本应用使用这套计算器的引擎 @smogon/calc 计算伤害和速度。</p>
       </details>
       <details>
-        <summary>冠军和 Gen9 规则引擎</summary>
-        <p>两套规则共用 Smogon 的伤害计算引擎。冠军规则按《宝可梦 冠军》的机制计算，使用能力点数。</p>
-        <p>Gen9 规则以第九世代为基础，使用努力值。本应用的 Gen9 全国模式可模拟太晶化，也可在条件满足时计算第八世代的极巨化、超极巨化和第七世代的 Z 招式。对战中能否使用这些机制，以具体赛制为准。</p>
+        <summary>图鉴与计算规则</summary>
+        <p>冠军图鉴使用冠军规则。全国图鉴使用最新兼容的正作引擎，统计来自 Showdown 全国图鉴单打或双打。</p>
+        <p>两种图鉴均按 50 级计算，每项最多 32 点，合计最多 66 点。全国模拟按满个体换算，不能复现特殊个体或其他等级。载入队伍后图鉴跟随队伍，移除队伍后可切换。</p>
       </details>
       <details>
         <summary>冠军和全国图鉴</summary>
@@ -162,7 +162,7 @@ SOFTWARE.
         <p>双打中，范围招式默认按命中两名对手计算，结果显示对当前目标造成的伤害。</p>
       </details>
       <details>
-        <summary>冠军速度线如何计算？</summary>
+        <summary>速度线如何计算？</summary>
         <p>速度线用 Smogon 引擎计算 50 级宝可梦在不同性格、能力点数和速度等级下的实战速度。</p>
         <p>启用「特性」后，会纳入该宝可梦可用、且引擎判定会改变速度的特性，并按天气、场地或触发状态分别计算。也可以加入顺风、麻痹和指定道具的影响。</p>
       </details>

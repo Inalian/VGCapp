@@ -1,3 +1,4 @@
+import {engineInvestment} from './investment.js';
 import * as bundled from '@smogon/calc';
 import {checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getMoveEffectiveness,getQPBoostedStat,isQPActive} from '@smogon/calc/dist/mechanics/util.js';
 import packageInfo from '@smogon/calc/package.json';
@@ -5,7 +6,10 @@ import bundledControls from 'virtual:calc-controls';
 import bundledDefaults from './smogon-field-defaults.json';
 
 const bundledSpeed={checkAirLock,checkItem,getFinalSpeed,getModifiedStat,getMoveEffectiveness,getQPBoostedStat,isQPActive};
-export let engine={api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls,counters:bundledDefaults.counters,options:bundledDefaults.options};
+const bundledGeneration=Math.max(...Object.keys(bundledControls).map(Number));
+export let engine={mainline:bundledGeneration,api:bundled,speed:bundledSpeed,version:packageInfo.version,controls:bundledControls,defaults:bundledDefaults.generations,environmentControls:bundledDefaults.controls,counters:bundledDefaults.counters,options:bundledDefaults.options};
+
+export const generationFor=scope=>engine.api.Generations.get(scope==='national'?engine.mainline:0);
 
 const root='/upstream/calc';
 const versionPattern=/^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
@@ -62,10 +66,10 @@ async function filesFrom(record,paths) {
     const size=/^[0-7]+$/.test(header)?Number.parseInt(header,8):NaN;
     const start=offset+512;
     if (!Number.isSafeInteger(size) || size>tar.length-start) throw new Error('引擎包归档无效');
-    if (paths.has(name)) files.set(name,utf8.decode(tar.subarray(start,start+size)));
+    if (paths.has(name) || /^package\/src\/mechanics\/\w+\.ts$/.test(name)) files.set(name,utf8.decode(tar.subarray(start,start+size)));
     offset=start+Math.ceil(size/512)*512;
   }
-  if (files.size!==paths.size) throw new Error('引擎缺少浏览器文件或控制定义');
+  if ([...paths].some(path=>!files.has(path))) throw new Error('引擎缺少浏览器文件或控制定义');
   return files;
 }
 
@@ -82,14 +86,18 @@ function script(source) {
 }
 
 export async function prepareEngine(record,{refreshEnvironment=false}={}) {
-  const {metadataFiles,readEngineMetadata}=await import('./engine-metadata.js');
+  const {metadataFiles,readEngineMetadata,mechanicsByGeneration}=await import('./engine-metadata.js');
   const browserFiles=['package/dist/data/production.min.js','package/dist/production.min.js'];
   const source=file=>`package/src/${file}.ts`;
   const speedFile='package/dist/mechanics/util.js';
-  const files=await filesFrom(record,new Set(['package/package.json',speedFile,...browserFiles,...metadataFiles.map(source)]));
+  const files=await filesFrom(record,new Set(['package/package.json',speedFile,...browserFiles,source('calc'),...metadataFiles.map(source)]));
   const info=JSON.parse(files.get('package/package.json'));
   if (info.name!=='@smogon/calc' || info.version!==record.version) throw new Error('引擎包版本不匹配');
-  const controls=Object.fromEntries([0,9].map(gen=>[gen,readEngineMetadata(file=>files.get(source(file)),gen)]));
+  const read=file=>files.get(source(file));
+  const dispatch=mechanicsByGeneration(read('calc'));
+  const mainline=dispatch.findLastIndex(file=>file && read(file));
+  if (mainline<bundledGeneration || !dispatch[0]) throw Error('没有兼容的正作引擎');
+  const controls=Object.fromEntries([0,mainline].map(gen=>[gen,readEngineMetadata(read,dispatch[gen])]));
   let defaults=record.defaults || {};
   let environmentControls=record.environmentControls || {};
   let counters=record.counters || {};
@@ -98,12 +106,12 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
     if (!/^[0-9a-f]{40}$/.test(record.gitHead ?? '')) throw new Error('Smogon 发布包缺少对应的源码提交');
     const {readCounterControls,readEnvironmentDefaults,readEnvironmentControls,readOptionMetadata}=await import('./environment-metadata.js');
     const [shared,html,champions]=await Promise.all(['js','html','champions.html'].map(async type=>(await download(`${root}/source/${record.gitHead}.${type}`)).text()));
-    defaults=readEnvironmentDefaults(shared);
-    environmentControls={0:readEnvironmentControls(shared,champions),9:readEnvironmentControls(shared,html)};
-    counters={0:readCounterControls(shared,champions,0),9:readCounterControls(shared,html,9)};
-    options={0:readOptionMetadata(shared,champions,0),9:readOptionMetadata(shared,html,9)};
+    defaults=readEnvironmentDefaults(shared,mainline);
+    environmentControls={0:readEnvironmentControls(shared,champions),[mainline]:readEnvironmentControls(shared,html)};
+    counters={0:readCounterControls(shared,champions,0),[mainline]:readCounterControls(shared,html,mainline)};
+    options={0:readOptionMetadata(shared,champions,0),[mainline]:readOptionMetadata(shared,html,mainline)};
   }
-  if (![0,9].every(gen=>Object.keys(environmentControls[gen] || {}).length && defaults[gen]?.weather && defaults[gen]?.terrain)) {
+  if (![0,mainline].every(gen=>Object.keys(environmentControls[gen] || {}).length && defaults[gen]?.weather && defaults[gen]?.terrain)) {
     throw new Error('Smogon 环境控件或自动天气／场地定义不完整');
   }
   const previous=window.calc;
@@ -126,9 +134,12 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
     api=window.calc;
     const speed=api?.vgcSpeed;
     if (!speedNames.every(name=>typeof speed?.[name]==='function')) throw new Error('Smogon 速度接口不兼容');
-    for (const num of [0,9]) {
+    let stats;
+    for (const num of [0,mainline]) {
       const gen=api.Generations.get(num);
-      const pikachu=new api.Pokemon(gen,'Pikachu',{level:50});
+      const pikachu=new api.Pokemon(gen,'Pikachu',{level:50,evs:engineInvestment(gen,{hp:32,spa:32,spe:2})});
+      if (stats && Object.keys(stats).some(axis=>stats[axis]!==pikachu.rawStats[axis])) throw new Error('正作引擎的能力点数换算不兼容');
+      stats=pikachu.rawStats;
       const roll=api.calculate(gen,pikachu,pikachu,new api.Move(gen,'Thunderbolt'),new api.Field());
       const range=roll.range();
       if (gen.num!==num || range.length!==2 || !range.every(Number.isFinite) || range[0]<=0 || range[1]<range[0] || !Number.isFinite(roll.attacker.stats.spe)) throw new Error('引擎计算接口不兼容');
@@ -140,7 +151,7 @@ export async function prepareEngine(record,{refreshEnvironment=false}={}) {
     if (previous===undefined) delete window.calc;
     else window.calc=previous;
   }
-  return {api,speed:api.vgcSpeed,version:record.version,controls,defaults,environmentControls,counters,options};
+  return {api,mainline,speed:api.vgcSpeed,version:record.version,controls,defaults,environmentControls,counters,options};
 }
 
 export function activateEngine(candidate) {engine=candidate;}

@@ -1,6 +1,6 @@
 import {sameChampionSeason,statsId} from './battle-data.js';
 import {usableChampionRanking} from './data-availability.js';
-import {usageForFormat} from './usage-cache.js';
+import {showdownContext} from './usage-cache.js';
 
 // 实机只公布两个独立分布。先取前三种性格，再合并相同的速度修正，保留点数占比。
 export function championSpeedSpreads(stats,natures={}) {
@@ -40,9 +40,7 @@ export function speedStats(data,cache,scope,preferredMode,preferredSource) {
   const choices=[];
   const national=scope==='national';
   for (const mode of ['doubles','singles']) {
-    const showdown=national
-      ?usageForFormat(data.championNationalUsage?.[mode],data.championNationalFormats?.[mode])
-      :usageForFormat(data.usage?.[mode],data.formats?.[mode]);
+    const {report:showdown}=showdownContext(data,scope,mode);
     if (showdown && Object.values(showdown.data).some(row=>Number.isFinite(row?.usage) && row.usage>0)) {
       choices.push({source:'showdown',mode,report:showdown});
     }

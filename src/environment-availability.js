@@ -13,13 +13,13 @@ export function legacyEffectField(effect,controls,ui,generation) {
 }
 
 export function environmentAvailability(controls, ui, generation, snapshot, scope, mode) {
-  const rule=generation.num===0?'champions':'gen9';
+  const rule=generation.num===0?'champions':'national';
   const dex=snapshot?.[generation.num===0?'champions':'national'];
-  const freeNational=rule==='gen9' && scope==='national';
+  const freeNational=rule==='national' && scope==='national';
   const rules=freeNational?undefined:snapshot?.fieldRules?.[rule]?.[mode];
   const moves=new Set(), abilities=new Set();
   const maxSources=new Map();
-  if (rule==='gen9') for (const species of generation.species) {
+  if (rule==='national') for (const species of generation.species) {
     const name=species.canGigantamax;
     const entry=snapshot?.species?.[species.id];
     if (!name || !entry || scope==='champions' && !entry.champions) continue;
@@ -36,9 +36,9 @@ export function environmentAvailability(controls, ui, generation, snapshot, scop
     if (scope==='champions' && (!entry.champions || (rule==='champions' && !entry.legal?.[mode]))) continue;
     const national=entry.national;
     if (rules?.species?.[key]===false) continue;
-    if (rule==='gen9' && !freeNational && !national && !generation.species.get(id(entry.name))) continue;
-    const pool=rule==='gen9' || !entry.champions?national?.pool || entry.pool:entry.pool;
-    const traits=rule==='gen9'?national?.abilities || entry.abilities:entry.abilities;
+    if (rule==='national' && !freeNational && !national && !generation.species.get(id(entry.name))) continue;
+    const pool=rule==='national' || !entry.champions?national?.pool || entry.pool:entry.pool;
+    const traits=rule==='national'?national?.abilities || entry.abilities:entry.abilities;
     for (const move of pool || []) moves.add(move);
     for (const ability of traits || []) abilities.add(ability);
   }

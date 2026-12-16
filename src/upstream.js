@@ -1,9 +1,9 @@
 import {parse} from '@babel/parser';
-import {investmentLimits,validInvestment} from './investment.js';
+import {investmentLimits,pointsFromEVs,validInvestment} from './investment.js';
 import {csvRows, effectTranslation, formName, gameDescriptions, normalizeSpeciesName, translatedForms, translatedNames} from './localization.js';
 import {instantiateShowdownTeams} from './showdown-teams-codec.js';
 import {compileShowdownTeamsSource} from './showdown-teams-compiler.js';
-import {usageForFormat,validUsage} from './usage-cache.js';
+import {mergeSpreads,normalizeUsage,usageForFormat,validUsage} from './usage-cache.js';
 
 export const snapshotSchema = 2;
 const editionData = 10;
@@ -211,7 +211,7 @@ function battleFormRequirements(forms, table) {
   }));
 }
 
-function learnPool(species, tables, mode, generation=9) {
+function learnPool(species, tables, mode, generation) {
   const rows = tables.species;
   const byName = name => rows[id(name)];
   const initial = typeof species.battleOnly === 'string' ? byName(species.battleOnly) || species : species;
@@ -258,8 +258,9 @@ function learnPool(species, tables, mode, generation=9) {
     for (const [move, sources] of Object.entries(pool)) {
       if (!Array.isArray(sources)) continue;
       for (const source of sources) {
-        if ((mode==='national'?Number(source[0])>generation:!source.startsWith(String(generation))) || (eggsOnly && source[1]!=='E')) continue;
-        record(move,methodFor[source[1]] || 'other',source);
+        const code=/^(\d+)([A-Z])/.exec(source);
+        if (!code || (mode==='national'?Number(code[1])>generation:Number(code[1])!==generation) || (eggsOnly && code[2]!=='E')) continue;
+        record(move,methodFor[code[2]] || 'other',source);
       }
       if (move === 'sketch' && moves.has(move)) {
         for (const [moveId, detail] of Object.entries(tables.Moves)) {
@@ -485,21 +486,22 @@ export function rankUsage(raw, natures, pointsMode=true, limits=investmentLimits
   return Object.fromEntries(Object.entries(raw.data).map(([name,record]) => {
     const spreads = Object.entries(record.Spreads || {}).filter(([,weight]) => Number.isFinite(weight) && weight > 0);
     const total = spreads.reduce((sum,[,weight]) => sum + weight,0);
-    const rankedSpreads = spreads.flatMap(([key,weight]) => {
+    const rankedSpreads = mergeSpreads(spreads.flatMap(([key,weight]) => {
       const [nature, values] = key.split(':');
       const parts = values?.split('/');
       if (!natures[id(nature)] || parts?.length !== 6 || parts.some(value => !/^\d+$/.test(value))) return [];
       const points = parts.map(Number);
       if (!validInvestment(points,limits)) return [];
-      return [{nature:natures[id(nature)].name, points:Object.fromEntries(axes.map((axis,i) => [axis,points[i]])), weight, rate:100*weight/total}];
-    }).sort((a,b) => b.weight-a.weight);
+      const valuesByStat=Object.fromEntries(axes.map((axis,i) => [axis,points[i]]));
+      return [{nature:natures[id(nature)].name, points:pointsMode?valuesByStat:pointsFromEVs(valuesByStat), weight, rate:100*weight/total}];
+    }));
     const presets = rankedSpreads.slice(0,3);
     const natureRates = {};
     for (const preset of rankedSpreads) natureRates[preset.nature] = (natureRates[preset.nature] || 0) + preset.rate;
     const bySpeed = new Map();
     for (const preset of rankedSpreads) {
       const nature = natures[id(preset.nature)];
-      const percent = nature.plus === 'spe' ? 110 : nature.minus === 'spe' ? 90 : 100;
+      const percent = nature.plus === nature.minus ? 100 : nature.plus === 'spe' ? 110 : nature.minus === 'spe' ? 90 : 100;
       const key = `${percent}/${preset.points.spe}`;
       const previous = bySpeed.get(key);
       if (previous) previous.rate += preset.rate;
@@ -544,13 +546,13 @@ export async function usageFor(get, formats, natures, previous={}, limits, month
           if (!response) continue;
           const raw=await response.json();
           if (raw.info?.metagame!==format.id || raw.info.cutoff!==1630) throw new Error('Smogon 报告规则与请求不一致');
-          const pointsMode=format.mod?.startsWith('champions') ?? !format.id.startsWith('gen9nationaldex');
+          const pointsMode=format.mod?.startsWith('champions') ?? !/^gen\d+nationaldex/.test(format.id);
           const data=rankUsage(raw,natures,pointsMode,limits?.[pointsMode?'champions':'gen9']);
           if (!Object.values(data).some(row=>Number.isFinite(row.usage) && row.usage>0)) throw new Error('Smogon 使用率数据为空');
           const unchanged=matchingCache?.month===month && matchingCache.speedDistribution===2 &&
             JSON.stringify(matchingCache.data)===JSON.stringify(data);
           const report=unchanged?(matchingCache.stale?{...matchingCache,stale:false}:matchingCache):
-            {month,format:format.id,speedDistribution:2,updated:Date.now(),url:`https://www.smogon.com/${path}`,data};
+            {month,format:format.id,statPoints:true,speedDistribution:2,updated:Date.now(),url:`https://www.smogon.com/${path}`,data};
           return [mode,report,failed?'partial':unchanged?'current':'updated'];
         } catch {failed=true;}
       }
@@ -563,7 +565,8 @@ export async function usageFor(get, formats, natures, previous={}, limits, month
 }
 
 export async function syncSmogon(get,previous) {
-  const groups=[['formats','usage'],['nationalFormats','nationalUsage'],['championNationalFormats','championNationalUsage']];
+  normalizeUsage(previous);
+  const groups=[['formats','usage'],['nationalFormats','nationalUsage']];
   const months=smogonMonths(get);
   const results=await Promise.all(groups.map(async ([formats,reports])=>{
     const {usage,checks}=await usageFor(get,previous[formats] || {},previous.natures,previous[reports],previous.investmentLimits,months);
@@ -702,17 +705,22 @@ export async function loadChampionRankedFormats(get,previousFormats) {
   return (await loadShowdownRules(get,previousFormats)).formats;
 }
 
-export async function syncUpstream(get, previous, progress = () => {}) {
+export function nationalFormatsFor(list,mainline) {
+  const mod=`gen${mainline}`;
+  return Object.fromEntries(['singles','doubles'].flatMap(mode=>{
+    const name=`[Gen ${mainline}] National Dex${mode==='doubles'?' Doubles':''}`;
+    const format=list.find(entry=>entry.name===name && (entry.mod || mod)===mod && (entry.gameType || 'singles')===mode);
+    return format?[[mode,{id:id(name),name,mod}]]:[];
+  }));
+}
+
+export async function syncUpstream(get, previous, progress = () => {},mainline) {
   progress('正在检查 Showdown 规则版本……');
   const {commit,root,list,formats}=await loadShowdownRules(get,previous?.formats);
-  const findNationalFormats=(label,mod)=>Object.fromEntries(['singles','doubles'].flatMap(mode=>{
-    const name=`[${label}] National Dex${mode==='doubles'?' Doubles':''}`;
-    const format=list.find(entry=>entry.name===name && entry.mod===mod && (entry.gameType || 'singles')===mode);
-    return format?[[mode,{id:id(format.name),name:format.name,mod}]]:[];
-  }));
-  const nationalFormats=findNationalFormats('Gen 9','gen9');
-  const championNationalFormats=findNationalFormats('Gen 9 Champions','champions');
-  if (previous?.schema===snapshotSchema && previous.commit===commit && previous.editionData===editionData && previous.teamsCode) return previous;
+  if (!Number.isInteger(mainline) || mainline<=0) throw Error('缺少兼容的正作引擎');
+  const nationalFormats=nationalFormatsFor(list,mainline);
+  if (previous?.schema===snapshotSchema && previous.commit===commit && previous.editionData===editionData && previous.teamsCode &&
+      JSON.stringify(nationalFormats)===JSON.stringify(previous.nationalFormats)) return previous;
   const hasRuleData=previous?.commit===commit && previous?.investmentLimits?.champions && previous?.investmentLimits?.gen9 && previous?.battleOptions?.evTotal;
   const hasTeamsCode=previous?.commit===commit && Boolean(previous?.teamsCode);
   const [formatSource='',validatorSource='',teamsSource='',dexSpeciesSource='']=await Promise.all([
@@ -754,18 +762,19 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const {speciesNames:translations={},termNames={},gameText={},formNames={}} = supplement || {};
   base.species = speciesTable(base);
   const editions=await historicalEditions(get,root,base);
-  const mods = new Map([['base',Promise.resolve(base)],['gen9',Promise.resolve(base)]]);
+  const mods = new Map([['base',Promise.resolve(base)],[`gen${mainline}`,Promise.resolve(base)]]);
   function loadMod(mod, ancestors = []) {
     if (ancestors.includes(mod)) throw new Error('Showdown 数据继承出现循环');
     if (!mods.has(mod)) mods.set(mod,(async () => {
       const dir = `data/mods/${mod}`;
       const scripts = await table(get,root,`${dir}/scripts`,'Scripts');
       const parentId = scripts.inherit || 'base';
-      if (parentId !== 'base' && parentId !== 'gen9' && !/^champions[a-z0-9]*$/.test(parentId)) throw new Error('不支持的 Champions 数据继承');
-      if (scripts.gen !== undefined && scripts.gen !== 9) throw new Error('计算引擎暂不支持此 Champions 规则版本');
+      if (parentId !== 'base' && !/^gen\d+$/.test(parentId) && !/^champions[a-z0-9]*$/.test(parentId)) throw new Error('不支持的 Champions 数据继承');
+      if (scripts.gen !== undefined && scripts.gen > mainline) throw new Error('计算引擎暂不支持此 Champions 规则版本');
       const parent = await loadMod(parentId,[...ancestors,mod]);
       const overrides = Object.fromEntries(await Promise.all(Object.entries(dataFiles).map(async ([key,path]) => [key,await table(get,root,`${dir}/${path}`,key,true)])));
       const tables = Object.fromEntries(Object.entries(overrides).map(([key,value]) => [key,merge(parent[key],value)]));
+      tables.generation=scripts.gen || parent.generation || mainline;
       tables.overridden = Object.fromEntries(['Moves','Abilities','Items'].map(key => [key,new Set([...(parent.overridden?.[key] || []),...Object.keys(overrides[key])])]));
       tables.species = speciesTable(tables);
       return tables;
@@ -776,9 +785,9 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const champions=ranked.doubles || ranked.singles;
   const championTables=[...new Set([champions,...Object.values(ranked)])];
   const rules = Object.fromEntries(Object.entries(formats).map(([mode,format]) => [mode,ruleBans(list.find(entry => entry.name===format.name),ranked[mode].Rulesets)]));
-  const fieldRules=Object.fromEntries(Object.entries({champions:formats,gen9:nationalFormats}).map(([rule,choices])=>[rule,
+  const fieldRules=Object.fromEntries(Object.entries({champions:formats,national:nationalFormats}).map(([rule,choices])=>[rule,
     Object.fromEntries(Object.entries(choices).map(([mode,format])=>[mode,environmentRules(list.find(row=>row.name===format.name),
-      rule==='gen9'?base:ranked[mode],rule==='gen9'?tierTags:undefined)]))]));
+      rule==='national'?base:ranked[mode],rule==='national'?tierTags:undefined)]))]));
   const species = {};
   const editionKeys=new Map();
   const formOrdinals = new Map();
@@ -795,7 +804,7 @@ export async function syncUpstream(get, previous, progress = () => {}) {
     const ordinal = (formOrdinals.get(parent) || 0) + 1;
     formOrdinals.set(parent,ordinal);
     const poolSource=champion?'champions':edition?.[0] || null;
-    const {pool,poolMethods,poolSources}=champion?learnPool(chosen,source,poolSource):edition?learnPool(chosen,edition[1],poolSource,edition[1].generation || 9):{pool:[]};
+    const {pool,poolMethods,poolSources}=champion?learnPool(chosen,source,poolSource,source.generation || mainline):edition?learnPool(chosen,edition[1],poolSource,edition[1].generation || 9):{pool:[]};
     const national=base.species[key];
     const group=chosen.isCosmeticForme || (key!==parent && (chosen.isNonstandard==='Custom' || ['pikachu','furfrou'].includes(parent)))?parent:key;
     const abilities=poolSource?Object.values(chosen.abilities || {}).map(id):[];
@@ -811,7 +820,7 @@ export async function syncUpstream(get, previous, progress = () => {}) {
       requiredItems:chosen.requiredItems.map(id), pool, poolMethods, poolSources, poolSource, group, champions:champion, dataSource:poolSource,
       national:national?{name:national.name,types:national.types,baseStats:national.baseStats,weightkg:national.weightkg || 0,gender:national.gender,
         abilities:Object.values(national.abilities || {}).map(id),requiredItems:national.requiredItems.map(id),
-        ...learnPool(national,base,'national')}:null,
+        ...learnPool(national,base,'national',mainline)}:null,
       legal:{singles:legal(ranked.singles?.species[key],rules.singles),doubles:legal(ranked.doubles?.species[key],rules.doubles)},
       zh:normalizeSpeciesName(key,chosen,!supplement && previous?.species?.[key]?.zh || formName(key,{...chosen,base:parent},chinese.Pokedex,translations,formNames,ordinal))};
   }
@@ -838,7 +847,7 @@ export async function syncUpstream(get, previous, progress = () => {}) {
   const allLimits={...(limits || {}),...(gen9Total?{gen9:{perStat:252,total:gen9Total}}:{})};
   const next={...previous,schema:snapshotSchema,editionData,historical,battleForms,battleFormRequirements:formRequirements,investmentLimits:allLimits,battleOptions,legacyMechanics:readLegacyMechanics(legacySources.Moves,legacySources.Items),
     ...(teamsCode?{teamsCode}:{}),
-    updated:new Date().toISOString(),commit,formats,nationalFormats,championNationalFormats,fieldRules,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
+    updated:new Date().toISOString(),commit,formats,nationalFormats,fieldRules,species,national:mechanics(base,descriptions,chinese,termNames,gameText,false),
     champions:mechanics(champions,descriptions,chinese,termNames,gameText,true),natures};
   if (supplement) {
     next.pokeSupplement=supplement;

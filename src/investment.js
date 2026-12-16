@@ -24,3 +24,21 @@ export function fullStatPoints(snapshot,points) {
 }
 
 export const teamHasStatPoints = sets => Array.isArray(sets) && sets.some(set=>investmentTotal(set?.evs ?? set?.points)>0);
+
+// Showdown's mainline spreads are projected onto the level-50, perfect-IV grid.
+export const evToPoint = value => Math.floor((Number(value) + 4) / 8);
+export const pointsFromEVs = values => Object.fromEntries(investmentAxes.map(axis=>[axis,evToPoint(values?.[axis] || 0)]));
+
+export function engineInvestment(generation,points) {
+  if (!generation.num) return points;
+  return Object.fromEntries(investmentAxes.map(axis=>[axis,statPointsToEVs(points?.[axis] || 0)]));
+}
+
+export function normalizeMember({evs,ivs,points,...member},useLegacyEVs=Boolean(evs)) {
+  return {...member,level:50,points:useLegacyEVs && evs?pointsFromEVs(evs):points};
+}
+
+export function scopedSpecies(snapshot,id,scope) {
+  const entry=snapshot.species[id];
+  return scope==='national' && entry?.national?{...entry,...entry.national}:entry;
+}

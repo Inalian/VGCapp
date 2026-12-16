@@ -21,15 +21,13 @@ test('real recommendations hydrate missing Pokémon and reuse the cache by mode'
   assert.deepEqual(requests,['doubles/aegislash','singles/aegislash']);
 });
 
-test('real spreads retain Champions points and adapt to the Gen 9 EV budget',()=>{
+test('推荐配置保留完整的 66 点分配',()=>{
   const points={hp:32,atk:32,def:0,spa:0,spd:2,spe:0};
   const stats={spreads:[{points,rate:25}],natureRates:{Adamant:48}};
   const filters={visibleRate:rate=>rate>1,sortedRates:rates=>Object.entries(rates)};
   const champions=pokemonPresets(stats,{...filters,limits:{perStat:32,total:66}});
-  const gen9=pokemonPresets(stats,{...filters,limits:{perStat:252,total:510},convertChampion:true});
   assert.deepEqual(champions.spreads[0].points,points);
-  assert.deepEqual(gen9.spreads[0].points,{hp:252,atk:252,def:0,spa:0,spd:4,spe:0});
-  assert.deepEqual(gen9.natures,[['Adamant',48]]);
+  assert.deepEqual(champions.natures,[['Adamant',48]]);
   assert.equal(hasPokemonPresets(champions),true);
   assert.equal(hasPokemonPresets({natures:[],spreads:[],joint:[]}),false);
   assert.equal(renderPokemonRecommendations({

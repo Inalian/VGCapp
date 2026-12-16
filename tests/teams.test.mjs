@@ -24,16 +24,17 @@ test('team naming formats local date with duplicate suffixes and comparison igno
   assert.ok(sameTeamMembers([null,original], [original]));
 });
 
-test('Showdown round trip retains sets, gender, and national investment while stripping nicknames',()=>{
+test('Showdown round trip retains sets, gender, and normalized stat points while stripping nicknames',()=>{
   const input='Flash (Pikachu) (F) @ Light Ball\nAbility: Static\nLevel: 50\nEVs: 252 SpA / 252 Spe / 4 HP\nTimid Nature\nIVs: 0 Atk\nTera Type: Electric\n- Thunderbolt\n- Protect';
   const config=parseShowdownTeam(snapshot,input);
   assert.equal(config[0].gender,'F');
   assert.equal(config[0].nickname,undefined);
-  assert.equal(config[0].evs.spa,252);
+  assert.equal(config[0].evs,undefined);
   assert.equal(config[0].points.spa,32);
-  assert.equal(config[0].ivs.atk,0);
+  assert.equal(config[0].ivs,undefined);
   const exported=exportShowdownTeam(snapshot,config);
-  assert.doesNotMatch(exported,/Flash/);
+  assert.doesNotMatch(exported,/Flash|IVs:|EVs:/);
+  assert.match(exported,/SPs:/);
   assert.deepEqual(parseShowdownTeam(snapshot,exported),config);
   assert.equal(championTeam(snapshot,config),false);
   assert.throws(()=>parseShowdownTeam(snapshot,Array(7).fill(input).join('\n\n')),/1–6/);

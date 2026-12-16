@@ -46,11 +46,11 @@ test('实机只取前三种性格并合并修正，按点数总占比判断是�
   assert.deepEqual(championSpeedSpreads(stats,natures).filter(r=>r.points===32).map(r=>r.percent),[110,90]);
 });
 
-test('全国图鉴仅使用冠军引擎全国月报，不影响冠军排名选项，缺失月报仍可本地计算',()=>{
-  const national={format:'cn',data:{newmon:{usage:1,speedSpreads:[{points:32,percent:100,rate:35}]}}};
+test('全国图鉴仅使用正作引擎全国月报，不影响冠军排名选项，缺失月报仍可本地计算',()=>{
+  const national={format:'n',data:{newmon:{usage:1,speedSpreads:[{points:32,percent:100,rate:35}]}}};
   const data={formats:{doubles:{id:'d'}},usage:{doubles:{format:'d',data:{a:{usage:5}}}},
-    nationalFormats:{singles:{id:'n'}},nationalUsage:{singles:{format:'n',data:{b:{usage:4}}}},
-    championNationalFormats:{singles:{id:'cn'}},championNationalUsage:{singles:national}};
+    nationalFormats:{singles:{id:'n'}},nationalUsage:{singles:national},
+    championNationalFormats:{singles:{id:'cn'}},championNationalUsage:{singles:{format:'cn',data:{b:{usage:4}}}}};
   const cache={doubles:{ranking:{rankings:[{id:'c',rank:1}]}}};
   const read=()=>speedStats(data,cache,'national','doubles','champions');
   const stats=read();

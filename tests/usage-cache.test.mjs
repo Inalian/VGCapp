@@ -39,7 +39,7 @@ test('APK startup keeps the newest compatible report for each scope',()=>{
   });
   assert.equal(snapshot.usage.doubles.format,'championship');
   assert.equal(snapshot.nationalUsage.singles.month,'2026-11');
-  assert.equal(snapshot.championNationalUsage.singles.month,'2026-12');
+  assert.equal(snapshot.championNationalUsage,undefined);
 });
 
 test('a missing newest file cannot cause a cached report to downgrade',async()=>{

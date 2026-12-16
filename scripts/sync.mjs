@@ -1,3 +1,4 @@
+import {mainline} from './calc-controls.mjs';
 import {mkdir, readFile, rename, writeFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {syncPokeApi,syncSmogon,syncUpstream} from '../src/upstream.js';
@@ -22,7 +23,7 @@ const previous = await readFile(path,'utf8').then(JSON.parse).catch(error => {
 });
 const baseline = previous && process.argv.includes('--rebuild') ? {...previous,schema:0} : previous;
 const get=request=>fetch(upstreamUrl(request),{signal:AbortSignal.timeout(30000)});
-let snapshot=await syncUpstream(get,baseline,console.log).catch(error=>{
+let snapshot=await syncUpstream(get,baseline,console.log,mainline).catch(error=>{
   if (!previous) throw error;
   process.exitCode=1;
   console.warn('Showdown 同步失败，保留离线图鉴',error.message);

@@ -9,7 +9,7 @@ import {
   resolveTeamCoverageMember,
   sortBlindSpotRecords,
 } from './team-coverage.js';
-import {championTeam, defaultTeamName, dexResource, duplicateTeamName, exportShowdownTeam, incompleteStatPointMembers, parseShowdownTeam, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
+import {normalizeTeam, teamScope, defaultTeamName, dexResource, duplicateTeamName, exportShowdownTeam, incompleteStatPointMembers, parseTeamText, sameTeamMembers, startingTeamMember, teamAxes, teamNameLimit, teamSize} from './teams.js';
 import {statsId} from './battle-data.js';
 
 const storageKey='vgc-teams-v1';
@@ -38,7 +38,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   const dex=()=>data();
   const entry=member=>dex().species[member.id];
   const label=member=>entry(member)?name(entry(member)):member.id;
-  const source=team=>badge(championTeam(dex(),team.members)?'champions':'national');
+  const source=team=>badge(teamScope(dex(),team));
   const resource=(table,id)=>dexResource(dex(),table,id);
   const scrollText=(text,tag='span',title=text)=>`<span class="team-overflow result-name" title="${escape(title)}"><${tag}>${escape(text)}</${tag}></span>`;
   const back='<button type="button" data-team-back>返回</button>';
@@ -51,7 +51,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
 
   function update(team,fields) {
     const previous=teams.find(row=>row.id===team.id);
-    const next={...team,...fields,updated:Date.now()};
+    const next=normalizeTeam(dex(),{...team,...fields,updated:Date.now()});
     if (previous && fields.members && !sameTeamMembers(previous.members,fields.members)) {
       delete next.code;
       delete next.sharer;
@@ -123,7 +123,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   }
 
   function showcaseScope(team) {
-    return championTeam(dex(),team.members)?'champions':'national';
+    return teamScope(dex(),team);
   }
 
   function showcaseOrigin(member,scope) {
@@ -156,7 +156,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       if (local && !fullStatPoints(dex(),member.points)) unfilled.push(label(member));
       const targetId=showcaseFormTarget(member,scope);
       const nature=dex().natures[String(member.nature).toLowerCase()];
-      const numbers=entry(member)?stats(member):{};
+      const numbers=entry(member)?stats(member,scope):{};
       const ability=term(resource('abilities',member.ability),'无特性');
       const item=term(resource('items',member.item),'无道具');
       const box=targetId?'span':'div';
@@ -208,6 +208,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
 
   function openTextImport() {
     showDialog(`${title('使用配置文本导入队伍')}<form id="team-text-import">
+      <label>图鉴范围 <select name="scope"><option value="auto">自动识别</option><option value="national">全国图鉴</option></select></label>
+      <small>统一按 50 级和能力点数保存。全国配置会自动换算，特殊个体和原等级不会保留。少量加点的正作队伍可手动选择全国图鉴。</small>
       <textarea aria-label="Showdown 配置" name="input" rows="8" maxlength="30000" placeholder="支持 Showdown 格式的队伍配置" required></textarea>
       <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}<button type="submit">确认</button></div></form>`, 'textarea');
   }
@@ -233,7 +235,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   }
 
   function importTeam(team) {
-    newTeam(team.name,{members:team.members});
+    newTeam(team.name,{scope:team.scope,members:team.members});
     dialog.close();
     showList();
   }
@@ -242,7 +244,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     pendingActionTeam=team;
     const exporting=action==='export';
     showDialog(`${title(exporting?'导出队伍':'删除队伍')}
-      <p>${exporting?'将当前配置以 Showdown 格式复制到剪贴板？':`确定删除「${escape(team.name)}」？`}</p>
+      <p>${exporting?'将 50 级能力点数配置复制到剪贴板？全国模拟配置可能不符合正作赛制。':`确定删除「${escape(team.name)}」？`}</p>
       <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}
       <button type="button" data-team-${action}-confirm>${exporting?'复制':'删除'}</button></div>`, '[data-team-dialog-close]');
   }
@@ -295,17 +297,18 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
 
   function editSlot(team,slot) {
     if (!Number.isInteger(slot) || slot<0 || slot>=teamSize) return;
-    editMember(team.members[slot],member=>{
+    editMember(team.members[slot],showcaseScope(team),(member,scope)=>{
       try {
-        const normalized=startingTeamMember(dex(),member);
+        const normalized=startingTeamMember(dex(),member,scope);
         const previous=teams.find(row=>row.id===team.id);
         const members=[...(previous?.members || [])];
         members[slot]=normalized.member;
         const saved=update(previous || {
           id:team.id,
           name:team.name.trim().slice(0,teamNameLimit) || defaultTeamName(new Date(),teams.map(row=>row.name)),
-        },{members});
+        },{members,scope});
         if (draft?.id===saved.id) {
+          draft.scope=saved.scope;
           draft.members[slot]=normalized.member;
           draft.badge=source(draft);
         }
@@ -371,7 +374,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         if (sourceTeam) {
           const members=structuredClone(draft.members.filter(Boolean));
           const copyName=duplicateTeamName(draft.name.trim() || sourceTeam.name,teams.map(row=>row.name));
-          const fields={members};
+          const fields={members,scope:showcaseScope(draft)};
           newTeam(copyName,fields);
           draft=undefined;
           render();
@@ -437,10 +440,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   }
 
   function getCoverageContext(team) {
-    const {calcApi,moveEffectiveness}=calcEngine();
+    const {generationFor,calcApi,moveEffectiveness}=calcEngine();
     const d=dex();
     const teamScope=showcaseScope(team);
-    const generation=calcApi.Generations.get(coverageState.scope==='national' || teamScope==='national'?9:0);
+    const generation=generationFor(coverageState.scope);
     const slotsKey=[...coverageState.checkedSlots].sort((a,b)=>a-b).join(',');
     const nextKey=`${team.id}|${team.updated}|${slotsKey}|${coverageState.scope}|${coverageState.attackThreshold}`;
     if (coverageState.cacheKey!==nextKey) {
@@ -646,7 +649,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       attackThreshold:2,
       sortBy:'usage',
       sortOrder:-1,
-      scope:'champions',
+      scope:showcaseScope(team),
       statsSource:'champions',
       battleMode:'doubles',
       selectedTargets:new Set(),
@@ -678,7 +681,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">图鉴范围</span>
           <div class="coverage-sort-row cols-2">
-            <button type="button" data-coverage-scope="champions" aria-pressed="${!isNational}">冠军图鉴</button>
+            <button type="button" data-coverage-scope="champions" ${showcaseScope(coverageTeam())==='national'?'disabled':''} aria-pressed="${!isNational}">冠军图鉴</button>
             <button type="button" data-coverage-scope="national" aria-pressed="${isNational}">全国图鉴</button>
           </div>
         </div>
@@ -753,6 +756,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
           coverageState.sortOrder=key==='num'?1:-1;
         }
       } else if (d.coverageScope) {
+        if (showcaseScope(coverageTeam())==='national' && d.coverageScope!=='national') return;
         coverageState.scope=d.coverageScope;
         if (d.coverageScope==='national') coverageState.statsSource='showdown';
       } else if (d.coverageSource) {
@@ -779,7 +783,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     } else if (d.teamText!==undefined) openTextImport();
     else if (d.teamExportConfirm!==undefined && pendingActionTeam) {
       const target=pendingActionTeam;
-      void copyTeam(button,()=>exportShowdownTeam(dex(),target.members.filter(Boolean)),true);
+      void copyTeam(button,()=>{
+        const text=exportShowdownTeam(dex(),target.members.filter(Boolean));
+        return showcaseScope(target)==='national'?'=== [nationaldex] '+target.name+' ===\n\n'+text:text;
+      },true);
     }
     else if (d.teamDeleteConfirm!==undefined && pendingActionTeam) {
       try {
@@ -843,8 +850,9 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     try {
       const input=String(new FormData(form).get('input')).trim();
       const name=/^=== (?:\[[^\]\r\n]+\]\s+)?([^\r\n]+?) ===/.exec(input)?.[1]?.trim().slice(0,teamNameLimit);
-      const normalized=parseShowdownTeam(dex(),input).map(member=>startingTeamMember(dex(),member));
-      importTeam({name:name || defaultTeamName(new Date(),teams.map(team=>team.name)),members:normalized.map(row=>row.member),changed:normalized.filter(row=>row.from).length});
+      const {members,scope}=parseTeamText(dex(),input,new FormData(form).get('scope')==='national');
+      const normalized=members.map(member=>startingTeamMember(dex(),member,scope));
+      importTeam({scope,name:name || defaultTeamName(new Date(),teams.map(team=>team.name)),members:normalized.map(row=>row.member),changed:normalized.filter(row=>row.from).length});
     } catch(error) {notify(error.message,true);}
   });
 
@@ -862,7 +870,18 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     return false;
   }
 
-  return {memberIdentity,searchTools:{card:browseCard,showcase,toggleForm:toggleShowcaseForm,
+  function migrateTeams() {
+    if (!teams.some(team=>!team.scope || team.members.some(m=>m && (m.evs || m.ivs || m.level!==50)))) return;
+    const next=teams.map(team=>normalizeTeam(dex(),team));
+    try {
+      const backup=storageKey+'-before-points';
+      if (!localStorage.getItem(backup)) localStorage.setItem(backup,JSON.stringify(teams));
+      localStorage.setItem(storageKey,JSON.stringify(next));
+    } catch {notify('队伍已在当前会话转换，存储空间不足，未覆盖旧数据。',true);}
+    teams=next;
+  }
+
+  return {migrateTeams,memberIdentity,searchTools:{card:browseCard,showcase,toggleForm:toggleShowcaseForm,
       save:({name,...fields},row)=>newTeam(name,{...fields,publicId:row.id}),
       findSaved:row=>teams.some(team=>team.publicId===row.id || (row.format && team.showdown?.id===row.id))},
     render,showList,click,setView,handleBack,isShowcase:()=>screen==='show' && Boolean(active()),

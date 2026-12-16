@@ -145,9 +145,9 @@ function readDefaults(body,label,gen) {
   return Object.fromEntries(entries);
 }
 
-export function readEnvironmentDefaults(source) {
+export function readEnvironmentDefaults(source,modern) {
   const {body}=parse(source,{sourceType:'script'}).program;
-  return Object.fromEntries([0,9].map(gen=>[gen,{weather:readDefaults(body,'Weather',gen),terrain:readDefaults(body,'Terrain',gen)}]));
+  return Object.fromEntries([0,modern].map(gen=>[gen,{weather:readDefaults(body,'Weather',gen),terrain:readDefaults(body,'Terrain',gen)}]));
 }
 
 export function readOptionMetadata(source,html,gen) {

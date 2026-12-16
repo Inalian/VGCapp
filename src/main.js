@@ -1,7 +1,7 @@
 import {readPolicies,syncPlan,syncPolicies,syncStamp} from './sync-plan.js';
 import {mountList} from './list-rail.js';
-import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
-import {investmentLimits,statPointsToEVs} from './investment.js';
+import {activateEngine, engine, generationFor, latestEngine, newerEngine, prepareEngine} from './engine.js';
+import {investmentLimits,normalizeMember,scopedSpecies} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
 import showdownOptionDefaults from './showdown-option-defaults.json';
 import {abilityEnvironment, calculationSettings, createBattleField, environmentValues, globalEffects, sideEffects} from './calc-state.js';
@@ -13,12 +13,12 @@ import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pok
 import {showdownSession} from './showdown-session.js';
 import {createTeamSearch} from './team-search.js';
 import {createTeamPage} from './team-page.js';
-import {championTeam,startingTeamMember,teamMember} from './teams.js';
+import {teamScope,startingTeamMember,teamMember} from './teams.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent, speedSignature} from './speed.js';
 import {defaultSpeedRanges,defaultSpeedUsage,speedTierPresets,speedTiers,standardTiers,validSpeedRange,validSpeedRanges} from './speed-config.js';
 import {readSpeedFilters,speedStats} from './speed-stats.js';
 import {normalizeSpeciesName} from './localization.js';
-import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
+import {mergeSavedUsage,normalizeUsage,showdownContext} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
 import {dexKindIcon} from './dex-icons.js';
 import {matchRelevance, nextSortOrder, sortMoveEntries, sortOwnerSpecies} from './dex-sort.js';
@@ -48,19 +48,34 @@ const emptyPoints = () => Object.fromEntries(axes.map(axis => [axis, 0]));
 let generation = engine.api.Generations.get(0);
 let {abilityControls,fieldInputs,hazardFields,pokemonInputs,screenFields,sideInputs,spikeLayers,supportedField,supportedSide,environmentSources,disabledEnvironment}=calculationSettings(0);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-let state = {page:'dex', rule:'champions', scope:'champions', mode:'doubles', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:defaultDexSpecies,dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{source:'champions',mode:'doubles'}};
+let state = {page:'dex', scope:'champions', mode:'doubles', preferredStats:'champions', critical:false, sides:[], field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}, dexId:defaultDexSpecies,dexQuery:'',dexSearching:false,dexStats:false,dexNationalMoves:false,dexContext:{source:'champions',mode:'doubles'},board:{scope:'champions',source:'champions',mode:'doubles'}};
 let teamMemberEditor;
 const headerTeamState = {selectedId:'', loaded:{calc:'', speed:''}, calcSelectedSlot:null};
-const calcChoices={rule:{champions:'冠军',gen9:'Gen9'},scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
-const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
+const calcChoices={scope:{champions:'冠军',national:'全国'},mode:modes,preferredStats:statsSources};
+const calcChoiceLabels={scope:'图鉴范围',mode:'对战类型',preferredStats:'统计数据'};
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
 const dexKinds={all:'全部',pokemon:'宝可梦',...Object.fromEntries(Object.entries(resourceKinds).map(([kind,{label}])=>[kind,label]))};
 const resourceState={kind:'pokemon'};
 const cycleIcon='<span class="cycle-icon" aria-hidden="true">↻</span>';
-const isChampionCalculator=()=>state.rule==='champions' && state.scope==='champions';
+const isChampionCalculator=()=>state.scope==='champions';
+function loadedScope(page) {
+  if (page==='calc' && teamMemberEditor) return teamMemberEditor.lockedScope;
+  const team=teamPage.getTeam(headerTeamState.loaded[page]);
+  return team && teamScope(data,team);
+}
+
+function setCalcScope(scope) {
+  const bound=loadedScope('calc');
+  if (bound && bound!==scope) return;
+  if (scope===state.scope) return;
+  state.scope=scope;
+  refreshEngineContext();
+  if (!teamMemberEditor) reconcileSides();
+}
+
 function refreshEngineContext() {
-  const num=state.rule==='gen9'?9:0;
-  generation=engine.api.Generations.get(num);
+  generation=generationFor(state.scope);
+  const num=generation.num;
   ({abilityControls,fieldInputs,hazardFields,pokemonInputs,screenFields,sideInputs,spikeLayers,supportedField,supportedSide,environmentSources,disabledEnvironment}=calculationSettings(num,data,state.scope,state.mode));
 }
 const championCache={doubles:{details:{}},singles:{details:{}}};
@@ -244,11 +259,10 @@ try {
   const saved = JSON.parse(localStorage.getItem('vgc-calculator'));
   if (saved?.sides?.length === 2 && saved.field?.sides?.length === 2) {
     state.mode = saved.mode === 'singles' ? 'singles' : 'doubles';
-    state.rule = saved.rule==='gen9'?'gen9':'champions';
     state.scope = saved.scope==='national'?'national':'champions';
     state.preferredStats = saved.preferredStats==='showdown'?'showdown':'champions';
     state.critical = saved.critical === true;
-    state.sides = saved.sides.map(({crit,...side})=>side);
+    state.sides = saved.sides.map(({crit,...side})=>normalizeMember(side,saved.rule==='gen9'));
     state.field = saved.field;
     delete state.field.moveEffects;
     for (const side of state.field.sides) if (!sideInputs.isSwitching.values.includes(side.isSwitching)) delete side.isSwitching;
@@ -273,19 +287,9 @@ const types = (entry,tera=false) => entry.types.map(type => {
   return `<span class="type type-icon${icon?' type-symbol':''}${icon && (tera || type==='Stellar')?' type-symbol-crystal':''}" data-type="${escape(type)}" title="${escape(label)}" role="img" aria-label="${escape(label)}">${icon?`<img src="${icon}" alt="" draggable="false">`:escape(typeShort[type] || label)}</span>`;
 }).join('');
 const typeColumn = entry => `<span class="aligned-types">${entry?types(entry):''}</span>`;
-function calcShowdownContext() {
-  const sources=state.rule==='gen9'?[['nationalFormats','nationalUsage']]:[['formats','usage']];
-  if (!teamMemberEditor && state.rule==='champions' && state.scope==='national') sources.unshift(['championNationalFormats','championNationalUsage']);
-  let format;
-  for (const [formats,reports] of sources) {
-    const candidate=data?.[formats]?.[state.mode];
-    const report=usageForFormat(data?.[reports]?.[state.mode],candidate);
-    if (report && Object.keys(report.data).length) return {format:candidate,report};
-    format ||= candidate;
-  }
-  return {format};
-}
-const reportFor = (source,mode) => source==='showdown'?usageForFormat(data?.usage?.[mode],data?.formats?.[mode]):usableChampionRanking(data,championCache,mode);
+const calcShowdownContext=()=>showdownContext(data,state.scope,state.mode);
+const reportFor = (source,mode,scope=state.board.scope) => source==='showdown'?showdownContext(data,scope,mode).report:
+  scope==='champions'?usableChampionRanking(data,championCache,mode):undefined;
 const championSpecies=id=>championStatsSpecies(data,id);
 function championStatsEntry(mode,id) {
   const ranking=usableChampionRanking(data,championCache,mode);
@@ -293,24 +297,29 @@ function championStatsEntry(mode,id) {
   const entry=championCache[mode].details[championSpecies(id)];
   return sameChampionSeason(entry,ranking)?entry:undefined;
 }
-const statsFor = (source,mode,id) => source==='showdown'?reportFor(source,mode)?.data[id]:championStatsEntry(mode,id)?.data;
-const isBoardSourceAvailable = (source,mode) => Boolean(reportFor(source,mode));
-const anyUsageBoardAvailable = () => Boolean(data && ['doubles','singles'].some(mode=>isBoardSourceAvailable('champions',mode) || isBoardSourceAvailable('showdown',mode)));
+const dexStatsScope=()=>state.dexStats && state.dexContext.scope || dexScope();
+const statsFor = (source,mode,id) => source==='showdown'?reportFor(source,mode,dexStatsScope())?.data[id]:
+  dexStatsScope()==='champions'?championStatsEntry(mode,id)?.data:undefined;
+const isBoardSourceAvailable = (source,mode,scope) => Boolean(reportFor(source,mode,scope));
+const boardAvailable = scope => ['doubles','singles'].some(mode=>isBoardSourceAvailable('champions',mode,scope) || isBoardSourceAvailable('showdown',mode,scope));
+const anyUsageBoardAvailable = () => Boolean(data && Object.keys(calcChoices.scope).some(boardAvailable));
 const championRecommendations=createChampionRecommendations({snapshot:()=>data,read:championStatsEntry,
   load:(mode,id)=>loadChampion(mode,id,false,true)});
 const localChampionStats = side => championRecommendations.read(state.mode,moveSetSpecies(side));
 const localShowdownStats = side => calcShowdownContext().report?.data[side.id];
-const isChampionCalcAvailable = () => hasChampionDetails(data,championCache,state.mode);
+const isChampionCalcAvailable = () => isChampionCalculator() && hasChampionDetails(data,championCache,state.mode);
 const isShowdownCalcAvailable = () => Boolean(calcShowdownContext().report);
 const availableCalcStatSources = () => ['champions','showdown'].filter(source=>source==='champions'?isChampionCalcAvailable():isShowdownCalcAvailable());
 function effectivePreferredStats() {
+  if (!isChampionCalculator()) return 'showdown';
   const available=availableCalcStatSources();
   return available.includes(state.preferredStats)?state.preferredStats:(available[0] || state.preferredStats);
 }
-const calcStats = side => (teamMemberEditor || isChampionCalculator()?localChampionStats(side):undefined) || localShowdownStats(side);
+const calcStats = side => isChampionCalculator() && effectivePreferredStats()==='champions'
+  ?localChampionStats(side) || localShowdownStats(side):localShowdownStats(side);
 const statsForCalcSource = (side,source) => source==='champions'?localChampionStats(side):localShowdownStats(side);
 const recommendationStats = side => statsForCalcSource(side,effectivePreferredStats());
-const moveContext = () => `${state.rule}/${state.scope}/${state.mode}`;
+const moveContext = () => `${state.scope}/${state.mode}`;
 
 function currentMoveOverrides(side) {
   const groups=side.moveOverrides ||= {};
@@ -318,7 +327,7 @@ function currentMoveOverrides(side) {
   if (!Object.hasOwn(groups,context)) {
     const legacy=isChampionCalculator()?[state.preferredStats,state.preferredStats==='champions'?'showdown':'champions']:
       ['showdown','none'];
-    const prefix=isChampionCalculator()?'':`${state.rule}/${state.scope}/`;
+    const prefix=isChampionCalculator()?'':`${state.scope}/`;
     groups[context]={...legacy.map(source=>groups[`${prefix}${source}/${state.mode}`]).find(Boolean)};
   }
   return groups[context];
@@ -326,22 +335,15 @@ function currentMoveOverrides(side) {
 const rateLabel = value => Number.isFinite(value)?`${value.toFixed(1)}%`:'';
 const total = points => axes.reduce((sum, axis) => sum + (points[axis] || 0), 0);
 const dexFor = entry => entry.champions ? data.champions : data.historical?.[entry.poolSource] || data.national;
-const calcDex = entry => state.rule==='gen9'?data.national:dexFor(entry);
+const calcDex = entry => !isChampionCalculator()?data.national:dexFor(entry);
 const showdownOptions = () => data?.battleOptions || (data?.commit===showdownOptionDefaults.commit?showdownOptionDefaults:undefined);
-const allowedCalcForm = (entry,scope=state.scope) => !!entry && (scope==='national' ||
-  (entry.champions && (state.rule!=='gen9' || !!entry.national || !!generation.species.get(statsId(entry.name)))));
+const allowedCalcForm = (entry,scope=state.scope) => !!entry && (scope==='national' || entry.champions);
 const calcEntry = id => {
-  const entry=data.species[id];
-  let result=entry;
-  if (teamMemberEditor) return {...entry,poolSource:state.scope};
-  if (state.rule==='gen9') result={...entry,...(entry.national || generation.species.get(id)),poolSource:'national'};
-  else if (!entry.champions && entry.national?.pool.length) result={...entry,pool:entry.national.pool,poolMethods:entry.national.poolMethods,poolSource:'national'};
-  const abilities=Array.isArray(result.abilities)?result.abilities:Object.values(result.abilities || {}).map(statsId);
-  return {...result,abilities};
+  return {...scopedSpecies(data,id,state.scope),poolSource:state.scope};
 };
 const genderLabels={M:['♂︎','雄性'],F:['♀︎','雌性'],N:['–','无性别']};
 function lockedGender(entry) {
-  const modern=engine.api.Generations.get(9);
+  const modern=generationFor('national');
   const id=statsId(entry.name);
   const exact=entry.gender || generation.species.get(id)?.gender || modern.species.get(id)?.gender;
   const base=data.species[entry.base];
@@ -351,7 +353,7 @@ function lockedGender(entry) {
 }
 const pokemonGender=(entry,gender)=>lockedGender(entry) || (gender==='F'?'F':'M');
 const calcMoveData = (entry,id) => {
-  const localized=(teamMemberEditor && resourceCatalog(data,'champions').moves[id]) ||
+  const localized=(teamMemberEditor && resourceCatalog(data,state.scope).moves[id]) ||
     calcDex(entry).moves[id] || data.national.moves[id] || data.champions.moves[id];
   const move=teamMemberEditor?undefined:generation.moves.get(id);
   return move?{...localized,...move}:localized;
@@ -383,7 +385,7 @@ function badge(label,title,kind) {
 }
 
 function sourceBadge(scope, entry, unavailable=false) {
-  if (scope==='unsupported') return badge('暂不支持',`当前 ${calcChoices.rule[state.rule]} 引擎暂不支持`,'warn');
+  if (scope==='unsupported') return badge('暂不支持',`当前 ${isChampionCalculator()?'冠军':'Gen'+generation.num} 引擎暂不支持`,'warn');
   const forms=data.battleForms?.[scope];
   const battleOnly=entry && (forms?Object.hasOwn(forms,statsId(entry.name)):entry.mega);
   const label=sourceLabels[scope];
@@ -392,7 +394,7 @@ function sourceBadge(scope, entry, unavailable=false) {
 }
 
 function calcSpeciesBadge(entry, showRankedStatus=false) {
-  const scope=state.rule==='champions' && entry.champions?'champions':'national';
+  const scope=isChampionCalculator() && entry.champions?'champions':'national';
   return sourceBadge(scope,entry,showRankedStatus && scope==='champions' && !entry.legal[state.mode]);
 }
 
@@ -427,7 +429,8 @@ function updateData(next) {
   if (!validSnapshot(next)) throw new Error('数据包格式错误');
   const previous={data,ordered,dexId:state.dexId,sides:state.sides};
   try {
-    data = next;
+    data = normalizeUsage(next,engine.mainline);
+    if (!previous.data) teamPage.migrateTeams();
     refreshEngineContext();
     ordered = Object.entries(data.species).sort(([,a],[,b]) => a.num - b.num || a.name.localeCompare(b.name));
     for (const [id,entry] of ordered) entry.zh=normalizeSpeciesName(id,entry,entry.zh);
@@ -469,7 +472,7 @@ function reconcileSides() {
         gender:pokemonGender(entry,saved.gender),
         maxOn,teraOn:stored.teraOn ?? Boolean(stored.teraType && !maxOn),zOn:stored.zOn ?? Boolean(zMoves?.some(Boolean)),
         item:saved.item || '',
-        points:clampInvestment(saved.points,'champions'),evs:clampInvestment(saved.evs,'gen9')};
+        points:clampInvestment(saved.points)};
       if (side.ability!==saved.ability) resetAbilityState(side);
       if (!battleFormOrigin(side)) delete side.formOrigin;
       delete side.mega;
@@ -477,6 +480,8 @@ function reconcileSides() {
       delete side.hitCount;
       const ctx=moveContext();
       const overrides=side.moveOverrides ||= {};
+      const priorKey=(isChampionCalculator()?'champions':'gen'+generation.num)+'/'+ctx;
+      if (!overrides[ctx] && overrides[priorKey]) overrides[ctx]=overrides[priorKey];
       if (!Object.hasOwn(overrides,ctx) || (!Object.keys(overrides[ctx]).length && saved.moves?.length)) {
         const known=new Set(knownSpeciesOptions(moveSetSpecies(side),'pool',calcEntry(moveSetSpecies(side))));
         overrides[ctx]=Object.fromEntries(Array.from({length:moveSlotCount},(_,slot)=>[slot,saved.moves?.[slot] && known.has(saved.moves[slot])?saved.moves[slot]:'']));
@@ -498,8 +503,7 @@ function newSide(id, preset = true) {
   const side={id,...defaultPokemonEffects(id),
     gender:pokemonGender(entry),
     nature:preset ? joint[0]?.nature || natures[0]?.[0] || 'Hardy' : 'Hardy',
-    points:preset && state.rule==='champions' ? {...(joint[0]?.points || spreads[0]?.points || emptyPoints())} : emptyPoints(),
-    evs:preset && state.rule==='gen9'?{...(joint[0]?.points || emptyPoints())}:emptyPoints(),
+    points:preset ? {...(joint[0]?.points || spreads[0]?.points || emptyPoints())} : emptyPoints(),
     moves:[],moveOverrides:{},teraOn:false,maxOn:false,zOn:false,boosts:{},hp:100,condition:''};
   refreshMoves(side,{fillEmpty:true});
   return side;
@@ -587,7 +591,7 @@ function dexName(entry, block=false) {
 }
 
 function hasDexSpeciesStats(id,source,mode) {
-  if (!data?.species?.[id]?.champions || !isBoardSourceAvailable(source,mode)) return false;
+  if (!data?.species?.[id] || !isBoardSourceAvailable(source,mode,dexStatsScope())) return false;
   if (source==='showdown') return Boolean(statsFor('showdown',mode,id));
   if (statsFor('champions',mode,id)) return true;
   const target=championSpecies(id);
@@ -610,7 +614,7 @@ function reconcileStatsContext(target) {
 }
 
 function dexMatchupCells(entry) {
-  const gen=engine.api.Generations.get(entry.champions?0:9);
+  const gen=generationFor(dexScope());
   return typeMatchups(gen,entry.types,engine.speed.getMoveEffectiveness).map(([type,multiplier])=>{
     const marker=multiplier===0?'immune':multiplier>1?'up':multiplier<1?'down':'neutral';
     const indicator=marker==='immune'?'×':marker==='neutral'?'–':'<i></i>'.repeat(multiplier>=4 || multiplier<=0.25?2:1);
@@ -667,7 +671,7 @@ function switchDexForm(targetId) {
 }
 
 function dexDetail() {
-  const entry = data.species[state.dexId];
+  const entry = state.dexStats?scopedSpecies(data,state.dexId,dexStatsScope()):data.species[state.dexId];
   const source = dexFor(entry);
   const pool=state.dexNationalMoves?entry.national?.pool || []:entry.pool;
   const statsAvailable=canOpenDexStats(state.dexId);
@@ -675,7 +679,7 @@ function dexDetail() {
   const nextFormId=dexNextForm();
   const switchHint=nextFormId?`切换形态为${name(data.species[nextFormId])}`:'';
   const formBtn=nextFormId?`<button type="button" data-dex-form-switch="${escape(nextFormId)}" aria-label="${escape(switchHint)}" title="${escape(switchHint)}">切换形态</button>`:'';
-  const head=`<div class="detail-head"><small>#${entry.num}</small><div class="dex-title-row"><h2 class="dex-display-name">${dexName(entry,true)}</h2><div class="dex-title-actions">${formBtn}<button type="button" data-dex-stats ${statsAvailable?'':'disabled'}>${state.dexStats?'图鉴数据':'冠军数据'}</button></div></div><div class="tokens">${types(entry)}${sourceBadge(entry.champions?'champions':'national',entry)}</div></div>`;
+  const head=`<div class="detail-head"><small>#${entry.num}</small><div class="dex-title-row"><h2 class="dex-display-name">${dexName(entry,true)}</h2><div class="dex-title-actions">${formBtn}<button type="button" data-dex-stats ${statsAvailable?'':'disabled'}>${state.dexStats?'图鉴数据':'统计数据'}</button></div></div><div class="tokens">${types(entry)}${sourceBadge(entry.champions?'champions':'national',entry)}</div></div>`;
   if (state.dexStats) return head + `<div id="dex-statistics">${dexStatistics()}</div>`;
   const poolChoice=dexPoolChoice(entry);
   return head+`
@@ -855,18 +859,19 @@ function paintResourceList() {
   }});
 }
 
-function statsRule(source,mode,report) {
-  if (source==='showdown') return cleanFormatLabel(data.formats[mode]);
+function statsRule(source,mode,report,scope) {
+  if (source==='showdown') return cleanFormatLabel(showdownContext(data,scope,mode).format);
   return report?.regulation || '';
 }
 
 function statsContextInfo({source,mode},target) {
-  const report=reportFor(source,mode);
+  const scope=target==='dex'?dexStatsScope():state.board.scope;
+  const report=reportFor(source,mode,scope);
   const detail=source==='champions' && target==='dex'?championStatsEntry(mode,state.dexId):null;
   const updated=detail?.data?.generatedAt || detail?.updated || report?.generatedAt || report?.updated ||
     (source==='showdown' && report && !report.stale?settings.syncTimes.smogon:0);
   const date=updated?syncTime(updated):source==='showdown' && report?.month || '暂无';
-  const rule=statsRule(source,mode,report);
+  const rule=statsRule(source,mode,report,scope);
   const weighting=source==='showdown'?' · 1630 加权档':'';
   const cached=Boolean(report?.stale || (detail && report && !sameChampionReport(detail,report)));
   const lines=[`来源：${statsSources[source]}${weighting}`,`模式：${modes[mode]}${rule?` · ${rule}`:''}`,
@@ -948,7 +953,7 @@ function dexStatistics() {
   if (!stats) return header+(source==='champions' && data.species[state.dexId].champions?showStatsStatus(mode,championId):'<p class="subtle">该宝可梦暂无所选来源的统计数据。</p>');
   const combined=source==='champions' && championId!==state.dexId?`<p class="subtle">沿用${escape(name(data.species[championId]))}的统计。</p>`:'';
   const entry=data.species[state.dexId];
-  const dex=dexFor(entry);
+  const dex=data[dexStatsScope()];
   const sections=[
     statSection('特性',Object.entries(stats.abilityRates || {}).sort((a,b)=>(b[1]??-1)-(a[1]??-1)).map(([id,rate])=>statRow(dexResourceLink('ability',id,term(dex.abilities[id] || data.national.abilities[id],id)),rate,true))),
     ...(source==='champions'?[statSection('性格',sortedRates(stats.natureRates).map(([value,rate])=>statRow(natureStat(value),rate)))]:[]),
@@ -966,18 +971,19 @@ function dexStatistics() {
 }
 
 function renderUsageBoard() {
+  if (!boardAvailable(state.board.scope)) state.board.scope=otherDexScope(state.board.scope);
   reconcileStatsContext('board');
   const {source,mode}=state.board;
   const report=reportFor(source,mode);
   const rankings=source==='champions'?report?.rankings:Object.entries(report?.data || {}).filter(([,row])=>visibleRate(row.usage*100))
     .sort(([,a],[,b])=>b.usage-a.usage).map(([id,row],i)=>({id,rank:i+1,rate:row.usage*100}));
   const rows=rankings?.map(({id,rank,rate,name:english})=>{
-    const mon=data.species[id];
+    const mon=scopedSpecies(data,id,state.board.scope);
     const contents=`<small class="stat-rank">${rank}</small><span class="picker-name">${mon?dexName(mon):scrollText(english || id)}</span>${typeColumn(mon)}${showRate(rate)}`;
     return mon?`<button type="button" class="usage-board-row" data-open-stats="${escape(id)}">${contents}</button>`:`<div class="usage-board-row">${contents}</div>`;
   }).join('');
   const empty=source==='champions'?showStatsStatus(mode,'ranking'):report?'<p class="subtle">暂无符合使用率条件的宝可梦。</p>':'<p class="subtle">暂无所选规则的 Smogon 报告。</p>';
-  app.innerHTML=`<section class="panel usage-board"><h2>冠军使用率榜</h2>${championStatsControls('board')}${rows || empty}</section>`;
+  app.innerHTML=`<section class="panel usage-board"><div class="usage-heading"><h2>使用率榜</h2>${calcChoiceButton('board-stats','scope')}</div>${championStatsControls('board')}${rows || empty}</section>`;
   mountList(app.querySelector('.usage-board'));
 }
 
@@ -1024,7 +1030,7 @@ function renderSettings() {
       </div></section>
     <section class="panel settings-panel"><h2>伤害计算器</h2>
       <label class="setting-row"><span>隐藏无直接伤害的招式结果</span><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}></label></section>
-    <section class="panel settings-panel settings-speed-panel"><h2>冠军速度线</h2>
+    <section class="panel settings-panel settings-speed-panel"><h2>速度线</h2>
       <div class="setting-with-hint">
         <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
         <small id="speed-top-hint">在速度线选择「前 X」时，按所选图鉴、数据来源和对战类型的使用率排名筛选。手动添加的宝可梦不受限制。</small>
@@ -1057,8 +1063,7 @@ const syncTime = stamp => {
 function smogonUpdateLines(snapshot) {
   const groups=[
     ['冠军','冠军','formats','usage'],
-    ['冠军','全国','championNationalFormats','championNationalUsage'],
-    ['Gen9','全国','nationalFormats','nationalUsage'],
+    ['Gen'+engine.mainline,'全国','nationalFormats','nationalUsage'],
   ];
   return groups.flatMap(([rule,scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
     const slot=evaluateSmogonSlot(snapshot,formats,reports,mode);
@@ -1256,8 +1261,8 @@ function pokemon(i) {
   const max=dynamaxMode(side,entry);
   const args = {overrides:{name:entry.name, types:entry.types, baseStats:entry.baseStats, weightkg:entry.weightkg,
     abilities:{0:dex.abilities[entry.abilities[0]]?.name}, baseSpecies:data.species[entry.base]?.name},
-    level:validLevel(side.level), nature:side.nature, gender:pokemonGender(entry,side.gender), ability, ...pokemonAbilityState(side),
-    item:calcItem(side.item)?.name, evs:investment(side), ivs:generation.num===0?undefined:Object.fromEntries(axes.map(axis=>[axis,validIV(side.ivs?.[axis])])),
+    nature:side.nature, gender:pokemonGender(entry,side.gender), ability, ...pokemonAbilityState(side),
+    item:calcItem(side.item)?.name, points:side.points,
     isDynamaxed:max || undefined,
     teraType:activeTeraType(side,entry), boosts:Object.fromEntries(axes.slice(1).map(axis=>[axis,battleStage(side,axis)])), status:statusValue(side),
     ...counterValues(side,'Pokemon')};
@@ -1265,15 +1270,12 @@ function pokemon(i) {
   return createCalculatorPokemon(engine.api, generation, entry.name, {...args, curHP:Math.max(1, Math.round(full.maxHP(true) * side.hp / 100))});
 }
 
-function investment(side) {return generation.num===0?side.points:side.evs ||= emptyPoints();}
-const maxPoint = () => calculatorInvestmentLimits(state.rule).perStat;
-const pointBudget = () => calculatorInvestmentLimits(state.rule).total;
-function calculatorInvestmentLimits(rule) {
-  const defaults=investmentLimits(data,rule);
-  return rule==='gen9'?{perStat:engine.options[9].bounds.evs[1],total:showdownOptions()?.evTotal ?? defaults.total}:defaults;
-}
-function clampInvestment(points,rule) {
-  const limits=calculatorInvestmentLimits(rule);
+const investment=side=>side.points;
+const calculatorInvestmentLimits=()=>investmentLimits(data,'champions');
+const maxPoint = () => calculatorInvestmentLimits().perStat;
+const pointBudget = () => calculatorInvestmentLimits().total;
+function clampInvestment(points) {
+  const limits=calculatorInvestmentLimits();
   let remaining=limits.total;
   return Object.fromEntries(axes.map(axis=>{
     const value=Math.min(limits.perStat,remaining,Math.max(0,Math.trunc(Number(points?.[axis])||0)));
@@ -1286,21 +1288,6 @@ function setInvestment(side,axis,value) {
   const limit=Math.min(maxPoint(),Math.max(0,pointBudget()-total(points)+(points[axis] || 0)));
   points[axis]=Math.min(limit,Math.max(0,Math.trunc(Number(value)||0)));
   return points[axis];
-}
-
-function setIV(side,axis,value) {
-  return (side.ivs ||= {})[axis]=validIV(value);
-}
-
-function validIV(value) {
-  const [min,max]=engine.options[generation.num].bounds.ivs;
-  return Math.min(max,Math.max(min,value===undefined?max:Math.trunc(Number(value)||0)));
-}
-
-function validLevel(value) {
-  const [min,max]=engine.options[generation.num].bounds.level;
-  const number=value==null || value===''?50:Number(value);
-  return Math.min(max,Math.max(1,min,Number.isFinite(number)?Math.trunc(number):50));
 }
 
 function resetAbilityState(side) {
@@ -1350,7 +1337,7 @@ function megaFormId(side) {
 
 function activeForm(side) { return calcEntry(side.id); }
 
-const battleFormScope = id => state.rule==='champions' && data.species[id]?.champions?'champions':'national';
+const battleFormScope = id => isChampionCalculator() && data.species[id]?.champions?'champions':'national';
 
 function battleFormOrigin(side) {
   const origin=side.formOrigin;
@@ -1404,7 +1391,7 @@ function championItem(id) {
 }
 
 function calcItem(id) {
-  const localized=resourceCatalog(data,'champions').items[id] || data.national.items[id];
+  const localized=resourceCatalog(data,state.scope).items[id] || data.national.items[id];
   if (teamMemberEditor) return localized;
   const item=generation.items.get(id);
   return item?{...localized,...item}:undefined;
@@ -1419,7 +1406,7 @@ function availablePokemonAbilities(id,entry=calcEntry(id)) {
 }
 
 const maxNames={max:'极巨化',gmax:'超极巨化'};
-const canUseMax=entry=>generation.num===9 && !entry.mega && !showdownOptions()?.cannotDynamax?.includes(statsId(entry.name));
+const canUseMax=entry=>!isChampionCalculator() && !entry.mega && !showdownOptions()?.cannotDynamax?.includes(statsId(entry.name));
 
 function gigantamaxMove(entry) {
   const name=generation.species.get(statsId(entry.name))?.canGigantamax;
@@ -1438,7 +1425,7 @@ function dynamaxMode(side,entry) {
 }
 
 function configuredTeraType(side,entry) {
-  if (generation.num!==9) return '';
+  if (isChampionCalculator()) return '';
   const type=showdownOptions()?.teraTypes?.[statsId(entry.name)] || side.teraType;
   return type && type!=='???' && generation.types.get(statsId(type))?type:'';
 }
@@ -1464,7 +1451,7 @@ function configuredMove(side,entry,slot) {
     try {active=make({useMax,overrideMove:useMax==='gmax'?gigantamaxMove(entry):undefined});}
     catch { /* A release may be missing the converted move. */ }
   }
-  const crystal=generation.num===9 && data.legacyMechanics?.crystals?.[side.item];
+  const crystal=!isChampionCalculator() && data.legacyMechanics?.crystals?.[side.item];
   if (item && base.zMove?.basePower && crystal &&
     (crystal.type===base.type || crystal.from===base.name && (!crystal.users?.length || crystal.users.includes(entry.name)))) {
     try {
@@ -1538,7 +1525,7 @@ function calculationResourceScope(table,id) {
 
 function configurationEffectBadge(table,id) {
   const scope=calculationResourceScope(table,id);
-  return scope==='unsupported'?badge('无效',`当前 ${calcChoices.rule[state.rule]} 引擎无法计算此${table==='items'?'道具':'特性'}`,'warn'):sourceBadge(scope);
+  return scope==='unsupported'?badge('无效',`当前 ${isChampionCalculator()?'冠军':'Gen'+generation.num} 引擎无法计算此${table==='items'?'道具':'特性'}`,'warn'):sourceBadge(scope);
 }
 
 function configurationAbility(entry,id) {
@@ -1637,6 +1624,8 @@ function moveHitCount(side,id,[min,max]) {
 function calcChoice(group,key,i,slot) {
   const side=state.sides[i];
   if (group==='dex-stats' || group==='board-stats') {
+    if (key==='scope') return {label:calcChoiceLabels.scope,value:state.board.scope,choices:Object.entries(calcChoices.scope),
+      disabled:!boardAvailable(otherDexScope(state.board.scope)),apply:value=>{state.board.scope=value;}};
     const isDex=group==='dex-stats';
     const context=isDex?state.dexContext:state.board;
     const valid=(source,mode)=>isDex?hasDexSpeciesStats(state.dexId,source,mode):isBoardSourceAvailable(source,mode);
@@ -1659,24 +1648,16 @@ function calcChoice(group,key,i,slot) {
     if (key==='preferredStats') {
       const available=availableCalcStatSources();
       return {label:calcChoiceLabels.preferredStats,value:effectivePreferredStats(),
-        choices:Object.entries(calcChoices.preferredStats),disabled:available.length<=1,
+        choices:available.length?Object.entries(calcChoices.preferredStats):[[effectivePreferredStats(),'无可用数据']],disabled:available.length<=1,
         apply:value=>{if (available.includes(value)) state.preferredStats=value;}};
     }
-    return {label:calcChoiceLabels[key],value:state[key],choices:Object.entries(calcChoices[key]),apply:value=>{
-      const previousContext=moveContext();
-      state[key]=value;
-      refreshEngineContext();
-      if (key==='scope') state.sides.forEach(side=>refreshMoves(side,{retain:true}));
-      else {
-        if (key==='rule') for (const side of state.sides) {
-          const overrides=side.moveOverrides;
-          if (overrides && !Object.hasOwn(overrides,moveContext()) && Object.hasOwn(overrides,previousContext)) {
-            overrides[moveContext()]={...overrides[previousContext]};
-          }
-        }
+    return {label:calcChoiceLabels[key],value:state[key],choices:Object.entries(calcChoices[key]),
+      disabled:key==='scope' && Boolean(loadedScope('calc')),apply:value=>{
+        if (key==='scope') return setCalcScope(value);
+        state[key]=value;
+        refreshEngineContext();
         reconcileSides();
-      }
-    }};
+      }};
   }
   if (group==='side-field' || group==='global-field') {
     const perSide=group==='side-field';
@@ -1902,7 +1883,7 @@ function openEffectPicker(target,title) {
 }
 
 function configurationBadge(side, entry=activeForm(side)) {
-  const supported=teamMemberEditor?championTeam(data,[side]):championConfiguration(data,side,moveSetSpecies(side));
+  const supported=isChampionCalculator() && championConfiguration(data,side,moveSetSpecies(side));
   return sourceBadge(supported?'champions':'national',entry);
 }
 
@@ -1915,12 +1896,11 @@ function pokemonSettingsPanel(i) {
   const entry = activeForm(side);
   const points = investment(side);
   const options = pokemonSettingsOptions({
-    rule: state.rule,
+    scope:state.scope,
     isTeamEditor: Boolean(teamMemberEditor),
     showMax: canUseMax(entry),
     hasBoostStages: engine.controls[generation.num].boostStages.length > 0,
   });
-  const [minLevel,maxLevel]=engine.options[generation.num].bounds.level;
   const natureMods=natureModifiers(data.natures[statsId(side.nature)],true);
   const locked=lockedGender(entry);
   const gender=pokemonGender(entry,side.gender);
@@ -1928,7 +1908,7 @@ function pokemonSettingsPanel(i) {
   const genderBadge=locked?`<span class="gender-icon gender-${gender}" role="img" aria-label="${genderLabel}" title="${genderLabel}">${genderContent}</span>`:
     `<button type="button" class="gender-icon gender-${gender}" data-gender-side="${i}" aria-label="${genderLabel}，点击切换性别" title="${genderLabel}，点击切换性别">${genderContent}</button>`;
   const weight=Number.isFinite(entry.weightkg) && entry.weightkg>0?`${entry.weightkg} kg`:'—';
-  const legalityBadge=!options.showIVs && entry.champions && !entry.legal[state.mode]?badge('禁用','当前排位规则不可用','warn'):'';
+  const legalityBadge=isChampionCalculator() && entry.champions && !entry.legal[state.mode]?badge('禁用','当前排位规则不可用','warn'):'';
   const effectKeys=['ability','item','nature',...(options.showCondition?['condition']:[])];
   const effects=effectKeys.map(key=>{
     const table=key==='item'?'items':key==='ability'?'abilities':null;
@@ -1937,19 +1917,17 @@ function pokemonSettingsPanel(i) {
   });
   if (options.showTera) effects.push(calcChoiceButton('mechanic','teraType',{i}));
   if (options.showMax) effects.push(calcChoiceButton('mechanic','maxMode',{i}));
-  const scope=`<button type="button" data-pokemon-scope aria-label="切换图鉴范围，当前${sourceLabels[state.scope]}图鉴">${sourceLabels[state.scope]}图鉴</button>`;
+  const scope=`<button type="button" data-pokemon-scope ${loadedScope('calc')?'disabled':''} aria-label="切换图鉴范围，当前${sourceLabels[state.scope]}图鉴">${sourceLabels[state.scope]}图鉴</button>`;
   const statTable=renderStatControls({
     slot:i,axes,labels,baseStats:entry.baseStats,points,
-    ivs:axis=>validIV(side.ivs?.[axis]),
-    ivBounds:engine.options[generation.num].bounds.ivs,
     maxPoint:maxPoint(),pointLabel:options.pointLabel,
-    showBaseStats:options.showBaseStats,showIVs:options.showIVs,showStages:options.showStages,
+    showBaseStats:options.showBaseStats,showStages:options.showStages,
     statModifier:axis=>statModifier(side,axis),
     stageLabel:axis=>stageLabel(battleStage(side,axis)),
   });
   const recState=resolveSideRecommendations(side);
   return renderPokemonSettings({slot:i,name:escape(name(entry)),nameHtml:scrollText(name(entry),'','strong'),gender:genderBadge,scope,types:types(entry),weight,
-    source:configurationBadge(side,entry),warning:legalityBadge,level:{min:Math.max(1,minLevel),max:maxLevel,value:validLevel(side.level)},
+    source:configurationBadge(side,entry),warning:legalityBadge,
     effects:effects.join(''),
     hp:options.showHP?`<label class="hp">剩余 HP <input data-side="${i}" data-key="hp" type="range" min="1" max="100" value="${side.hp}"><output id="hp-${i}">${side.hp}%</output></label>`:'',
     recommendations:{open:!collapsedPresets().has(i),disabled:recState.disabled,content:pokemonRecommendationsContent(side,i,recState),
@@ -1966,8 +1944,8 @@ function statModifier(side,axis) {
   return nature?.plus===axis?'nature-up':nature?.minus===axis?'nature-down':'';
 }
 
-function calcPresets(stats, convertChampion=false) {
-  return pokemonPresets(stats,{limits:calculatorInvestmentLimits(state.rule),visibleRate,sortedRates,convertChampion});
+function calcPresets(stats) {
+  return pokemonPresets(stats,{limits:calculatorInvestmentLimits(),visibleRate,sortedRates});
 }
 
 function resolveSideRecommendations(side) {
@@ -1978,7 +1956,7 @@ function resolveSideRecommendations(side) {
   let fallbackPreset={natures:[],spreads:[],joint:[]};
   for (const source of orderedSources) {
     if (!available.includes(source)) continue;
-    const preset=calcPresets(statsForCalcSource(side,source),state.rule==='gen9' && source==='champions');
+    const preset=calcPresets(statsForCalcSource(side,source));
     if (hasPokemonPresets(preset)) withPresets.push([source,preset]);
     else if (!withPresets.length) fallbackPreset=preset;
   }
@@ -1999,7 +1977,7 @@ const selectedPokemonPresets = side => resolveSideRecommendations(side).preset;
 
 function pokemonRecommendationsContent(side,i,resolved=resolveSideRecommendations(side)) {
   return renderPokemonRecommendations({slot:i,source:resolved.source,preset:resolved.preset,
-    nature:side.nature,points:investment(side),pointLabel:state.rule==='gen9'?'努力值':'能力点数',
+    nature:side.nature,points:investment(side),pointLabel:'能力点数',
     natureLabel:nature=>escape(natureName(nature)),pointsGrid,showRate,
     loading:resolved.loading});
 }
@@ -2132,26 +2110,16 @@ function updateCalcTeamSelection() {
 function loadTeamMemberIntoCalc(member,target) {
   const entry=data?.species?.[member?.id];
   if (!entry) {teamNotice('图鉴中暂未找到该宝可梦',true);return;}
-  if (!allowedCalcForm(entry) && state.scope==='champions') {
-    state.scope='national';
-    refreshEngineContext();
-  }
   if (!allowedCalcForm(entry)) {teamNotice('当前规则暂不支持该宝可梦形态',true);return;}
   const abilities=availablePokemonAbilities(member.id);
-  const points=clampInvestment(member.points || emptyPoints(),'champions');
-  const gen9PerStat=calculatorInvestmentLimits('gen9').perStat;
-  const convertedEvs=Object.fromEntries(axes.map(axis=>[axis,Math.min(gen9PerStat,statPointsToEVs(points[axis] || 0))]));
-  const evs=clampInvestment(member.evs || convertedEvs,'gen9');
+  const points=clampInvestment(member.points);
   const side={
     id:member.id,
     ability:member.ability || abilities[0] || entry.abilities[0] || '',
     item:member.item || '',
     gender:pokemonGender(entry,member.gender),
     nature:member.nature || 'Hardy',
-    level:validLevel(member.level ?? 50),
     points,
-    evs,
-    ...(member.ivs?{ivs:Object.fromEntries(axes.map(axis=>[axis,validIV(member.ivs[axis])]))}:{}),
     ...(member.teraType?{teraType:member.teraType}:{}),
     ...(member.formOrigin?{formOrigin:structuredClone(member.formOrigin)}:{}),
     moves:[...(member.moves || [])],
@@ -2169,12 +2137,13 @@ function loadTeamMemberIntoCalc(member,target) {
 function renderCalc() {
   if (teamMemberEditor) {renderEditor();renderResults();return;}
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.calc);
+  if (loadedTeam) setCalcScope(teamScope(data,loadedTeam));
   if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
   const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
-  const format=effectivePreferredStats()==='showdown'?calcShowdownContext().format:state.rule==='champions'?data.formats[state.mode]:null;
+  const format=effectivePreferredStats()==='showdown'?calcShowdownContext().format:isChampionCalculator()?data.formats[state.mode]:null;
   app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
-    <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(format?.name?format.name+' · ':'')}Smogon ${escape(engine.version)}</small></footer>`;
+    <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(format?.name?format.name+' · ':'')}${isChampionCalculator()?'冠军规则':'全国模拟 · Gen'+generation.num} · Lv.50 · Smogon ${escape(engine.version)}</small></footer>`;
   if (editor.open) renderEditor();
   renderResults(moves);
 }
@@ -2285,7 +2254,7 @@ function renderResults(moves) {
   moves ||= state.sides.map(resultMoveOptions);
   const sides = state.sides;
   document.querySelectorAll('[data-editor="environment"] strong').forEach(summary=>{summary.textContent=environmentSummary();});
-  try {localStorage.setItem('vgc-calculator',JSON.stringify({rule:state.rule,scope:state.scope,mode:state.mode,preferredStats:state.preferredStats,critical:state.critical,sides,field:state.field}));} catch { /* Calculation is still available. */ }
+  try {localStorage.setItem('vgc-calculator',JSON.stringify({scope:state.scope,mode:state.mode,preferredStats:state.preferredStats,critical:state.critical,sides,field:state.field}));} catch { /* Calculation is still available. */ }
   sides.forEach((side,i) => {
     const pointCount = document.querySelector(`#total-${i}`);
     const hp = document.querySelector(`#hp-${i}`);
@@ -2317,7 +2286,7 @@ function renderResults(moves) {
   }).join('');
   const results=unsupported.length?'':moves[0].map((move,j)=>resultRow(mons[0],mons[1],j,move)).join('');
   const resultContent=unsupported.length
-    ? `<p class="subtle">当前引擎暂不支持 ${escape(unsupported.join('、'))}，请更换配置或切换规则引擎。</p>`
+    ? `<p class="subtle">当前引擎暂不支持 ${escape(unsupported.join('、'))}，请更换配置。</p>`
     : results?`<ul class="results">${results}</ul>`:'<p class="subtle">当前招式均无直接伤害。</p>';
   target.innerHTML = `<div class="results-head"><h2>伤害结果</h2><div class="results-actions"><label class="toggle" title="关闭时按招式和特性自动判定"><input id="critical-switch" type="checkbox" ${state.critical?'checked':''}>击中要害</label><button data-swap>交换双方</button></div></div>${participants}${resultContent}`;
   updateResultNames();
@@ -2397,6 +2366,9 @@ function updateSpeedStatsDialog(source,mode) {
 }
 
 function renderSpeed() {
+  const bound=loadedScope('speed');
+  if (bound) speedState.scope=bound;
+  speedPickerScope=speedState.scope;
   currentSpeedStats=speedStats(data,championCache,speedState.scope,speedState.mode,speedState.source);
   const {source,scope,mode,hasTierUsage}=currentSpeedStats;
   if (speedStatsDialog.open) updateSpeedStatsDialog(statsDraft?.source,statsDraft?.mode);
@@ -2404,6 +2376,9 @@ function renderSpeed() {
   const chip = (action,key,label,pressed,disabled=false) => `<button type="button" data-speed-${action}="${escape(key)}" aria-pressed="${!disabled && pressed}" ${disabled?'disabled':''}>${escape(label)}</button>`;
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
   if (!loadedTeam) headerTeamState.loaded.speed='';
+  for (const [key,row] of Object.entries(speedState.imports)) {
+    if (!row?.scope || key.startsWith('team:') && (!loadedTeam || !key.startsWith('team:'+loadedTeam.id+':') || row.updated!==loadedTeam.updated)) delete speedState.imports[key];
+  }
   const catalog=speedEffectCatalog(data,scope==='national');
   const modifierButtons=Object.entries(speedModifierOptions(catalog)).map(([key,{label}])=>
     label?chip('modifier',key,label,speedState.modifiers.has(key)):'').join('');
@@ -2421,7 +2396,7 @@ function renderSpeed() {
   }).join('');
   app.innerHTML=`<section class="panel speed-controls">
     <div class="speed-selectors">
-      <div><h3>图鉴范围</h3><button type="button" data-speed-scope aria-label="切换图鉴范围，当前${sourceLabels[scope]}">${sourceLabels[scope]}</button></div>
+      <div><h3>图鉴范围</h3><button type="button" data-speed-scope ${bound?'disabled':''} aria-label="切换图鉴范围，当前${sourceLabels[scope]}">${sourceLabels[scope]}</button></div>
       <div><h3>使用率</h3><button type="button" data-speed-usage aria-label="切换使用率，当前${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button></div>
       <div><h3>统计数据</h3><button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}${source?' ▾':''}</button></div>
     </div>
@@ -2430,7 +2405,7 @@ function renderSpeed() {
       <button type="button" data-speed-ranges aria-label="设置自适应速度范围" aria-haspopup="dialog" aria-controls="speed-range-dialog">${speedGear}</button></div>
       <div class="speed-tier-options">${tiers}</div></div>
     <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips speed-modifier-options">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button type="button" data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
-    </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button type="button" data-picker="speed">添加宝可梦</button><button type="button" data-speed-clear>清空宝可梦</button><button type="button" data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
+    </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button type="button" data-picker="speed">添加宝可梦</button><button type="button" data-speed-clear>清空宝可梦</button><button type="button" data-speed-import ${bound && bound!==state.scope?'disabled':''}>计算器导入</button></div><div id="speed-added"></div></section>
     <section class="panel speed-report"><div class="speed-list-header"><label class="toggle"><input id="speed-only-added" type="checkbox" ${speedState.onlyAdded?'checked':''}>仅显示添加宝可梦</label><button type="button" data-speed-sort><span aria-hidden="true">${speedState.ascending?'↑':'↓'}</span> ${speedState.ascending?'升序':'降序'}</button></div><div id="speed-results"></div>
     <div id="speed-rail" role="slider" tabindex="0" aria-label="按速度定位" aria-orientation="vertical" hidden><span class="speed-rail-track"></span><span class="speed-rail-thumb"></span><span class="speed-rail-tip" aria-hidden="true"></span></div></section>`;
   renderSpeedList();
@@ -2550,10 +2525,12 @@ function addSpeedSpecies(id,scope='champions') {
 }
 
 function importSpeedSides() {
+  if (loadedScope('speed') && loadedScope('speed')!==state.scope) return;
   if (state.sides.some(side=>unsupportedBattleEffects(side).length)) {
-    teamNotice('当前冠军引擎暂不支持所选道具或特性，无法导入速度',true);
+    teamNotice('当前引擎暂不支持所选道具或特性，无法导入速度',true);
     return;
   }
+  speedState.scope=state.scope;
   const mons=state.sides.map((_,i)=>pokemon(i));
   state.sides.forEach((side,i)=>{
     const entry=activeForm(side);
@@ -2561,7 +2538,7 @@ function importSpeedSides() {
     const field=speedField(mons,i);
     const config={points:side.points.spe || 0,percent,nature:side.nature};
     const role=i?'opponent':'own';
-    speedState.imports[role]={id:side.id,...speedConfiguration(mons[i],field,config,entry.baseStats.spe)};
+    speedState.imports[role]={scope:state.scope,id:side.id,...speedConfiguration(mons[i],field,config,entry.baseStats.spe)};
     addSpeedSpecies(side.id,state.scope);
   });
 }
@@ -2574,28 +2551,33 @@ function toggleSpeedTeamMember(team,slot) {
     return;
   }
   const member=team?.members?.[slot];
-  const entry=member && data.species[member.id];
-  if (!entry) return;
-  const gen=engine.api.Generations.get(0);
-  const dex=calcDex(entry);
-  const ability=dex.abilities[member.ability]?.name || gen.abilities.get(member.ability)?.name;
+  const scope=teamScope(data,team);
+  const entry=member && scopedSpecies(data,member.id,scope);
+  if (!entry || scope!==speedState.scope) return;
+  const gen=generationFor(scope);
+  const dex=data[scope];
+  const ability=gen.abilities.get(member.ability)?.name;
+  const item=gen.items.get(member.item)?.name;
+  if (member.ability && !ability || member.item && !item) {
+    teamNotice('当前引擎暂不支持该成员的特性或道具，无法导入速度',true);
+    return;
+  }
   const mon=createCalculatorPokemon(engine.api,gen,entry.name,{
     overrides:{
       name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg,
       abilities:{0:dex.abilities[entry.abilities[0]]?.name},baseSpecies:data.species[entry.base]?.name,
     },
-    level:validLevel(member.level ?? 50),
     nature:member.nature || 'Hardy',
     gender:pokemonGender(entry,member.gender),
     ability,
-    item:calcItem(member.item)?.name,
-    evs:member.points || emptyPoints(),
+    item,
+    points:member.points || emptyPoints(),
   });
   const field=new engine.api.Field();
   engine.speed.checkAirLock(mon,field);
   const percent=speedNaturePercent(gen,member.nature);
   const config={points:member.points?.spe || 0,percent,nature:member.nature || 'Hardy'};
-  speedState.imports[key]={id:member.id,role:'team',...speedConfiguration(mon,field,config,entry.baseStats.spe)};
+  speedState.imports[key]={id:member.id,scope,updated:team.updated,role:'team',...speedConfiguration(mon,field,config,entry.baseStats.spe)};
   renderSpeedList();
 }
 
@@ -2644,11 +2626,12 @@ function speedConfigChip(label,{config,factors,stage}) {
 function renderSpeedList(focusKey) {
   const target=document.querySelector('#speed-results');
   if (!target) return;
-  const added=[...speedState.added].filter(id=>data.species[id]);
+  const added=[...speedState.added].filter(id=>allowedCalcForm(data.species[id],speedState.scope));
   const importRole=(key,row)=>Object.hasOwn(speedRoles,key)?key:(row?.role==='team' || key.startsWith('team:'))?'team':'';
   const imports=Object.entries(speedState.imports)
     .map(([key,row])=>[key,importRole(key,row),row])
-    .filter(([,role,row])=>role && data.species[row?.id])
+    .filter(([key,role,row])=>role && data.species[row?.id] && row.scope===speedState.scope &&
+      (role!=='team' || key.startsWith(`team:${headerTeamState.loaded.speed}:`)))
     .sort(([,a],[,b])=>speedRoleOrder[a]-speedRoleOrder[b]);
   const rows=speedGroups(data,{...speedState,selected:new Set(added),stats:currentSpeedStats,top:settings.speedTop,minUsage:settings.speedMinUsage[currentSpeedStats.source]});
   const byValue=new Map(rows.map(row=>[row.value,row]));
@@ -2657,7 +2640,7 @@ function renderSpeedList(focusKey) {
     if (!byValue.has(value)) byValue.set(value,{value,forms:[]});
     const {forms}=byValue.get(value);
     let form=forms.find(row=>row.id===id);
-    if (!form) {form={id,entry:data.species[id],configs:[]};forms.push(form);}
+    if (!form) {form={id,entry:scopedSpecies(data,id,speedState.scope),configs:[]};forms.push(form);}
     const signature=speedSignature(imported);
     const matching=form.configs.find(row=>speedSignature(row)===signature);
     if (matching) {
@@ -2712,11 +2695,10 @@ function renderSpeedList(focusKey) {
   }
 }
 
-function teamStats(member) {
-  const entry=data.species[member.id];
-  const gen=engine.api.Generations.get(0);
-  return createCalculatorPokemon(engine.api,gen,entry.name,{level:member.level || 50,nature:member.nature,evs:member.points,
-    overrides:{baseStats:entry.baseStats,types:entry.types,weightkg:entry.weightkg}}).rawStats;
+function teamStats(member,scope=state.scope) {
+  const entry=scopedSpecies(data,member.id,scope);
+  return createCalculatorPokemon(engine.api,generationFor(scope),entry.name,{nature:member.nature,points:member.points,
+    overrides:{name:entry.name,baseStats:entry.baseStats,types:entry.types,weightkg:entry.weightkg}}).rawStats;
 }
 
 let toastTimer;
@@ -2730,9 +2712,9 @@ function teamNotice(message,error=false) {
   toastTimer=setTimeout(()=>{toast.hidePopover?.();toast.hidden=true;},4200);
 }
 
-function openTeamMember(member,save) {
-  teamMemberEditor={previous:state,tab:editorTab,save,snapshot:data};
-  state={...state,rule:'champions',scope:'champions',mode:'doubles',preferredStats:'champions',sides:member?[structuredClone(member)]:[],
+function openTeamMember(member,scope,save) {
+  teamMemberEditor={previous:state,tab:editorTab,save,snapshot:data,lockedScope:scope==='national'?scope:null};
+  state={...state,scope,mode:'doubles',preferredStats:'champions',sides:member?[structuredClone(member)]:[],
     field:{weather:'',terrain:'',isGravity:false,sides:[{},{}]}};
   editorTab='0';
   document.querySelector('#calc-editor-title').textContent='编辑宝可梦';
@@ -2803,7 +2785,7 @@ function renderHeaderTeamBar() {
 
 const teamCoverageSort=document.querySelector('#team-coverage-sort');
 const teamPage=createTeamPage({root:app,dialog:teamWorkflow,sortDialog:teamCoverageSort,data:()=>data,
-  calcEngine:()=>({calcApi:engine.api,moveEffectiveness:engine.speed.getMoveEffectiveness}),
+  calcEngine:()=>({generationFor,calcApi:engine.api,moveEffectiveness:engine.speed.getMoveEffectiveness}),
   championCache:()=>championCache,typeLabel:type=>typeNames[type] || type,
   escape,name,term,types,badge:sourceBadge,
   stats:teamStats,gender:(member,entry)=>{
@@ -2960,6 +2942,7 @@ function speciesRows(query, target, scope=dexScope()) {
 
 function pickerList(query) {
   const results=document.querySelector('#picker-results');
+  pickerScopeToggle.disabled=Boolean(typeof pickerTarget==='number'?loadedScope('calc'):pickerTarget==='speed' && loadedScope('speed'));
   pickerScopeToggle.textContent=calcChoices.scope[pickerScope];
   pickerScopeToggle.setAttribute('aria-label',scopeToggleLabel(pickerScope));
   results.innerHTML=speciesRows(query,pickerTarget,pickerScope);
@@ -2994,6 +2977,7 @@ function selectDex(id) {
     collapsedStats.clear();
     moveSort['dex-stat-moves']={key:'',order:0};
   }
+  delete state.dexContext.scope;
   state.dexId = id;
   rememberDexSpecies(id);
   state.dexQuery = '';
@@ -3110,7 +3094,7 @@ function requestVisibleStats() {
   if (!data) return;
   const page=state.page;
   const context=page==='usage'?state.board:page==='dex' && state.dexStats?state.dexContext:null;
-  if (context?.source!=='champions') return;
+  if (context?.source!=='champions' || (page==='dex'?dexStatsScope():context.scope)==='national') return;
   const {mode}=context;
   const ids=(page==='dex'?[state.dexId].filter(id=>data.species[id].champions):[]).map(championSpecies);
   const ranking=loadChampion(mode,'ranking',true).catch(()=>{});
@@ -3246,18 +3230,14 @@ document.addEventListener('click', event => {
   }
   if (d.teamSaveMember!==undefined && teamMemberEditor && state.sides[0]) {
     const draft=state.sides[0];
-    const {id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin}=draft;
-    const notice=teamMemberEditor.save({id,ability,item,nature,gender,level,points,moves,evs,ivs,teraType,extras,formOrigin});
+    const {id,ability,item,nature,gender,level,points,moves,teraType,extras,formOrigin}=draft;
+    const notice=teamMemberEditor.save({id,ability,item,nature,gender,level,points,moves,teraType,extras,formOrigin},state.scope);
     if (notice!==false) {editor.close();if (typeof notice==='string' && notice) teamNotice(notice);}
     return;
   }
   if (state.page==='teams' && app.contains(button) && teamPage.click(button)) return;
   if (d.pokemonScope!==undefined) {
-    state.scope=otherDexScope(state.scope);
-    if (!teamMemberEditor) {
-      refreshEngineContext();
-      state.sides.forEach(side=>refreshMoves(side,{retain:true}));
-    }
+    setCalcScope(otherDexScope(state.scope));
     renderCalc();
     editorContent.querySelector('[data-pokemon-scope]')?.focus({preventScroll:true});
     return;
@@ -3328,6 +3308,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (d.dexNational!==undefined) {
+    delete state.dexContext.scope;
     settings.showNational = !settings.showNational;
     applySettings();
     return;
@@ -3395,6 +3376,7 @@ document.addEventListener('click', event => {
   }
   if (d.dexStats!==undefined) {
     if (!state.dexStats) pushNavHistory();
+    delete state.dexContext.scope;
     state.dexStats=!state.dexStats;
     document.querySelector('#dex-detail').innerHTML=dexDetail();
     document.querySelector('[data-dex-stats]').focus({preventScroll:true});
@@ -3520,6 +3502,7 @@ document.addEventListener('click', event => {
     openPokemonPicker(d.picker==='speed'?'speed':Number(d.picker));
   }
   if (d.pickerScope!==undefined) {
+    if (pickerScopeToggle.disabled) return;
     pickerScope=otherDexScope(pickerScope);
     if (pickerTarget==='speed') speedPickerScope=pickerScope;
     pickerList(pickerSearch.value);
@@ -3527,7 +3510,7 @@ document.addEventListener('click', event => {
   }
   if (d.picked) {
     if (pickerTarget==='search') {picker.close();teamSearch.select(d.picked);return;}
-    if (pickerTarget==='speed') {picker.close();addSpeedSpecies(d.picked,pickerScope);renderSpeedList();return;}
+    if (pickerTarget==='speed') {picker.close();speedState.scope=pickerScope;addSpeedSpecies(d.picked,pickerScope);renderSpeed();return;}
     if (pickerTarget==='defaultDex') {
       settings.defaultDexMode='fixed';
       settings.defaultDexId=d.picked;
@@ -3537,17 +3520,13 @@ document.addEventListener('click', event => {
       document.querySelector('[data-pick-default-dex]')?.focus({preventScroll:true});
       return;
     }
-    if (!teamMemberEditor && pickerScope!==state.scope && !allowedCalcForm(data.species[d.picked])) {
-      state.scope=pickerScope;
-      refreshEngineContext();
-      state.sides.forEach(side=>refreshMoves(side,{retain:true}));
-    }
+    setCalcScope(pickerScope);
+    if (state.scope!==pickerScope) return;
     if (teamMemberEditor) {
-      state.scope=pickerScope;
       const member=state.sides[pickerTarget];
-      const forms=member && data.battleForms?.[data.species[member.id].champions?'champions':'national']?.[member.id];
+      const forms=member && data.battleForms?.[state.scope]?.[member.id];
       const reuseOrigin=Boolean(forms?.includes(d.picked));
-      state.sides[pickerTarget]=reuseOrigin?startingTeamMember(data,{...member,formOrigin:{id:d.picked}}).member:
+      state.sides[pickerTarget]=reuseOrigin?startingTeamMember(data,{...member,formOrigin:{id:d.picked}},state.scope).member:
         teamMember(data,d.picked,{...defaultPokemonEffects(d.picked),gender:pokemonGender(calcEntry(d.picked))});
       refreshMoves(state.sides[pickerTarget],{preserveUnavailable:true,fillEmpty:!reuseOrigin});
     } else state.sides[pickerTarget]=newSide(d.picked);
@@ -3568,8 +3547,7 @@ document.addEventListener('click', event => {
     else {
       const preset=(d.presetKind==='points'?spreads:joint)[d.preset];
       if (!preset) return;
-      side[generation.num===0?'points':'evs']={...preset.points};
-      if (teamMemberEditor) delete side.evs;
+      side.points={...preset.points};
       if (preset.nature) side.nature=preset.nature;
     }
     renderEditor();renderResults();
@@ -3577,13 +3555,7 @@ document.addEventListener('click', event => {
   }
   if (d.setPoint) {
     const value=setInvestment(state.sides[d.side],d.setPoint,d.pointValue);
-    if (teamMemberEditor) delete state.sides[d.side].evs;
     document.querySelector(`#point-${d.side}-${d.setPoint}`).value=value;
-    renderResults();
-  }
-  if (d.setIv) {
-    const value=setIV(state.sides[d.side],d.setIv,d.pointValue);
-    document.querySelector(`#iv-${d.side}-${d.setIv}`).value=value;
     renderResults();
   }
   if ('speedAdaptive' in d) {
@@ -3599,6 +3571,7 @@ document.addEventListener('click', event => {
   if ('speedDefaults' in d) {fillSpeedRanges(defaultSpeedRanges);return;}
   if ('speedCancel' in d) {rangeDialog.close();return;}
   if ('speedScope' in d) {
+    if (loadedScope('speed')) return;
     speedState.scope=otherDexScope(speedState.scope);
     speedPickerScope=speedState.scope;
     refreshSpeedControls('[data-speed-scope]');
@@ -3644,7 +3617,7 @@ document.addEventListener('click', event => {
     speedState.expanded=false;
     renderSpeedList();
   }
-  if (d.speedImport!==undefined && isChampionCalculator()) {importSpeedSides();renderSpeedList();}
+  if (d.speedImport!==undefined) {importSpeedSides();renderSpeed();return;}
   if (d.speedJump) renderSpeedList(d.speedJump);
   if (d.speedRemove) {
     if (Object.hasOwn(speedState.imports,d.speedRemove)) delete speedState.imports[d.speedRemove];
@@ -3730,10 +3703,8 @@ document.addEventListener('input', event => {
   if (e.dataset.point) {
     const side=state.sides[e.dataset.side];
     setInvestment(side,e.dataset.point,e.value);
-    if (teamMemberEditor) delete side.evs;
     renderResults();
   }
-  if (e.hasAttribute('data-level') && e.value!=='') {state.sides[e.dataset.side].level=validLevel(e.value);renderResults();}
 });
 
 document.addEventListener('change', event => {
@@ -3776,6 +3747,7 @@ document.addEventListener('change', event => {
     return;
   }
   if (e.hasAttribute('data-national')) {
+    delete state.dexContext.scope;
     settings.showNational=e.checked;
     applySettings();
     return;
@@ -3798,8 +3770,6 @@ document.addEventListener('change', event => {
     state.field[d.field]=fieldInputs[d.field].kind==='number'?Number(value):value;
   }
   else if (d.point) e.value=investment(side)[d.point];
-  else if (d.level!==undefined) e.value=side.level=validLevel(value===''?side.level:value);
-  else if (d.iv) e.value=setIV(side,d.iv,value);
   else return;
   renderResults();
 });
@@ -3956,6 +3926,10 @@ async function syncSource(source) {
           refreshEngineContext();
           if (data) {reconcileSides();render();}
           await stored({...record,defaults:candidate.defaults,environmentControls:candidate.environmentControls,counters:candidate.counters,options:candidate.options},'calc-engine');
+          if (data && candidate.mainline!==previous.mainline) {
+            normalizeUsage(data,candidate.mainline);
+            render();
+          }
         } catch (failure) {
           activateEngine(previous);
           state.sides=previousSides;
@@ -3998,7 +3972,7 @@ async function syncSource(source) {
         else if (counts.failed || counts.partial) syncState.issues[source]='partial';
       } else if (source==='pokeapi') next=await syncPokeApi(get,data);
       else {
-        next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();});
+        next=await syncUpstream(get,data,text=>{syncState.message=text;renderSyncStatus();},engine.mainline);
         const missing=Object.keys(modes).filter(mode=>!next.formats[mode]);
         if (missing.length) {
           syncState.issues[source]='partial';
@@ -4031,6 +4005,8 @@ async function syncSource(source) {
 
 async function syncData(sources,trigger='background') {
   if (syncState.running || !sources.length) return;
+  // Resolve the active mainline generation before selecting National Dex reports.
+  if (sources.includes('engine')) sources=['engine',...sources.filter(key=>key!=='engine')];
   Object.assign(syncState,{running:true,pending:'',message:'',sources,completed:0,issues:{}});
   for (const source of sources) delete syncState.results[source];
   if (trigger!=='background' && trigger!=='availability') {
@@ -4111,7 +4087,7 @@ try {
   const bundledEngine=engine;
   const savedEngine=await stored(null,'calc-engine').catch(()=>null);
   if (savedEngine && newerEngine(savedEngine.version) &&
-      [0,9].every(gen=>savedEngine.environmentControls?.[gen] && savedEngine.options?.[gen])) {
+      savedEngine.environmentControls?.[0] && savedEngine.options?.[0]) {
     try {
       const candidate=await prepareEngine(savedEngine);
       activateEngine(candidate);
@@ -4151,7 +4127,7 @@ try {
   const baseline=Date.parse((bundled || active)?.updated) || 0;
   if (baseline) {
     if (active?.commit) settings.syncTimes.showdown ||= baseline;
-    if (['usage','nationalUsage','championNationalUsage'].some(key=>Object.values(active?.[key] || {}).some(Boolean))) settings.syncTimes.smogon ||= baseline;
+    if (['usage','nationalUsage'].some(key=>Object.values(active?.[key] || {}).some(Boolean))) settings.syncTimes.smogon ||= baseline;
     if (active?.sources?.pokeapi?.loaded) settings.syncTimes.pokeapi ||= baseline;
   }
   const alternate=useCache?bundled:cached;

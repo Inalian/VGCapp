@@ -2,7 +2,7 @@ import {mkdir, readFile, writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {metadataFiles, readEngineMetadata} from '../src/engine-metadata.js';
+import {readCalcControls} from './calc-controls.mjs';
 import {resourceCatalog} from '../src/resource-dex.js';
 
 const require = createRequire(import.meta.url);
@@ -25,18 +25,13 @@ const [snapshotText, pkgText, fieldDefaultsText, optionDefaultsText] = await Pro
 const snapshot = JSON.parse(snapshotText);
 const pkg = JSON.parse(pkgText);
 const calcPkg = JSON.parse(await readFile(require.resolve('@smogon/calc/package.json'), 'utf8'));
-const readCalcSource = file => require.resolve(`@smogon/calc/src/${file}.ts`);
-const sourceCache = Object.fromEntries(await Promise.all(metadataFiles.map(async file => [file, await readFile(readCalcSource(file), 'utf8')])));
-const controls = {
-  0: readEngineMetadata(file => sourceCache[file], 0),
-  9: readEngineMetadata(file => sourceCache[file], 9),
-};
+const controls = readCalcControls();
 
 const champCatalog = resourceCatalog(snapshot, 'champions');
 const natCatalog = resourceCatalog(snapshot, 'national');
 
 const smogonSummary = Object.fromEntries(
-  [['usage', 'formats'], ['championNationalUsage', 'championNationalFormats'], ['nationalUsage', 'nationalFormats']].map(([reports, formats]) => [
+  [['usage', 'formats'], ['nationalUsage', 'nationalFormats']].map(([reports, formats]) => [
     reports,
     Object.fromEntries(['doubles', 'singles'].map(mode => {
       const report = snapshot[reports]?.[mode];
@@ -74,7 +69,6 @@ const summary = {
   commit: snapshot.commit,
   formats: snapshot.formats,
   nationalFormats: snapshot.nationalFormats,
-  championNationalFormats: snapshot.championNationalFormats,
   pokeapi: snapshot.sources?.pokeapi || null,
   counts: {
     speciesTotal: Object.keys(snapshot.species || {}).length,

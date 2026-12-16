@@ -1,4 +1,4 @@
-import {statPointsToEVs} from './investment.js';
+import {engineInvestment} from './investment.js';
 
 export const moveSlotCount = 4;
 
@@ -52,13 +52,12 @@ export function championConfiguration(snapshot, side, learnsetId = side.id) {
     side.moves.every(id => !id || dex.moves[id]?.available && source.pool.includes(id)));
 }
 
-export function pokemonSettingsOptions({rule = 'champions', isTeamEditor = false, showMax = false, hasBoostStages = true} = {}) {
-  const modern = rule === 'gen9';
+export function pokemonSettingsOptions({scope = 'champions', isTeamEditor = false, showMax = false, hasBoostStages = true} = {}) {
+  const modern = scope === 'national';
   return {
-    pointLabel: modern ? '努力' : '能力点数',
-    sectionLabel: modern ? '努力值' : '能力点数',
+    pointLabel: '能力点数',
+    sectionLabel: '能力点数',
     showBaseStats: true,
-    showIVs: modern,
     showStages: !isTeamEditor && Boolean(hasBoostStages),
     showCondition: !isTeamEditor,
     showHP: !isTeamEditor,
@@ -68,14 +67,12 @@ export function pokemonSettingsOptions({rule = 'champions', isTeamEditor = false
 }
 
 export function renderStatControls({
-  slot, axes, labels, baseStats, points, ivs, ivBounds = [0, 31], maxPoint, pointLabel,
-  showBaseStats = true, showIVs = false, showStages = true, statModifier = () => '', stageLabel = () => '0',
+  slot, axes, labels, baseStats, points, maxPoint, pointLabel,
+  showBaseStats = true, showStages = true, statModifier = () => '', stageLabel = () => '0',
 }) {
-  const [minIV, maxIV] = ivBounds;
   const headings = [
     '能力',
     ...(showBaseStats ? ['种族'] : []),
-    ...(showIVs ? ['个体'] : []),
     pointLabel,
     '实数',
     ...(showStages ? ['等级'] : []),
@@ -85,28 +82,25 @@ export function renderStatControls({
   const rows = axes.map((axis, j) => {
     const label = labels[j];
     const baseCell = showBaseStats ? `<span class="stat-base">${baseStats?.[axis] ?? '—'}</span>` : '';
-    const ivCell = showIVs
-      ? `<div class="point-editor"><input id="iv-${slot}-${axis}" aria-label="${label}个体值" type="number" inputmode="numeric" min="${minIV}" max="${maxIV}" data-side="${slot}" data-iv="${axis}" value="${ivs(axis)}">${shortcuts(axis, 'iv', minIV, maxIV, `${label}个体值`)}</div>`
-      : '';
     const pointCell = `<div class="point-editor"><input id="point-${slot}-${axis}" aria-label="${label}${pointLabel}" data-side="${slot}" data-point="${axis}" type="number" inputmode="numeric" min="0" max="${maxPoint}" value="${points[axis] || 0}">${shortcuts(axis, 'point', 0, maxPoint, label)}</div>`;
     const stage = stageLabel(axis);
     const stageCell = showStages
       ? (j ? `<button class="stage-button" aria-label="${label}能力等级 ${stage}" aria-haspopup="dialog" data-side="${slot}" data-boost-picker="${axis}">${stage}</button>` : '<span></span>')
       : '';
-    return `<div class="stat-control"><label class="${statModifier(axis)}" for="point-${slot}-${axis}">${label}</label>${baseCell}${ivCell}${pointCell}<b id="stat-${slot}-${axis}">—</b>${stageCell}</div>`;
+    return `<div class="stat-control"><label class="${statModifier(axis)}" for="point-${slot}-${axis}">${label}</label>${baseCell}${pointCell}<b id="stat-${slot}-${axis}">—</b>${stageCell}</div>`;
   });
-  const classes = ['stat-controls', 'with-max', showBaseStats ? 'has-base' : '', showIVs ? 'has-ivs' : '', showStages ? 'has-stages' : ''].filter(Boolean).join(' ');
+  const classes = ['stat-controls', 'with-max', showBaseStats ? 'has-base' : '', showStages ? 'has-stages' : ''].filter(Boolean).join(' ');
   return `<div class="${classes}"><div class="stat-control stat-heading" aria-hidden="true">${headings.map(heading => `<span>${heading}</span>`).join('')}</div>${rows.join('')}</div>`;
 }
 
 export function renderPokemonSettings({slot, name, nameHtml, gender, scope, types, weight, source, warning,
-  level, effects, hp, recommendations, investment, moves}) {
+  effects, hp, recommendations, investment, moves}) {
   const open = Boolean(recommendations?.open && !recommendations?.disabled);
   return `<section class="panel side pokemon-settings side-${slot}" aria-label="宝可梦配置">
     <div class="side-identity">
       <div class="side-head"><div class="pokemon-identity"><button type="button" class="species-picker-button" data-picker="${slot}" aria-haspopup="dialog" title="${name}">${nameHtml || name}</button>${gender}</div>${scope || ''}</div>
       <div class="tokens side-tokens">${types}<small class="species-weight" aria-label="体重 ${weight}">${weight}</small><span class="side-source" data-config-source="${slot}">${source}</span>${warning}
-        <label class="side-level">等级<input type="number" inputmode="numeric" min="${level.min}" max="${level.max}" data-side="${slot}" data-level value="${level.value}"></label>
+        <span class="side-level">Lv.50</span>
       </div>
     </div>
     <div class="form-grid effect-controls">${effects}</div>
@@ -124,22 +118,8 @@ export function renderPokemonSettings({slot, name, nameHtml, gender, scope, type
   </section>`;
 }
 
-export function createCalculatorPokemon(api, generation, name, options) {
-  const subject = new api.Pokemon(generation, name, options);
-  if (generation.num !== 0 || subject.level === options.level) return subject;
-  return setChampionsLevel(subject, api, options.level, options.curHP);
-}
-
-function setChampionsLevel(subject, api, level, hp) {
-  // Showdown's Champions Level Clause uses the Gen 9 formula with converted stat points.
-  const gen9 = api.Generations.get(9);
-  subject.level = level;
-  for (const [stat, base] of Object.entries(subject.species.baseStats)) {
-    const evs = statPointsToEVs(subject.evs[stat]);
-    subject.rawStats[stat] = subject.stats[stat] = api.Stats.calcStat(gen9, stat, base, 31, evs, level, subject.nature);
-  }
-  subject.originalCurHP = Math.min(hp ?? subject.rawStats.hp, subject.rawStats.hp);
-  const clone = subject.clone.bind(subject);
-  subject.clone = () => setChampionsLevel(clone(), api, level, subject.originalCurHP);
-  return subject;
+export function createCalculatorPokemon(api, generation, name, {points,...options}) {
+  // A legal 66-point build can exceed the mainline team validator's total.
+  // Only the six individual stat values matter to the damage engine.
+  return new api.Pokemon(generation,name,{...options,level:50,evs:engineInvestment(generation,points)});
 }

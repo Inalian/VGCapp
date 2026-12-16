@@ -1,5 +1,5 @@
 import {championStatsSpecies} from './battle-data.js';
-import {statPointsToEVs,validInvestment} from './investment.js';
+import {validInvestment} from './investment.js';
 
 const axes = ['hp','atk','def','spa','spd','spe'];
 
@@ -24,24 +24,12 @@ export function createChampionRecommendations({snapshot, read, load}) {
   };
 }
 
-function gen9Spread(spread, limits) {
-  const points = Object.fromEntries(axes.map(axis => [axis,Math.min(limits.perStat,statPointsToEVs(spread.points[axis]))]));
-  let excess = Object.values(points).reduce((sum,value)=>sum+value,0) - Math.floor(limits.total/4)*4;
-  for (const axis of [...axes].sort((a,b)=>points[a]-points[b])) {
-    if (excess <= 0) break;
-    const reduction = Math.min(points[axis],excess);
-    points[axis] -= reduction;
-    excess -= reduction;
-  }
-  return {...spread,points};
-}
-
-export function pokemonPresets(stats, {limits, visibleRate, sortedRates, convertChampion = false}) {
+export function pokemonPresets(stats, {limits, visibleRate, sortedRates}) {
   const usable = preset => visibleRate(preset.rate) && validInvestment(axes.map(axis=>preset.points?.[axis]),limits);
   const spreads = stats?.spreads || [];
   return {
     natures:sortedRates(stats?.natureRates).slice(0,3),
-    spreads:(convertChampion?spreads.map(spread=>gen9Spread(spread,limits)):spreads).filter(usable).slice(0,3),
+    spreads:spreads.filter(usable).slice(0,3),
     joint:(stats?.presets || []).filter(usable),
   };
 }

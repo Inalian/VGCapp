@@ -1,5 +1,5 @@
 import {statsId} from './battle-data.js';
-import {fullStatPoints,investmentAxes,investmentLimits,investmentValues,validInvestment} from './investment.js';
+import {fullStatPoints,investmentAxes,investmentLimits,investmentValues,normalizeMember,pointsFromEVs,validInvestment} from './investment.js';
 import {championConfiguration,moveSlotCount} from './pokemon-settings.js';
 import {getShowdownTeams} from './showdown-teams-codec.js';
 
@@ -38,7 +38,7 @@ export function sameTeamMembers(left,right) {
   const values=(stats,fallback)=>teamAxes.map(axis=>stats?.[axis] ?? fallback);
   const configuration=member=>[member.id,member.gender || '',member.ability || '',member.item || '',
     statsId(member.nature || 'Hardy'),member.level ?? 50,member.moves.filter(Boolean),values(member.points,0),
-    member.evs?values(member.evs,0):null,values(member.ivs,31),statsId(member.teraType),member.extras || []];
+    statsId(member.teraType),member.extras || []];
   return JSON.stringify(left.filter(Boolean).map(configuration))===JSON.stringify(right.filter(Boolean).map(configuration));
 }
 
@@ -46,11 +46,11 @@ export function teamMember(snapshot,id,fields={}) {
   const entry=snapshot.species[id];
   if (!entry) throw Error('图鉴中没有找到该宝可梦');
   return {id,ability:entry.abilities[0] || entry.national?.abilities[0] || '',item:entry.requiredItems[0] || '',
-    nature:'Hardy',level:50,points:zeros(),...fields,
+    nature:'Hardy',points:zeros(),...fields,level:50,
     moves:Array.from({length:moveSlotCount},(_,index)=>fields.moves?.[index] || '')};
 }
 
-export function startingTeamMember(snapshot,member) {
+export function startingTeamMember(snapshot,member,scope) {
   const start=member.id;
   let current=member;
   const visited=new Set();
@@ -58,7 +58,7 @@ export function startingTeamMember(snapshot,member) {
   while (!visited.has(current.id)) {
     visited.add(current.id);
     const entry=snapshot.species[current.id];
-    const sources=(entry.champions?forms.champions:forms.national)?.[current.id];
+    const sources=(scope?forms[scope]:entry.champions?forms.champions:forms.national)?.[current.id];
     if (!sources) return {member:current,from:current.id===start?undefined:start};
     const item=entry.requiredItems.includes(current.item)?current.item:entry.requiredItems[0] || current.item;
     const candidates=sources.filter(id=>snapshot.species[id] && !visited.has(id));
@@ -86,12 +86,32 @@ export function championTeam(snapshot,members) {
     const family=entry?.base || member.id;
     if (!entry || species.has(family) || member.item && items.has(member.item) ||
         (snapshot.battleForms?.champions?.[member.id] || snapshot.battleForms?.national?.[member.id]) ||
-        member.evs || member.teraType || member.level!==50 || Object.values(member.ivs || {}).some(iv=>iv!==31) ||
+        member.teraType ||
         !validInvestment(investmentValues(member.points),investmentLimits(snapshot,'champions')) || !championConfiguration(snapshot,member)) return false;
     species.add(family);
     if (member.item) items.add(member.item);
     return true;
   });
+}
+
+export function teamScope(snapshot,team) {
+  if (team.scope==='national' || team.members.some(m=>m && (m.evs || m.level && m.level!==50 ||
+      Object.values(m.ivs || {}).some(iv=>iv!==31)))) return 'national';
+  return championTeam(snapshot,team.members)?'champions':'national';
+}
+
+export function normalizeTeam(snapshot,team) {
+  const scope=teamScope(snapshot,team);
+  return {...team,scope,members:team.members.map(member=>member && normalizeMember(member))};
+}
+
+function nationalText(snapshot,text,sets,pointsBlocks) {
+  const format=statsId(/^===\s*\[([^\]]+)\]/i.exec(text)?.[1] || '');
+  if (format.includes('nationaldex') || /^gen\d+(?!\d|champions)/.test(format)) return true;
+  const limits=investmentLimits(snapshot,'champions');
+  return sets.some((set,i)=>set.teraType || set.level && set.level!==50 ||
+    Object.values(set.ivs || {}).some(iv=>iv!==31) ||
+    !pointsBlocks[i] && !validInvestment(investmentValues(set.evs),limits));
 }
 
 function blockPointFlags(text) {
@@ -108,11 +128,16 @@ function blockPointFlags(text) {
 }
 
 export function parseShowdownTeam(snapshot,text) {
+  return parseTeamText(snapshot,text).members;
+}
+
+export function parseTeamText(snapshot,text,forceNational=false) {
   const source=String(text || '').trim();
   const pointsBlocks=blockPointFlags(source);
-  const normalized=source.replace(/^(\s*)SPs:/gmi,'$1EVs:');
+  const normalized=source.replace(/^===[^\r\n]*===\s*/,'').replace(/^(\s*)SPs:/gmi,'$1EVs:');
   const sets=source?getShowdownTeams(snapshot).import(normalized):null;
   if (!sets?.length || sets.length>teamSize) throw Error('请粘贴包含 1–6 只宝可梦的 Showdown 配置。');
+  const national=forceNational || nationalText(snapshot,source,sets,pointsBlocks);
   const lookup=(value,table,label)=>{
     const key=statsId(value);
     if (Object.hasOwn(table,key)) return key;
@@ -122,17 +147,15 @@ export function parseShowdownTeam(snapshot,text) {
     throw Error(`无法识别${label}：${value}`);
   };
   const dex=Object.fromEntries(['items','abilities','moves'].map(key=>[key,{...snapshot.national[key],...snapshot.champions[key]}]));
-  return sets.map((set,index)=>{
+  const members=sets.map((set,index)=>{
     const id=lookup(set.species || set.name,snapshot.species,'宝可梦');
     const level=set.level ?? 50;
     if (!Number.isInteger(level) || level<1 || level>100) throw Error(`等级无效：${set.level}`);
-    const hasCustomIVs=Boolean(set.ivs && teamAxes.some(axis=>set.ivs[axis]!==31));
     const member=teamMember(snapshot,id,{
       ...(set.gender?{gender:set.gender}:{}),
       item:set.item?lookup(set.item,dex.items,'道具'):'',
       level,
       ...(set.teraType?{teraType:set.teraType}:{}),
-      ...(hasCustomIVs?{ivs:Object.fromEntries(teamAxes.map(axis=>[axis,set.ivs[axis] ?? 31]))}:{}),
       ...(set.shiny?{shiny:true}:{}),
       ...(set.happiness!==undefined?{happiness:set.happiness}:{}),
       ...(set.pokeball?{pokeball:set.pokeball}:{}),
@@ -152,21 +175,17 @@ export function parseShowdownTeam(snapshot,text) {
     if (values.some(value=>value>0)) {
       const investment=Object.fromEntries(teamAxes.map((axis,i)=>[axis,values[i]]));
       const usingPoints=Boolean(pointsBlocks[index]);
-      if (validInvestment(values,investmentLimits(snapshot,'champions')) &&
-          (usingPoints || !member.teraType && !hasCustomIVs)) member.points=investment;
-      else {
-        if (usingPoints || !validInvestment(values,investmentLimits(snapshot,'gen9'))) throw Error('队伍能力值超过上限。');
-        member.evs=investment;
-        let room=investmentLimits(snapshot,'champions').total;
-        for (const axis of [...teamAxes].sort((a,b)=>investment[b]-investment[a])) {
-          const points=Math.min(room,investmentLimits(snapshot,'champions').perStat,Math.floor((investment[axis]+4)/8));
-          member.points[axis]=points;
-          room-=points;
-        }
+      if (usingPoints || !national) {
+        if (!validInvestment(values,investmentLimits(snapshot,'champions'))) throw Error('队伍能力点数超过上限。');
+        member.points=investment;
+      } else {
+        if (!validInvestment(values,investmentLimits(snapshot,'gen9'))) throw Error('队伍能力值超过上限。');
+        member.points=pointsFromEVs(investment);
       }
     }
     return member;
   });
+  return {members,scope:national?'national':undefined};
 }
 
 export function exportShowdownTeam(snapshot,members) {
@@ -180,9 +199,8 @@ export function exportShowdownTeam(snapshot,members) {
     moves:(member.moves || []).filter(Boolean).map(id=>effectName('moves',id)),
     nature:member.nature || '',
     gender:/^[MF]$/.test(member.gender)?member.gender:'',
-    evs:member.evs || member.points,
-    ivs:member.ivs,
-    level:member.level || 50,
+    evs:member.points,
+    level:50,
     teraType:member.teraType,
     shiny:member.shiny,
     happiness:member.happiness,
@@ -191,7 +209,7 @@ export function exportShowdownTeam(snapshot,members) {
     dynamaxLevel:member.dynamaxLevel,
     gigantamax:member.gigantamax,
   }));
-  return teams.export(sets,{removeNicknames:true}).replace(/ +$/gm,'').trim();
+  return teams.export(sets,{removeNicknames:true}).replace(/^EVs:/gm,'SPs:').replace(/ +$/gm,'').trim();
 }
 
 export function encodeTeamCode(name,showdown,metadata={}) {
