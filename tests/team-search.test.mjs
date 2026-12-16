@@ -23,6 +23,8 @@ test('search matches all chosen species, including listed Mega and starting form
   const local=prepareShowdownTeam(snapshot,team);
   assert.equal(local.members[0].points.spe,32);
   assert.equal(local.members[1].moves[0],'fakeout');
+  assert.equal(local.members[1].nature,'Hardy');
+  assert.deepEqual(Object.values(local.members[1].points),[0,0,0,0,0,0]);
 });
 test('ignore empty rosters and unusable codes, order by public date',()=>{
   const teams=pasteTeams({key,teams:[null,{},row,{...row,date:'2026-12-02',replicaCode:'—'}]},key);

@@ -307,7 +307,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
       ...(isPaste()?[field('选手',row.player),field('成绩',score),field('赛事',row.event,'wide')]:[]),
     ];
     const code=isPaste() && row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
-    const warnings=[detail.warning,row.incomplete?'部分性格或能力点未公开，缺失项按无修正性格或 0 点预览和导入。':'',detail.error].filter(Boolean);
+    const warnings=[detail.warning,detail.error].filter(Boolean);
     return `<section class="panel public-info"><div class="public-detail-actions">${back}${code}
       <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入':'导入'}</button></div>
       <h2>${scrollText(row.name)}</h2><dl class="public-meta">${meta.join('')}</dl>
