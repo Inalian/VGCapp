@@ -24,6 +24,8 @@ function upstreamUrl(route) {
   }
   const publicTeams=/^\/upstream\/showdown-teams\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
   if (publicTeams) return `https://teams.pokemonshowdown.com/api/searchteams?format=${publicTeams[1]}&count=20`;
+  const profile=/^\/upstream\/showdown-user\/([a-z0-9]{1,30})\.json$/.exec(route);
+  if (profile) return `https://pokemonshowdown.com/users/${profile[1]}.json`;
   const ladder=/^\/upstream\/showdown-ladder\/(gen[0-9]+champions[a-z0-9]*)\.json$/.exec(route);
   if (ladder) return `https://pokemonshowdown.com/ladder/${ladder[1]}.json`;
   if (route==='/upstream/app-release-tag') return 'https://github.com/Inalian/VGCapp/releases/latest';

@@ -73,3 +73,58 @@ export function prepareShowdownTeam(snapshot,team) {
   });
   return {name:team.name,members:normalized.map(row=>row.member),changed:normalized.filter(row=>row.from).length};
 }
+
+// The public ladder contains only the first 500 accounts. Look up other authors
+// only when their cards approach the viewport, using the exact same format.
+const profiles=new Map();
+const queue=[];
+let active=0;
+function pump() {
+  while (active<3 && queue.length) {
+    const {userid,resolve,signal}=queue.shift();
+    if (signal.aborted) {
+      if (profiles.get(userid)?.signal===signal) profiles.delete(userid);
+      resolve(null);
+      continue;
+    }
+    active++;
+    fetch('/upstream/showdown-user/'+userid+'.json',{signal:AbortSignal.timeout(10000)})
+      .then(response=>response.ok?response.json():null)
+      .then(data=>{
+        if (data?.userid!==userid && profiles.get(userid)?.signal===signal) profiles.delete(userid);
+        resolve(data?.userid===userid?data.ratings:null);
+      }).catch(()=>{if (profiles.get(userid)?.signal===signal) profiles.delete(userid);resolve(null);})
+      .finally(()=>{active--;pump();});
+  }
+}
+
+export function profileElo(ratings,format) {
+  const elo=ratings?.[format]?.elo;
+  return Number.isFinite(elo) && elo>0?Math.round(elo):null;
+}
+
+export function watchRating(row,item,signal) {
+  if (!row.format || row.score || !/^[a-z0-9]{1,30}$/.test(row.author)) return;
+  const userid=row.author;
+  for (const [id,entry] of profiles) if (entry.expires<Date.now()) profiles.delete(id);
+  let cached=profiles.get(userid);
+  if (!cached || cached.expires<Date.now() || (cached.signal.aborted && !cached.done)) {
+    cached={expires:Date.now()+300000,signal};
+    cached.request=new Promise(resolve=>queue.push({userid,resolve,signal}));
+    cached.request.then(()=>{cached.done=true;});
+    profiles.set(userid,cached);
+    pump();
+  }
+  cached.request.then(ratings=>{
+    const elo=profileElo(ratings,row.format);
+    if (!elo || signal.aborted) return;
+    row.score=elo+' Elo';
+    if (!item.isConnected) return;
+    const label=item.querySelector('.team-browse-rank,.public-elo dd');
+    const track=label?.querySelector('.result-name > :first-child');
+    if (track) {
+      track.textContent=row.score;
+      track.parentElement.title=row.score;
+    } else if (label) label.textContent=row.score;
+  });
+}

@@ -119,6 +119,9 @@ public class MainActivity extends Activity {
             String format = path.substring(path.lastIndexOf('/') + 1, path.length() - 5);
             return "https://teams.pokemonshowdown.com/api/searchteams?format=" + format + "&count=20";
         }
+        if (path.matches("/upstream/showdown-user/[a-z0-9]{1,30}\\.json")) {
+            return "https://pokemonshowdown.com/users/" + path.substring(path.lastIndexOf('/') + 1);
+        }
         if (path.matches("/upstream/showdown-ladder/gen[0-9]+champions[a-z0-9]*\\.json")) {
             return "https://pokemonshowdown.com/ladder/" + path.substring(path.lastIndexOf('/') + 1);
         }

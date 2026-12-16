@@ -1,3 +1,4 @@
+import {mountList} from './list-rail.js';
 import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
 import {investmentLimits,statPointsToEVs} from './investment.js';
 import {resourceCatalog} from './resource-dex.js';
@@ -52,7 +53,6 @@ const calcChoiceLabels={rule:'规则引擎',scope:'图鉴范围',mode:'对战类
 const resourceKinds={move:{label:'招式',table:'moves'},ability:{label:'特性',table:'abilities'},item:{label:'道具',table:'items'}};
 const dexKinds={all:'全部',pokemon:'宝可梦',...Object.fromEntries(Object.entries(resourceKinds).map(([kind,{label}])=>[kind,label]))};
 const resourceState={kind:'pokemon'};
-let allDexExpanded=false;
 const cycleIcon='<span class="cycle-icon" aria-hidden="true">↻</span>';
 const isChampionCalculator=()=>state.rule==='champions' && state.scope==='champions';
 function refreshEngineContext() {
@@ -769,8 +769,9 @@ function renderDex() {
     ${pokemon?`<div id="dex-search-results" class="species-results" ${state.dexSearching?'':'hidden'}></div>`:''}</section>
     ${pokemon?`<section class="panel detail" id="dex-detail">${dexDetail()}</section>`:`<section class="panel resource-dex" aria-label="${label}图鉴结果">
       ${kind==='move'?moveListHeader('resource-list','<span class="resource-move-name">招式</span>'):''}
-      <div id="resource-list" class="resource-list" aria-label="${label}列表">${kind==='all'?allDexRows():resourceRows()}</div></section>`}`;
+      <div id="resource-list" class="resource-list" aria-label="${label}列表"></div></section>`}`;
   if (pokemon) renderDexSearch();
+  else paintResourceList();
 }
 
 function resourceRows() {
@@ -783,7 +784,16 @@ function resourceRows() {
     `<button class="effect-option resource-effect-row" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${scrollText(term(row),'','strong')}${sourceBadge(resourceScope(table,id))}</button>`).join('') || `<p>没有匹配的${label}。</p>`;
 }
 
-function allDexRows() {
+function paintResourceList() {
+  const list=document.querySelector('#resource-list');
+  if (!list) return;
+  if (resourceState.kind!=='all') {
+    list.innerHTML=resourceRows();
+    mountList(list);
+    return;
+  }
+  list.replaceChildren();
+
   const scope=dexScope();
   const catalog=resourceCatalog(data,scope);
   const needle=fold(state.dexQuery);
@@ -802,7 +812,7 @@ function allDexRows() {
     if (!prev || relevance<prev.relevance) speciesHits.set(key,{id:key,entry:targetEntry,relevance});
   }
   if (!needle) {
-    return `<p class="subtle all-dex-hint"><span>输入关键词搜索全部${calcChoices.scope[dexScope()]}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
+    return list.innerHTML=`<p class="subtle all-dex-hint"><span>输入关键词搜索全部${calcChoices.scope[dexScope()]}图鉴内容</span><span>宝可梦 ${speciesHits.size} · 招式 ${Object.keys(catalog.moves).length} · 特性 ${Object.keys(catalog.abilities).length} · 道具 ${Object.keys(catalog.items).length}</span></p>`;
   }
   const matches=[];
   for (const {id,entry,relevance} of speciesHits.values()) {
@@ -817,9 +827,9 @@ function allDexRows() {
   }
   matches.sort((a,b)=>a.order-b.order || Number(b.champions)-Number(a.champions) || a.relevance-b.relevance ||
     (a.kind==='pokemon'?a.row.num-b.row.num || a.row.name.localeCompare(b.row.name):term(a.row).localeCompare(term(b.row),'zh-CN')));
-  if (!matches.length) return '<p>没有匹配的结果。</p>';
-  const limit=allDexExpanded?matches.length:150;
-  const rows=matches.slice(0,limit).map(({kind,id,row})=>{
+  if (!matches.length) return list.innerHTML='<p>没有匹配的结果。</p>';
+  list.innerHTML='<div class="all-dex-list"></div>';
+  mountList(list.firstElementChild,{rows:matches,height:'2.55rem',draw:({kind,id,row})=>{
     const tag=`<span class="dex-kind-tag" data-kind="${kind}">${dexKinds[kind]}</span>`;
     if (kind==='pokemon') {
       const scopeBadge=sourceBadge(row.champions?'champions':'national',row);
@@ -832,9 +842,7 @@ function allDexRows() {
       return `<button type="button" class="effect-option all-dex-row all-dex-move" data-dex-move="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body"><span class="move-type">${types({types:[row.type || '未知']})}</span>${scrollText(term(row),'all-dex-name','strong')}<span class="all-dex-col">${escape(categories[row.category] || '—')}</span><span class="all-dex-col">${escape(row.basePower || '—')}</span><span class="all-dex-col">${escape(accuracy)}</span></span>${scopeBadge}</button>`;
     }
     return `<button type="button" class="effect-option all-dex-row all-dex-${kind}" data-dex-${kind}="${escape(id)}" aria-haspopup="dialog">${tag}<span class="all-dex-body">${scrollText(term(row),'all-dex-name','strong')}</span>${scopeBadge}</button>`;
-  });
-  const expand=limit<matches.length?`<button type="button" class="all-dex-expand" data-all-dex-expand>显示剩余 ${matches.length-limit} 项（共 ${matches.length} 项）</button>`:'';
-  return `<div class="all-dex-list">${rows.join('')}${expand}</div>`;
+  }});
 }
 
 function statsRule(source,mode,report) {
@@ -961,6 +969,7 @@ function renderUsageBoard() {
   }).join('');
   const empty=source==='champions'?showStatsStatus(mode,'ranking'):report?'<p class="subtle">暂无符合使用率条件的宝可梦。</p>':'<p class="subtle">暂无所选规则的 Smogon 报告。</p>';
   app.innerHTML=`<section class="panel usage-board"><h2>冠军使用率榜</h2>${championStatsControls('board')}${rows || empty}</section>`;
+  mountList(app.querySelector('.usage-board'));
 }
 
 function renderShowdownAccount() {
@@ -1204,10 +1213,8 @@ function applySettings() {
   if (dexToggle) {
     dexToggle.textContent=calcChoices.scope[dexScope()];
     dexToggle.setAttribute('aria-label',scopeToggleLabel(dexScope()));
-    allDexExpanded=false;
     renderDexSearch();
-    const list=document.querySelector('#resource-list');
-    if (list) list.innerHTML=resourceState.kind==='all'?allDexRows():resourceRows();
+    paintResourceList();
   }
   if (dexResourceDetail.open && activeOwnerContext) {
     const {table,resource,kind}=activeOwnerContext;
@@ -1589,6 +1596,7 @@ function renderMoveChoices(i,slot) {
     const scope=calculationResourceScope('moves',id);
     return `<button class="effect-option move-option" data-move-choice="${escape(id)}" aria-pressed="${side.moves[slot]===id}" ${scope==='unsupported'?'disabled':''}>${moveSummary(move,true,undefined,scope)}${effectDetail(description(move))}</button>`;
   }).join(''):'<p class="effect-empty">没有符合条件的招式。</p>';
+  mountList(effectChoices,{scroller:effectChoices});
 }
 
 function renderBoostChoices(i,axis) {
@@ -1760,6 +1768,7 @@ function renderEffectChoices() {
     const version=table?`<span class="pokemon-option-version">${configurationEffectBadge(table,value)}</span>`:'';
     return `<button class="effect-option${nature?' nature-option':''}" data-effect-choice="${escape(value)}" aria-pressed="${value===picked}" ${disabled?'disabled':''}><span class="effect-name">${scrollText(label,'','strong')}${showRate(rate,Boolean(table))}${version}</span>${detail}</button>`;
   }).join('') || '<p class="effect-empty">没有匹配的选项。</p>';
+  mountList(effectChoices,{scroller:effectChoices});
 }
 
 function dexResourceLink(kind,id,label) {
@@ -2351,6 +2360,11 @@ function renderSpeed() {
 const speedRoles={team:'队伍',own:'我方',opponent:'对手'};
 const speedRoleOrder={team:0,own:1,opponent:2};
 const speedRowId=(id,value)=>`speed-${id}-${value}`;
+const speedTail=new IntersectionObserver(entries=>{
+  if (state.page!=='speed' || speedState.expanded || !entries.some(e=>e.isIntersecting && e.target.isConnected)) return;
+  speedState.expanded=true;
+  renderSpeedList();
+},{rootMargin:'480px 0px'});
 let speedRailValues=[];
 let speedRailGroups=[];
 let speedRailPointer=null;
@@ -2602,7 +2616,9 @@ function renderSpeedList(focusKey) {
     const speciesText=name(entry);
     const speciesHtml=scrollText(speciesText,`speed-species${highlighted?' speed-highlight':''}`,'strong');
     return `<div class="speed-line" id="${speedRowId(id,value)}"><details class="speed-entry${imported?' speed-imported':''}"><summary>${speciesHtml}<span class="speed-entry-chips">${split.map(([label,row])=>speedConfigChip(label,row)).join('')}</span>${i===0?`<b class="speed-number">${value}</b>`:''}</summary><div class="speed-configs">${split.map(([label,row])=>`<div class="speed-config"><strong>${escape(label)}</strong><div class="speed-formula">${speedFormula(row)}</div></div>`).join('')}</div></details></div>`;
-  }).join('')}</div>`).join('')+(limit<sorted.length?'<button type="button" data-speed-expand>显示剩余项目</button>':'') || '<p class="subtle">暂无符合条件的宝可梦。</p>';
+  }).join('')}</div>`).join('') || '<p class="subtle">暂无符合条件的宝可梦。</p>';
+  speedTail.disconnect();
+  if (limit<sorted.length) speedTail.observe(target.lastElementChild);
   speedRailValues=sorted.map(row=>row.value);
   speedRailGroups=[...target.querySelectorAll('[data-speed-value]')];
   syncSpeedRail();
@@ -2719,7 +2735,7 @@ renderHeaderTeamBar();
 const navHistory=[];
 const maxNavHistory=40;
 const teamSearch=createTeamSearch({root:app,data:()=>data,escape,name,animate:updateResultNames,
-  ...teamPage.searchTools,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory()});
+  ...teamPage.searchTools,scrollText,notify:teamNotice,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory()});
 const isAndroidShell=/VGCCompanion\//.test(navigator.userAgent);
 function viewSnapshot() {
   return {
@@ -2759,7 +2775,6 @@ function restoreViewSnapshot(snapshot) {
   state.dexStats=snapshot.dexStats;
   state.dexNationalMoves=snapshot.dexNationalMoves;
   state.dexSearching=false;
-  allDexExpanded=false;
   if (snapshot.page==='teams') {
     if (snapshot.teamViewId && teamPage.getTeam(snapshot.teamViewId)) teamPage.setView('show',snapshot.teamViewId);
     else teamPage.setView('list','');
@@ -2865,6 +2880,7 @@ function pickerList(query) {
   pickerScopeToggle.textContent=calcChoices.scope[pickerScope];
   pickerScopeToggle.setAttribute('aria-label',scopeToggleLabel(pickerScope));
   results.innerHTML=speciesRows(query,pickerTarget,pickerScope);
+  mountList(results,{scroller:results});
   results.scrollTop=0;
 }
 
@@ -2883,6 +2899,7 @@ function renderDexSearch() {
   results.hidden = !state.dexSearching;
   if (!results.hidden) {
     results.innerHTML = speciesRows(state.dexQuery, 'dex');
+    mountList(results,{scroller:results});
     results.scrollTop = 0;
   }
 }
@@ -3126,16 +3143,9 @@ document.addEventListener('click', event => {
     if (d.dexKind!==resourceState.kind) {
       pushNavHistory();
       resourceState.kind=d.dexKind;
-      allDexExpanded=false;
       state.dexSearching=d.dexKind==='pokemon' && Boolean(fold(state.dexQuery));
       renderDex();
     }
-    return;
-  }
-  if (d.allDexExpand!==undefined) {
-    allDexExpanded=true;
-    const list=document.querySelector('#resource-list');
-    if (list) list.innerHTML=allDexRows();
     return;
   }
   if (d.allSpecies && data.species[d.allSpecies]) {
@@ -3277,6 +3287,7 @@ document.addEventListener('click', event => {
       effectChoices.scrollTop=0;
       return;
     }
+    if (target==='resource-list') {paintResourceList();return;}
     document.getElementById(target).innerHTML=target==='pool'?
       moveTable(data.species[state.dexId],document.querySelector('#pool-filter').value):resourceRows();
     return;
@@ -3540,7 +3551,6 @@ document.addEventListener('click', event => {
     renderSpeed();
   }
   if (d.speedSort!==undefined) {speedState.ascending=!speedState.ascending;renderSpeedList();}
-  if (d.speedExpand!==undefined) {speedState.expanded=true;renderSpeedList();}
 });
 
 document.addEventListener('toggle',event=>{
@@ -3602,8 +3612,7 @@ document.addEventListener('input', event => {
   }
   if (e.id==='resource-search') {
     state.dexQuery=e.value;
-    allDexExpanded=false;
-    document.querySelector('#resource-list').innerHTML=resourceState.kind==='all'?allDexRows():resourceRows();
+    paintResourceList();
   }
   if (e.id==='picker-search') pickerList(e.value);
   if (e===effectSearch) {renderEffectChoices();effectChoices.scrollTop=0;}
