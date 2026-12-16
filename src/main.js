@@ -35,8 +35,8 @@ const dataUpdateDialog = document.querySelector('#data-update-dialog');
 const dataAvailabilityDialog = document.querySelector('#data-availability-dialog');
 const availabilityDialogState = {synced:false};
 const syncState = {running:false,pending:'',message:'',sources:[],completed:0,issues:{},results:{}};
-const syncSources={showdown:['Pokémon Showdown','规则与图鉴'],smogon:['Smogon','Showdown 天梯统计'],
-  champions:['Pokémon Champions Battle Data','实机排位统计'],pokeapi:['PokéAPI','补充译名与游戏说明'],engine:['Smogon 伤害引擎','计算机制与环境控件']};
+const syncSources={showdown:'Pokémon Showdown',smogon:'Smogon',champions:'Pokémon Champions Battle Data',
+  pokeapi:'PokéAPI',engine:'Smogon 伤害引擎'};
 const axes = ['hp', 'atk', 'def', 'spa', 'spd', 'spe'];
 const labels = ['HP', '攻击', '防御', '特攻', '特防', '速度'];
 const typeNames = {Normal:'一般',Fire:'火',Water:'水',Electric:'电',Grass:'草',Ice:'冰',Fighting:'格斗',Poison:'毒',Ground:'地面',Flying:'飞行',Psychic:'超能力',Bug:'虫',Rock:'岩石',Ghost:'幽灵',Dragon:'龙',Dark:'恶',Steel:'钢',Fairy:'妖精',Stellar:'星晶'};
@@ -1012,26 +1012,19 @@ function renderSettings() {
           `<button type="button" data-default-dex-mode="${mode}" aria-pressed="${settings.defaultDexMode===mode}">${label}</button>`).join('')}</div>
       </div>
       ${settings.defaultDexMode==='fixed'?`<button class="setting-link" type="button" data-pick-default-dex aria-haspopup="dialog"><span>指定宝可梦</span><span class="setting-link-value">${escape(data?.species[settings.defaultDexId]?name(data.species[settings.defaultDexId]):'未选择')}</span></button>`:''}
-      <div class="setting-with-hint">
-        <label class="setting-row"><span>统计显示门槛</span><span class="setting-value"><input id="min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}" aria-describedby="min-usage-hint"> %</span></label>
-        <small id="min-usage-hint">只显示使用率高于门槛的配置。Showdown 使用率榜也按此值筛选宝可梦。</small>
-      </div></section>
+      <label class="setting-row"><span>统计显示门槛</span><span class="setting-value"><input id="min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.minUsage}"> %</span></label>
+    </section>
     <section class="panel settings-panel"><h2>伤害计算器</h2>
       <label class="setting-row"><span>隐藏无直接伤害的招式结果</span><input id="hide-status-moves" type="checkbox" ${settings.hideStatusMoves?'checked':''}></label></section>
     <section class="panel settings-panel settings-speed-panel"><h2>速度线</h2>
-      <div class="setting-with-hint">
-        <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
-        <small id="speed-top-hint">选择「前 X」时，仅显示使用率排名前 X 的宝可梦。手动添加的不受限制。</small>
-      </div>
-      ${Object.entries(statsSources).map(([key,label])=>`<div class="setting-with-hint">
-        <label class="setting-row"><span>${label} 常用速度配置门槛</span><span class="setting-value"><input id="speed-min-${key}" data-speed-min="${key}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage[key]}" aria-describedby="speed-min-${key}-hint"> %</span></label>
-        <small id="speed-min-${key}-hint">${key==='showdown'?'按速度点数和性格修正的组合占比筛选。':'按速度点数占比筛选，用最常见的三种性格估算速度。'}</small>
-      </div>`).join('')}</section>
+      <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}"> 名</span></label>
+      ${Object.entries(statsSources).map(([key,label])=>
+        `<label class="setting-row"><span>${label} 常用速度配置门槛</span><span class="setting-value"><input id="speed-min-${key}" data-speed-min="${key}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage[key]}"> %</span></label>`).join('')}
+    </section>
     <section class="panel settings-panel"><h2>队伍搜索</h2>
       <label class="setting-row"><span>隐藏无能力点数配置的队伍</span><input id="hide-uninvested-teams" type="checkbox" ${settings.hideUninvestedTeams?'checked':''}></label></section>
     <section class="panel settings-panel settings-account-panel" data-showdown-panel hidden></section>
     <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
-      <p class="subtle">${isAndroidShell?'联网时可在后台自动更新，允许通知后可查看进度。':'网页打开且联网时可自动更新。'}</p>
       <div id="sync-diagnostics"></div></section>
     <button class="panel setting-link settings-shortcut" type="button" data-check-update aria-haspopup="dialog" aria-controls="app-update-dialog">更新</button>
     <button class="panel setting-link settings-shortcut" type="button" data-open-help aria-haspopup="dialog" aria-controls="help-dialog">帮助</button>
@@ -1071,14 +1064,14 @@ function syncSourceListHtml() {
     const state=issues[key] || (key===pending?'working':i<completed?'done':'waiting');
     const label={failed:'更新失败',partial:'有未更新数据',working:'更新中',done:'已完成',waiting:'等待更新'}[state];
     const detail=results[key]?.replace(/^更新失败 · /,'');
-    return `<li data-update-source="${key}"><div><strong>${syncSources[key][0]}</strong>${detail?`<small>${escape(detail)}</small>`:''}</div><span data-state="${state}">${label}</span></li>`;
+    return `<li data-update-source="${key}"><div><strong>${syncSources[key]}</strong>${detail?`<small>${escape(detail)}</small>`:''}</div><span data-state="${state}">${label}</span></li>`;
   }).join('');
 }
 
 function syncStatusSummaryText() {
   const {sources,running,pending,message,issues}=syncState;
   const issueCount=Object.keys(issues).length;
-  return running?message || (pending?`正在更新 ${syncSources[pending][0]}…`:'正在准备更新…'):
+  return running?message || (pending?`正在更新 ${syncSources[pending]}…`:'正在准备更新…'):
     issueCount?Object.values(issues).filter(state=>state==='failed').length===sources.length?'数据更新失败。':'部分数据未能完整更新。':'数据更新完成。';
 }
 
@@ -1089,7 +1082,7 @@ function renderDataAvailabilityDialog() {
   list.innerHTML=issues.length?issues.map(issue=>{
     const state=issue.kind==='outdated'?'partial':'failed';
     const label=issue.kind==='outdated'?'数据过时':'不可用';
-    return `<li data-availability-issue="${escape(issue.id)}"><div><strong>${escape(syncSources[issue.source][0])} · ${escape(issue.label)}</strong><small>${escape(issue.detail)}</small></div><span data-state="${state}">${label}</span></li>`;
+    return `<li data-availability-issue="${escape(issue.id)}"><div><strong>${escape(syncSources[issue.source])} · ${escape(issue.label)}</strong><small>${escape(issue.detail)}</small></div><span data-state="${state}">${label}</span></li>`;
   }).join(''):'<li><div><strong>全部数据已就绪</strong><small>所有规则与统计数据均已恢复最新可用状态。</small></div><span data-state="done">正常</span></li>';
   const syncBox=dataAvailabilityDialog.querySelector('[data-availability-sync]');
   const showSync=availabilityDialogState.synced || syncState.running;
@@ -1161,7 +1154,7 @@ function renderDataUpdate() {
 const syncPolicyDialog=document.querySelector('#sync-policy-dialog');
 function openSyncPolicy(key) {
   syncPolicyDialog.dataset.source=key;
-  syncPolicyDialog.querySelector('#sync-policy-source').textContent=syncSources[key][0];
+  syncPolicyDialog.querySelector('#sync-policy-source').textContent=syncSources[key];
   syncPolicyDialog.querySelector('.option-row').innerHTML=Object.entries(syncPolicies).map(([value,label])=>
     `<button type="button" data-policy="${value}" aria-pressed="${settings.syncPolicies[key]===value}">${label}</button>`).join('');
   syncPolicyDialog.showModal();
@@ -1196,7 +1189,7 @@ function renderSyncStatus() {
     pokeapi:[data?.sources?.pokeapi?.ready?data.sources.pokeapi.revision?.slice(0,7):'数据不可用'].filter(Boolean),
     engine:[engine?.api?`v${engine.version}`:'数据不可用'],
   };
-  diagnostics.innerHTML=Object.entries(syncSources).map(([key,[label,description]])=>{
+  diagnostics.innerHTML=Object.entries(syncSources).map(([key,label])=>{
     const sourceState=availability.bySource[key]?.status || 'ok';
     const stateBadge=sourceState==='outdated'?badge('数据过时','非当前最新规则的数据','warn'):
       sourceState==='unavailable'?badge('不可用','无法获取或解析数据','warn'):'';
@@ -1205,11 +1198,12 @@ function renderSyncStatus() {
     if (syncState.results[key]) lines.push(syncState.results[key]);
     const policy=syncPolicies[settings.syncPolicies[key]];
     return `<div class="sync-source">
-      <div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div>
+      <div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div>
       <div class="sync-times"><span>更新时间 <time>${syncStamp(updated)}</time></span><span>最后检查 <time>${syncStamp(settings.syncChecks[key])}</time></span></div>
       <div class="sync-source-actions">
-        <button type="button" data-auto-sync="${key}" aria-haspopup="dialog" aria-controls="sync-policy-dialog" aria-label="${label} 自动更新，${policy}">自动更新 · ${policy}</button>
-        <button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="手动更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'手动更新'}</button>
+        <span>自动更新</span>
+        <button type="button" data-auto-sync="${key}" aria-haspopup="dialog" aria-controls="sync-policy-dialog" aria-label="${label} 自动更新，${policy}">${policy}</button>
+        <button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中':'更新'}</button>
       </div></div>`;
   }).join('');
   if (focused?.sync && !syncState.running) diagnostics.querySelector(`[data-sync="${focused.sync}"]`)?.focus({preventScroll:true});
@@ -1644,7 +1638,7 @@ function calcChoice(group,key,i,slot) {
     if (key==='preferredStats') {
       const available=availableCalcStatSources();
       return {label:calcChoiceLabels.preferredStats,value:effectivePreferredStats(),
-        choices:available.length?Object.entries(calcChoices.preferredStats):[[effectivePreferredStats(),'无可用数据']],disabled:available.length<=1,
+        choices:available.map(source=>[source,statsSources[source]]),disabled:available.length<=1,
         apply:value=>{if (available.includes(value)) state.preferredStats=value;}};
     }
     return {label:calcChoiceLabels[key],value:state[key],choices:Object.entries(calcChoices[key]),
@@ -1709,17 +1703,26 @@ function calcChoice(group,key,i,slot) {
     disabled:!gmax,apply:value=>{side.maxMode=value;}};
 }
 
+function calcFilterButton(key) {
+  const choice=calcChoice('config',key);
+  const value=choice.choices.find(([id])=>id===choice.value)?.[1];
+  const suffix={scope:'图鉴',mode:'对战',preferredStats:'数据'}[key];
+  const text=value?value+suffix:'无可用数据';
+  return `<button type="button" data-choice-group="config" data-choice-key="${key}" data-cycle-choice
+    aria-label="${choice.label}，${text}" ${choice.disabled?'disabled':''}>${text}</button>`;
+}
+
 function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
   const choice=calcChoice(group,key,i,slot);
   const selected=choice.choices.find(([value])=>value===choice.value) || choice.choices[0];
   const [,value,,type]=selected;
   const numberBox=key==='spikes' || key==='hits' || key==='alliesFainted' || group==='counter';
   const fieldBox=numberBox || key==='isSwitching';
-  const cycle=group==='config' || group==='dex-stats' || group==='board-stats';
+  const cycle=group==='dex-stats' || group==='board-stats';
   const box=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong>`:'';
   const content=group==='hits'?`<span>${escape(choice.moveName)}</span>${box}<span>连击</span>`:
     fieldBox?`${box}<span>${escape(choice.label)}</span>`:
-    `<small>${escape(choice.label)}${cycle && group!=='config' && !choice.disabled?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
+    `<small>${escape(choice.label)}${cycle && !choice.disabled?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
   return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${slot===undefined?'':`data-slot="${slot}"`} ${cycle?'data-cycle-choice':'aria-haspopup="dialog"'} ${choice.disabled?'disabled':''}${fieldBox?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
 }
 
@@ -2136,8 +2139,8 @@ function renderCalc() {
   if (loadedTeam) setCalcScope(teamScope(data,loadedTeam));
   if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
-  const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
-  app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
+  const controls=Object.keys(calcChoices).map(calcFilterButton).join('');
+  app.innerHTML = `<div class="panel filter-bar calc-settings" role="group" aria-label="伤害计算筛选">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
     <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${isChampionCalculator()?'冠军':'全国 · Gen'+generation.num} · ${modes[state.mode]} · Lv.50</small></footer>`;
   if (editor.open) renderEditor();
   renderResults(moves);
@@ -2404,8 +2407,8 @@ function renderSpeed() {
   const modifierButtons=options.filter(([,option])=>option.category!=='item').map(([key,{label}])=>
     chip('modifier',key,label,speedState.modifiers.has(key))).join('')+
     `<button type="button" data-speed-items aria-haspopup="dialog" aria-controls="speed-items-dialog" ${speedItems.length?'':'disabled'}>${speedItemsLabel()}</button>`;
-  const usageLabel=source && speedState.topOnly?`前${settings.speedTop}`:'全部';
-  const statsLabel=source?`${statsSources[source]} · ${modes[mode]}`:'无可用数据';
+  const usageLabel=source && speedState.topOnly?`前${settings.speedTop}使用`:'全宝可梦';
+  const statsLabel=source?statsSources[source]+modes[mode]:'无可用数据';
   const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
     const usage=key==='usage';
     const disabled=usage?!hasTierUsage:adaptive;
@@ -2416,12 +2419,12 @@ function renderSpeed() {
       adaptive?range:`${tier.points}速度`;
     return `<button type="button" data-speed-tier="${key}" aria-pressed="${!disabled && speedState.tiers.has(key)}" ${disabled?'disabled':''}><strong>${tier.label}</strong><small>${!usage && adaptive?'速度种族值':caption}<br>${detail}</small></button>`;
   }).join('');
-  app.innerHTML=`<section class="panel speed-controls">
-    <div class="speed-selectors">
-      <div><h3>图鉴范围</h3><button type="button" data-speed-scope ${bound?'disabled':''} aria-label="切换图鉴范围，当前${sourceLabels[scope]}">${sourceLabels[scope]}</button></div>
-      <div><h3>使用率</h3><button type="button" data-speed-usage aria-label="切换使用率，当前${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button></div>
-      <div><h3>统计数据</h3><button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}</button></div>
+  app.innerHTML=`<div class="panel filter-bar speed-selectors" role="group" aria-label="速度线筛选">
+      <button type="button" data-speed-scope ${bound?'disabled':''} aria-label="图鉴范围，${sourceLabels[scope]}图鉴">${sourceLabels[scope]}图鉴</button>
+      <button type="button" data-speed-usage aria-label="使用率，${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button>
+      <button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}</button>
     </div>
+    <section class="panel speed-controls">
     <div class="speed-filter"><div class="speed-tier-heading"><h3>性格与能力点数</h3>
       <button type="button" data-speed-adaptive aria-pressed="${adaptive}">自适应速度配置</button>
       <button type="button" data-speed-ranges aria-label="设置自适应速度范围" aria-haspopup="dialog" aria-controls="speed-range-dialog">${speedGear}</button></div>
@@ -3056,7 +3059,7 @@ function paintVisibleStats() {
     if (editor.open && !focused?.matches('input, select') && !effectPicker.open) renderEditor();
     if (!teamMemberEditor && state.page==='calc') {
       const statsChoice=app.querySelector('.calc-settings [data-choice-key="preferredStats"]');
-      if (statsChoice) statsChoice.outerHTML=calcChoiceButton('config','preferredStats');
+      if (statsChoice) statsChoice.outerHTML=calcFilterButton('preferredStats');
     }
     renderResults();
   }
@@ -3313,7 +3316,8 @@ document.addEventListener('click', event => {
     const {choiceGroup:group,choiceKey:key}=d;
     if (d.cycleChoice!==undefined) {
       const focusRoot=editorContent.contains(button)?editorContent:app;
-      const {choices,value,apply}=calcChoice(group,key);
+      const {choices,value,apply,disabled}=calcChoice(group,key);
+      if (disabled || !choices.length) return;
       const index=choices.findIndex(([current])=>current===value);
       apply(choices[(index+1)%choices.length][0]);
       if (group==='dex-stats') document.querySelector('#dex-statistics').innerHTML=dexStatistics();
@@ -3934,7 +3938,7 @@ async function checkAppUpdate() {
 }
 
 async function syncSource(source) {
-  const label=syncSources[source][0];
+  const label=syncSources[source];
   syncState.pending=source;
   syncState.message=`正在更新 ${label}…`;
   const checked=Date.now();

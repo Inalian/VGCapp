@@ -192,7 +192,6 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
 .setting-row input[type=checkbox]{flex:none;width:1.05rem;height:1.05rem;margin:0}
 .setting-value{display:flex;justify-content:flex-end;align-items:center;gap:.36rem;flex:none;font-size:.8rem}
 .setting-value input{width:4rem;padding:.24rem .26rem!important;text-align:center;font-variant-numeric:tabular-nums}
-.setting-with-hint small{display:block;padding:0 0 .45rem;font-size:.75rem;line-height:1.45}
 .settings-grid .setting-link{display:flex;justify-content:space-between;align-items:center;gap:.6rem;width:100%;min-height:2.55rem;text-align:left;font-size:.86rem}
 .settings-grid .setting-link::after{content:"";flex:none;width:.38rem;height:.38rem;margin-inline-end:.2rem;border:solid var(--muted);border-width:1px 1px 0 0;transform:rotate(45deg)}
 .settings-panel .setting-link{padding:.3rem 0;border-width:1px 0 0;border-radius:0}
@@ -279,10 +278,10 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
 .sync-source small{overflow-wrap:anywhere}
 .sync-source>.sync-times{grid-template-columns:repeat(2,minmax(0,1fr));max-width:32rem;gap:.35rem;color:var(--muted);font-size:min(.81rem,3.45cqi);white-space:nowrap}
 .sync-times time{display:inline-block;width:8.35em;font:inherit;font-family:Arial,Roboto,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
-.sync-source>.sync-source-actions{grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:.5rem}
+.sync-source>.sync-source-actions{grid-template-columns:auto auto 1fr;align-items:center;gap:.5rem;font-size:.82rem}
+.sync-source-actions [data-sync]{justify-self:end}
 .sync-times span:last-child{text-align:right}
 .sync-times span time{text-align:left}
-@container (max-width:305px){.sync-source-actions button{font-size:.72rem}}
 @media(max-width:640px){.move-title{grid-template-columns:1.58rem minmax(0,1fr) 1.75rem 3.55rem 3.95rem}}
 @media(max-width:480px){.stat-move .move-title{grid-template-columns:1.58rem minmax(0,1fr) 1.7rem 3rem 3.4rem}}
 @media(max-width:370px){.teammate-row{grid-template-columns:1.05rem minmax(0,1fr) var(--species-type-width) 3.2rem}}
@@ -323,14 +322,12 @@ button.stat-move{display:block;padding:.34rem .3rem}
 #speed-item-options label{cursor:pointer}
 #speed-item-options label:first-child{border-top:0}
 #sync-policy-source{font-size:.87rem}
-.speed-selectors{display:grid;grid-template-columns:1fr 1fr 1.55fr;gap:.45rem}
-.speed-selectors>div{display:grid;gap:.32rem;min-width:0}
-.speed-selectors h3{margin:0}
-.speed-selectors button{min-width:0;height:var(--control-sm-height);padding:0 .2rem;font-size:.82rem;white-space:nowrap}
-.speed-selectors button:disabled{color:var(--muted);border-style:dashed}
-.speed-selectors [data-speed-stats]{font-size:.78rem}
+.filter-bar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));container-type:inline-size;gap:.4rem;margin-bottom:.65rem;padding:.55rem .7rem}
+.filter-bar>button{height:var(--control-height);min-width:0;padding:0 .1rem;font-size:min(.85rem,4cqi);white-space:nowrap;text-align:center}
+.filter-bar>button:disabled{color:var(--muted);border-style:dashed}
+@media(max-width:560px){.filter-bar{gap:.27rem;padding:.45rem}}
 .speed-tier-heading,.speed-range-actions{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
-.speed-tier-heading{margin:.68rem 0 .32rem}
+.speed-tier-heading{margin:0 0 .32rem}
 .speed-tier-heading h3{margin:0}
 .speed-tier-heading button,.speed-range-actions button{font-size:.79rem;min-height:var(--control-sm-height);padding:.18rem .55rem;white-space:nowrap}
 .speed-tier-heading button{display:inline-flex;align-items:center;justify-content:center}
@@ -343,7 +340,7 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-range-row small{display:block;font-size:.72rem}
 .speed-range-row input{min-width:0;width:100%;text-align:center;font-variant-numeric:tabular-nums;padding:.4rem .1rem}
 .speed-range-row input::-webkit-inner-spin-button{appearance:none}
-@media(max-width:360px){.speed-controls h3{font-size:.9rem}.speed-tier-heading button{font-size:.72rem;padding-inline:.35rem}.speed-selectors button{font-size:.74rem}.speed-selectors [data-speed-stats]{font-size:.7rem}}
+@media(max-width:360px){.speed-controls h3{font-size:.9rem}.speed-tier-heading button{font-size:.72rem;padding-inline:.35rem}}
 .speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem;align-items:stretch}
 .speed-tier-options button{padding:.35rem .08rem;min-width:0;display:grid;align-content:start;gap:.25rem;line-height:1.28;font-size:.82rem}
 .speed-tier-options button small{font-size:.66rem}
@@ -499,7 +496,6 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .choice-toolbar .calc-choice :is(small,strong){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .usage-heading{display:flex;align-items:center;justify-content:space-between}
 .usage-heading .calc-choice{min-width:6rem}
-.calc-settings{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:.65rem;padding:.55rem .7rem}
 .calc-choice{min-width:0;display:grid;gap:.12rem;text-align:left;padding:.42rem .65rem;align-content:center}
 .calc-choice small{font-size:.74rem}
 .calc-choice strong{font-size:.85rem;overflow-wrap:anywhere}
@@ -522,7 +518,6 @@ button.stat-move{display:block;padding:.34rem .3rem}
 @media(max-width:640px){.champion-stats-toolbar{margin-inline:0}}
 @media(max-width:560px){
   .choice-toolbar{gap:.27rem}
-  .calc-settings{padding:.45rem}
   .champion-stats-toolbar{margin-inline:-.25rem}
   .choice-toolbar .calc-choice{padding:.33rem .27rem}
   .choice-toolbar .calc-choice small{font-size:.68rem}
@@ -942,7 +937,7 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 }
 .settings-grid .theme-options button{height:var(--control-height)}
 .settings-grid .sync-panel-head button,.sync-source-actions button{height:var(--control-sm-height);padding:0 .6rem;display:inline-flex;align-items:center;justify-content:center}
-.sync-source-actions button{min-width:4rem}
+.sync-source-actions button{width:4.2rem}
 .sync-source-title{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 
 #data-availability-dialog{width:min(30rem,calc(100% - 1.5rem));max-height:calc(100dvh - 1.5rem);padding:0;overflow:hidden}
