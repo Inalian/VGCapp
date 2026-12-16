@@ -335,6 +335,28 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-selectors>div{display:grid;gap:.32rem;min-width:0}
 .speed-selectors h3{margin:0}
 .speed-selectors button{min-width:0;height:var(--control-sm-height);padding:0 .2rem;font-size:.82rem;white-space:nowrap}
+.speed-selectors [data-state=fixed]{opacity:1;cursor:default;background:var(--canvas)}
+.speed-selectors [data-state=unavailable]{color:var(--muted);border-style:dashed}
+.speed-selectors h3 small{font-size:.7rem;font-weight:500;vertical-align:middle}
+.speed-tier-heading,.speed-range-header,.speed-range-actions{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
+.speed-tier-heading{margin:.68rem 0 .32rem}
+.speed-tier-heading h3,.speed-range-header h2{margin:0}
+.speed-tier-heading button,.speed-range-header button,.speed-range-actions button{font-size:.79rem;min-height:var(--control-sm-height);padding:.18rem .55rem;white-space:nowrap}
+.speed-tier-heading button{display:inline-flex;align-items:center;gap:.35rem}
+.speed-tier-heading button::before{content:"";width:.56rem;height:.56rem;border-radius:50%;border:1px solid var(--muted)}
+.speed-tier-heading button[aria-pressed=true]::before{border-color:var(--accent);background:var(--accent)}
+.speed-tier-heading:has([aria-pressed=true])+.speed-tier-options button:disabled:not([data-speed-tier=usage]){opacity:.8;background:var(--canvas)}
+#speed-range-dialog{width:min(25rem,calc(100% - 1.5rem));padding:.95rem}
+#speed-range-form{float:none;display:grid;gap:.6rem}
+#speed-range-form .subtle{margin:0;line-height:1.55}
+.speed-range-row{display:grid;grid-template-columns:minmax(6rem,1.5fr) minmax(0,1fr) auto minmax(0,1fr);gap:.45rem;align-items:center;padding:.55rem 0;border-top:1px solid var(--line);font-size:.86rem}
+.speed-range-row small{display:block;font-size:.72rem}
+.speed-range-row input{min-width:0;width:100%;text-align:center;font-variant-numeric:tabular-nums;padding:.4rem .1rem}
+.speed-range-row input::-webkit-inner-spin-button{appearance:none}
+.speed-range-actions{justify-content:flex-end}
+.speed-range-actions [data-speed-manual]{margin-right:auto}
+.speed-apply{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:650}
+@media(max-width:360px){.speed-tier-heading h3{font-size:.9rem}.speed-tier-heading button{font-size:.72rem;padding-inline:.35rem}.speed-selectors button{font-size:.74rem}}
 .speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem;align-items:stretch}
 .speed-tier-options button{padding:.35rem .08rem;min-width:0;display:grid;align-content:start;gap:.25rem;line-height:1.28;font-size:.82rem}
 .speed-tier-options button small{font-size:.66rem}

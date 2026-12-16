@@ -230,6 +230,18 @@ SOFTWARE.
     <div class="speed-chips"></div>
     <form method="dialog"><button>取消</button></form>
   </dialog>
+  <dialog id="speed-range-dialog" aria-labelledby="speed-range-title">
+    <form id="speed-range-form">
+      <div class="speed-range-header"><h2 id="speed-range-title">自适应速度配置</h2><button type="button" data-speed-defaults>恢复默认</button></div>
+      <p class="subtle">按速度种族值筛选，包含两端。范围可重叠，上限留空表示不限。未覆盖的区间仅显示符合门槛的常用配置。</p>
+      <div id="speed-ranges"></div>
+      <div class="speed-range-actions">
+        <button type="button" data-speed-manual>关闭自适应</button>
+        <button type="button" data-speed-cancel>取消</button>
+        <button type="submit" class="speed-apply">启用</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="speed-clear-dialog" aria-labelledby="speed-clear-title">
     <h2 id="speed-clear-title">确认清空全部已添加宝可梦？</h2>
     <form method="dialog" class="speed-clear-actions"><button>取消</button><button type="button" data-speed-confirm-clear>确认</button></form>
