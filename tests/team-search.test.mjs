@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {pasteTeams,matchesTeam,pasteRule,reportedScore,resultPeriod,sortTeams} from '../src/team-search.js';
+import {createTeamPage} from '../src/team-page.js';
 import {prepareShowdownTeam,profileElo} from '../src/showdown-teams.js';
 
 const snapshot=JSON.parse(readFileSync(new URL('../public/snapshot.json',import.meta.url)));
@@ -87,4 +88,22 @@ test('same-day Showdown results retain their time range',()=>{
   const format='gen9championsbssregmd';
   const rows=[12,9].map(hour=>({format,uploaded:new Date(2026,11,8,hour,15).getTime()}));
   assert.match(resultPeriod(rows),/09:15 至 12:15$/);
+});
+
+test('公开卡片复用成员布局，只有带队伍码的 VGCPastes 队伍显示码标',()=>{
+  const target={addEventListener(){}};
+  const pikachu={name:'皮卡丘',types:['电']};
+  const {memberIdentity,searchTools}=createTeamPage({
+    root:target,dialog:target,sortDialog:target,data:()=>({species:{pikachu}}),
+    escape:String,name:p=>p.name,types:p=>p.types.join(''),
+  });
+  const team={name:'示例',author:'Alice',event:'决赛',code:'AB12345678',score:'Top 8',sets:[{species:'Pikachu'}]};
+  const card=searchTools.card(team,null,0);
+  assert.ok(card.includes(memberIdentity(pikachu)));
+  assert.match(card,/示例.*>码<.*Top 8/);
+  assert.match(card,/Alice · 决赛.*<time>/);
+  assert.doesNotMatch(searchTools.card({...team,code:''},null,1),/>码</);
+  const showdown=searchTools.card({...team,format:'champions'},null,2);
+  assert.doesNotMatch(showdown,/>码</);
+  assert.match(showdown,/Alice · Showdown/);
 });

@@ -2098,7 +2098,7 @@ function loadedTeamBox(team,kind) {
     const label=escape(entry?name(entry):member.id);
     const pressed=kind==='calc'?headerTeamState.calcSelectedSlot===slot:Boolean(speedState.imports[`team:${team.id}:${slot}`]);
     const attr=kind==='calc'?`data-calc-team-member="${slot}"`:`data-speed-team-member="${slot}"`;
-    return `<button type="button" class="loaded-team-item" ${attr} data-type-count="${entry?.types?.length || 0}" aria-pressed="${pressed}" title="${label}"><span class="result-name loaded-team-name"><strong>${label}</strong></span><span class="loaded-team-types">${entry?types(entry):''}</span></button>`;
+    return `<button type="button" class="loaded-team-item" ${attr} aria-pressed="${pressed}" title="${label}">${teamPage.memberIdentity(entry,member.id)}</button>`;
   }).filter(Boolean).join('');
   return `<section class="panel loaded-team-box" aria-label="已加载队伍 ${escape(team.name)}"><div class="loaded-team-header"><span class="result-name loaded-team-title" title="${escape(team.name)}"><strong>${escape(team.name)}</strong></span><small class="loaded-team-time">${escape(teamBoxTime.format(team.updated))}</small></div>${items?`<div class="loaded-team-grid">${items}</div>`:'<p class="subtle">当前队伍暂无宝可梦。</p>'}</section>`;
 }

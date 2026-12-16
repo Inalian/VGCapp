@@ -83,13 +83,17 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     return `<button type="button" class="team-empty-slot team-add-slot" data-team-add="${slot}" data-team-id="${escape(team.id)}" aria-label="添加第 ${slot+1} 只宝可梦">+</button>`;
   }
 
+  function memberIdentity(pokemon,fallback) {
+    return `<span class="team-member-identity">${scrollText(pokemon?name(pokemon):fallback,'strong')}<span class="team-member-types">${pokemon?types(pokemon):''}</span></span>`;
+  }
+
   function memberGrid(team,editing) {
     const slots=Array.from({length:teamSize},(_,slot)=>{
       const member=team.members[slot];
       if (!member) return addMemberButton(team,slot);
-      return `<div class="team-member-tile"><button type="button" data-team-member="${slot}" data-team-id="${escape(team.id)}">${scrollText(label(member), 'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></button>${editing?`<button type="button" class="team-remove-member" data-team-remove-member="${slot}" aria-label="移除${escape(label(member))}">×</button>`:''}</div>`;
+      return `<div class="team-member-tile"><button type="button" data-team-member="${slot}" data-team-id="${escape(team.id)}">${memberIdentity(entry(member),member.id)}</button>${editing?`<button type="button" class="team-remove-member" data-team-remove-member="${slot}" aria-label="移除${escape(label(member))}">×</button>`:''}</div>`;
     });
-    return `<div class="team-grid">${slots.join('')}</div>`;
+    return `<div class="team-grid${editing?' is-editing':''}">${slots.join('')}</div>`;
   }
 
   function list() {
@@ -161,7 +165,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         return `<${box} class="team-stat"><span class="${color}">${statLabels[i]}</span><b>${numbers[axis] ?? '—'}</b><meter min="0" max="32" value="${points}" aria-label="${statLabels[i]}能力点数"></meter><small>${points}</small></${box}>`;
       });
       const inner=`<${box} class="team-member-summary">
-        <${box} class="team-member-identity">${scrollText(label(member),'strong')}<span class="team-member-types">${entry(member)?types(entry(member)):''}</span></${box}>
+        ${memberIdentity(entry(member),member.id)}
         <${box} class="team-member-effects">${gender(member,entry(member))}${scrollText(ability,'span',ability)}${scrollText(item)}</${box}></${box}>
         <${box} class="team-member-details"><${box} class="team-move-grid" aria-label="招式">${moves.join('')}</${box}><${box} class="team-stat-grid" aria-label="能力">${values.join('')}</${box}></${box}>`;
       if (targetId) {
@@ -171,8 +175,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         cards.push(`<article class="team-showcase-member">${inner}</article>`);
       }
     }
-    const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`队伍码 ${team.code || '—'}`)}</small><small>${scrollText(`分享人 ${team.sharer || '—'}`)}</small></div>`:
-      team.showdown?.author?`<div class="team-share-meta"><small>${scrollText(`上传者 ${team.showdown.author}`)}</small>${Number.isFinite(team.showdown.uploaded)?`<small>${scrollText(`上传 ${updatedTime.format(team.showdown.uploaded)}`)}</small>`:''}</div>`:'';
+    const metadata=team.code || team.sharer?`<div class="team-share-meta"><small>${scrollText(`代码 ${team.code || '—'}`)}</small><small>${scrollText(`分享 ${team.sharer || '—'}`)}</small></div>`:
+      team.showdown?.author?`<div class="team-share-meta"><small>${scrollText(`分享 ${team.showdown.author}`)}</small>${Number.isFinite(team.showdown.uploaded)?`<small>${scrollText(`日期 ${updatedTime.format(team.showdown.uploaded)}`)}</small>`:''}</div>`:'';
     const hasMembers=team.members.some(Boolean);
     const actions=search?'':online?'<div class="team-dialog-actions"><button type="button" data-team-browse-back>取消</button><button type="button" data-team-browse-save>导入</button></div>':
       `<div class="team-showcase-actions">${back}<div class="team-showcase-tools"><button type="button" data-team-export ${hasMembers?'':'disabled'}>导出</button><button type="button" data-team-delete>删除</button></div></div>`;
@@ -221,15 +225,21 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       const set=team.sets[slot];
       if (!set) return '<span class="team-browse-slot team-browse-empty" aria-hidden="true">—</span>';
       const pokemon=dex().species[statsId(set.species)];
-      return `<span class="team-browse-slot">${scrollText(pokemon?name(pokemon):set.species)}<span class="team-member-types">${pokemon?types(pokemon):''}</span></span>`;
+      return `<span class="team-browse-slot">${memberIdentity(pokemon,set.species)}</span>`;
     }).join('');
     const author=ranking?.username || team.author || (index!==undefined?'未知上传者':'');
     const score=team.score || (ranking?`#${ranking.rank} · ${ranking.elo} Elo`:'—');
     const rating=`<small class="team-browse-rank">${scrollText(score)}${team.selfReported?'<sup aria-label="自报">*</sup>':''}</small>`;
     const date=index!==undefined?`<time>${escape(team.date || '时间未知')}</time>`:Number.isFinite(team.uploaded)?`<time datetime="${new Date(team.uploaded).toISOString()}" title="${escape(updatedTime.format(team.uploaded))}">${escape(uploadTime.format(team.uploaded))}</time>`:'';
+    const origin=team.format?'Showdown':team.event || team.player || 'VGCPastes';
+    const code=!team.format && team.code?'<span class="badge ok" aria-label="有队伍码">码</span>':'';
+    const heading=index===undefined
+      ?`${scrollText(team.name,'strong')}<small>${author?scrollText(author):''}</small>${rating}${date}`
+      :`<span class="public-title">${scrollText(team.name,'strong')}${code}</span>${rating}
+        <small>${scrollText(author===origin?author:author+' · '+origin)}</small>${date}`;
     return `<button type="button" class="team-browse-card" ${index===undefined?`data-team-browse-row="${team.id}"`:`data-public-row="${index}"`}>
-      <span class="team-browse-heading">${scrollText(team.name,'strong')}<small>${author?scrollText(author):''}</small>${rating}${date}</span>
-      <span class="team-browse-roster">${roster}</span>${index!==undefined?`<span class="public-footer">${scrollText(team.event || team.player || 'Showdown')}${team.code?'<small class="badge ok">有队伍码</small>':''}</span>`:''}</button>`;
+      <span class="team-browse-heading">${heading}</span>
+      <span class="team-browse-roster">${roster}</span></button>`;
   }
 
   function paintBrowseList() {
@@ -615,7 +625,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       const mon=entry(resolved) || entry(member);
       const monName=mon?name(mon):resolved.id;
       const checked=coverageState.checkedSlots.has(slot);
-      return `<button type="button" class="loaded-team-item coverage-team-slot" data-coverage-slot="${slot}" data-type-count="${mon?.types?.length || 0}" aria-pressed="${checked}" title="${escape(monName)}"><span class="result-name loaded-team-name"><strong>${escape(monName)}</strong></span><span class="loaded-team-types">${mon?types(mon):''}</span></button>`;
+      return `<button type="button" class="loaded-team-item coverage-team-slot" data-coverage-slot="${slot}" aria-pressed="${checked}" title="${escape(monName)}">${memberIdentity(mon,monName)}</button>`;
     }).join('');
 
     const arrow=coverageState.sortOrder===1?'↑':'↓';
@@ -970,7 +980,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     return false;
   }
 
-  return {searchTools:{card:browseCard,showcase,toggleForm:toggleShowcaseForm,
+  return {memberIdentity,searchTools:{card:browseCard,showcase,toggleForm:toggleShowcaseForm,
       save:({name,...fields},row)=>newTeam(name,{...fields,publicId:row.id}),
       findSaved:row=>teams.some(team=>team.publicId===row.id || (row.format && team.showdown?.id===row.id))},
     render,showList,click,setView,handleBack,isShowcase:()=>screen==='show' && Boolean(active()),

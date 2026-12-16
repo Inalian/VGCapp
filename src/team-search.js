@@ -234,15 +234,14 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
   function details() {
     const {row,team}=detail;
     const saved=findSaved(row);
-    const field=(label,value,wide=false)=>`<div class="${label==='上传者 Elo'?'wide public-elo':wide?'wide':label==='配置上传'?'public-uploader':''}"><dt>${label}</dt><dd>${scrollText(value || '—')}</dd></div>`;
+    const field=(label,value,cls='')=>`<div class="${cls}"><dt>${label}</dt><dd>${scrollText(value || '—')}</dd></div>`;
     const score=row.score?row.score+(row.selfReported?'（自报）':''):'未提供';
     const meta=[
       field('来源',source+' · '+modeName()),field('日期',row.date),
-      field('分享人',row.author),isPaste()?field('配置上传',row.pasteAuthor):'',
-      isPaste()?field('选手',row.player):'',field(isPaste()?'成绩':'上传者 Elo',score,!isPaste()),
-      isPaste()?field('赛事',row.event,true):'',
+      field('分享',row.author),isPaste()?field('上传',row.pasteAuthor):field('积分',score,'public-elo'),
+      ...(isPaste()?[field('选手',row.player),field('成绩',score),field('赛事',row.event,'wide')]:[]),
     ];
-    const code=row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
+    const code=isPaste() && row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
     const warnings=[detail.warning,row.incomplete?'部分性格或能力点未公开，缺失项按无修正性格或 0 点预览和导入。':'',detail.error].filter(Boolean);
     return `<section class="panel public-info"><div class="public-detail-actions">${back}${code}
       <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入':'导入'}</button></div>
@@ -262,7 +261,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     if (detail && !isPaste()) watchRating(detail.row,root.querySelector('.public-info'),controller.signal);
     if (!detail) {
       const signal=mountList(root.querySelector('.team-browse-list'),{
-        rows:results,height:'9.25rem',draw:(row,i)=>card(row,null,i),visible:byScore?undefined:watchRating,
+        rows:results,height:'var(--public-card-height)',draw:(row,i)=>card(row,null,i),visible:byScore?undefined:watchRating,
       });
       completeScores(signal);
     }
@@ -305,7 +304,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       } catch {notify('保存失败，请检查本地存储空间。',true);}
     } else if ('publicCopy' in d) {
       const code=detail.row.code;
-      void Promise.resolve().then(()=>navigator.clipboard.writeText(code)).catch(()=>{
+      void Promise.resolve().then(()=>navigator.clipboard.writeText(code)).then(()=>notify('已复制队伍码')).catch(()=>{
         if (button.isConnected) notify('请长按队伍码手动复制。',true);
       });
     }
