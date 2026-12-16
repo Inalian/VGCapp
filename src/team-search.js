@@ -1,3 +1,4 @@
+import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
 import {loadShowdownLadder,loadShowdownTeams,prepareShowdownTeam} from './showdown-teams.js';
 import {teamNameLimit,teamSize} from './teams.js';
@@ -41,6 +42,7 @@ export function matchesTeam(row,selected,codesOnly,snapshot) {
 export function createTeamSearch({root,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,pick,beforeDetail}) {
   const selected=new Set();
   let mode='doubles',key='',regs=[],rows=[],detail,loading=false,error='',notice='',limit=batch;
+  let cap=null;
   let codesOnly=false,controller,started=false,scroll=0,revision=0;
   const isPaste=()=>mode==='doubles' && key!=='showdown';
   const active=()=>root.querySelector('.public-search');
@@ -60,7 +62,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     }
     started=loading=true;
     error=notice='';
-    if (!refresh) rows=[];
+    if (!refresh) {rows=[];cap=null;}
     limit=batch;
     paint();
     try {
@@ -80,7 +82,9 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
         const format=data().formats?.[mode];
         if (!format) throw Error('赛制不可用');
         const ladder=format.ladder?loadShowdownLadder(get,format.id).catch(()=>null):null;
-        const teams=await loadShowdownTeams(get,format.id,data());
+        const teams=await loadShowdownTeams(get,format.id,data(),{
+          signal:request.signal,onLimit:n=>{if (controller===request) cap=n;},
+        });
         if (controller!==request) return;
         rows=teams.map(row=>({...row,date:Number.isFinite(row.uploaded)?dateFormat.format(row.uploaded):''}));
         paint();
@@ -108,7 +112,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     const chips=[...selected].map(id=>`<button data-public-remove="${escape(id)}" aria-label="移除${escape(name(data().species[id]))}">${escape(name(data().species[id]))} ×</button>`);
     const tabs=regs.map(r=>button(r.name.replace(/^Champions /,''),`data-public-reg="${r.key}"`,key===r.key));
     if (!tabs.length) tabs.push(button('VGCPastes','data-public-reg="latest"',paste));
-    const hint=paste?'VGCPastes · 公开日期与赛事成绩':'Showdown · 最近 20 支，积分为上传者当前天梯分';
+    const hint=paste?'VGCPastes · 公开日期与赛事成绩':`Showdown${cap?' · 上限 '+cap+' 支':''} · 上传者天梯分`;
     return `<section class="panel public-filters">
       <div class="speed-chips">${button('双打','data-public-mode="doubles"',mode==='doubles')}${button('单打','data-public-mode="singles"',mode==='singles')}
       ${paste?button('仅有队伍码','data-public-codes',codesOnly):''}
@@ -116,6 +120,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       ${mode==='doubles'?`<div class="speed-chips public-regs">${tabs.join('')}${button('Showdown','data-public-reg="showdown"',!paste)}</div>`:''}
       <div class="speed-chips"><button data-public-pick ${selected.size>=teamSize?'disabled':''}>＋ 添加宝可梦</button>${chips.join('')}
       ${chips.length?'<button data-public-clear>清空</button>':''}</div>
+      ${!paste && showdownSession.state.available && cap===20?'<div class="speed-chips"><button data-showdown-account>登录或管理 Showdown 账号</button><small>登录后最多 200 支</small></div>':''}
       <div class="public-count"><small>${hint}</small><strong>${selected.size>1?'同时包含 · ':''}${results.length} 支</strong></div>
       </section>
       <p class="subtle" role="status">${error || (!results.length?(loading?'正在读取公开队伍…':rows.length?'没有匹配队伍，请减少筛选条件或切换赛制。':'该赛制暂时没有公开队伍。'):'')}</p>
@@ -209,5 +214,15 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       }).catch(()=>{status.textContent='请长按队伍码手动复制。';});
     }
   }
+  showdownSession.subscribe(reason=>{
+    if (reason!=='closed' || isPaste()) return;
+    controller?.abort();
+    controller=null;
+    started=false;
+    detail=null;
+    rows=[];
+    cap=null;
+    paint();
+  });
   return {render,select,selected,click,close,hasDetail:()=>Boolean(detail)};
 }

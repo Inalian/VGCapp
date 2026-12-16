@@ -8,6 +8,7 @@ import {cleanFormatLabel,evaluateChampionMode,evaluateDataAvailability,evaluateS
 import {availableBattleForms, battleFormSwitchTarget, duplicateSpeciesMap, isBattleOnlyForm, mergedBattleForms, nextBattleForm, switchBattleFormState} from './battle-forms.js';
 import {championConfiguration,createCalculatorPokemon,fillMoveSlots,highestUsage,moveSlotCount,pokemonSettingsOptions,rankMoveChoices,renderPokemonSettings,renderStatControls} from './pokemon-settings.js';
 import {createChampionRecommendations,hasPokemonPresets,matchesPokemonPreset,pokemonPresets,renderPokemonRecommendations} from './pokemon-recommendations.js';
+import {showdownSession} from './showdown-session.js';
 import {createTeamSearch} from './team-search.js';
 import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
@@ -962,6 +963,27 @@ function renderUsageBoard() {
   app.innerHTML=`<section class="panel usage-board"><h2>冠军使用率榜</h2>${championStatsControls('board')}${rows || empty}</section>`;
 }
 
+function renderShowdownAccount() {
+  const panel=app.querySelector('[data-showdown-panel]');
+  if (!panel) return;
+  const {available,status,name,limit}=showdownSession.state;
+  panel.hidden=!available;
+  if (!available) return;
+  const signed=status==='signed';
+  const label={unknown:'待检查',checking:'正在检查…',guest:'未登录',offline:'无法确认，请检查网络',signed:name || '已登录'}[status];
+  const quota=limit?`最多 ${limit} 支`:signed?'查询后确认':'游客最多 20 支';
+  panel.innerHTML=`<div class="sync-panel-head"><h2>Showdown 账号</h2>
+    <button data-showdown-check ${status==='checking'?'disabled':''}>刷新状态</button></div>
+    <div class="setting-row" role="status"><span>登录状态</span><strong>${escape(label)}</strong></div>
+    <div class="setting-row"><span>每个赛制的公开队伍</span><span>${quota}</span></div>
+    <div class="setting-with-hint"><small>在官网完成登录或点击 Log out 退出，再点「完成并返回」。登录后最多可查 200 支，以服务器返回为准。Google 登录可能受限。</small></div>
+    <div class="speed-chips"><button data-showdown-account>${signed?'管理账号 / 退出登录':'登录 Showdown'}</button></div>`;
+}
+showdownSession.subscribe(reason=>{
+  renderShowdownAccount();
+  if (reason==='connected' && state.page==='settings') void showdownSession.check();
+});
+
 function renderSettings() {
   app.innerHTML=`<div class="settings-grid" role="region" aria-label="设置">
     <section class="panel settings-panel"><h2>外观</h2>
@@ -997,6 +1019,7 @@ function renderSettings() {
         <label class="setting-row"><span>常用速度配置门槛</span><span class="setting-value"><input id="speed-min-usage" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage}" aria-describedby="speed-min-usage-hint"> %</span></label>
         <small id="speed-min-usage-hint">同一只宝可梦的速度点数和性格修正组合达到此使用占比时，列入 Showdown 常用配置。</small>
       </div></section>
+    <section class="panel settings-panel" data-showdown-panel hidden></section>
     <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
       <label class="setting-row"><span>每周执行同步</span><input id="weekly-sync" type="checkbox" ${settings.weeklySync?'checked':''}></label>
       <div id="sync-diagnostics"></div></section>
@@ -1004,6 +1027,9 @@ function renderSettings() {
     <button class="panel setting-link settings-shortcut" type="button" data-open-help aria-haspopup="dialog" aria-controls="help-dialog">帮助</button>
     <button class="panel setting-link settings-shortcut" type="button" data-open-about aria-haspopup="dialog" aria-controls="about-dialog">关于</button>
   </div>`;
+  renderShowdownAccount();
+  if (showdownSession.state.status==='unknown' ||
+      (showdownSession.state.status==='signed' && !showdownSession.state.name)) void showdownSession.check();
   renderSyncStatus();
 }
 
@@ -3031,6 +3057,8 @@ document.addEventListener('click', event => {
     headerTeamTrigger?.focus({preventScroll:true});
     return;
   }
+  if ('showdownAccount' in d) {showdownSession.open();return;}
+  if ('showdownCheck' in d) {void showdownSession.check();return;}
   if (state.page==='search' && teamSearch.hasDetail() && ('publicBack' in d || d.page==='search')) {
     if (!isAndroidShell && navHistory.at(-1)?.page==='search') history.back();
     else handleGlobalBack();

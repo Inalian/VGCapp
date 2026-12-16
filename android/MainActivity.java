@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "vgc-app.invalid";
     private WebMessagePort iconPort;
     private WebView web;
+    private final Showdown showdown = new Showdown(this);
 
     private String applyLauncherPreset(String preset) {
         if (!preset.matches("[0-9]{1,2}:[a-z0-9_]{1,24}")) return "failed";
@@ -67,9 +68,10 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void connectLauncherIcon(WebView web, String address) {
+    private void connectAppPorts(WebView web, String address) {
         Uri origin = Uri.parse("https://" + HOST);
         if (!(origin + "/").equals(address) && !(origin + "/index.html").equals(address)) return;
+        showdown.connect(web, origin);
         if (iconPort != null) iconPort.close();
         WebMessagePort[] ports = web.createWebMessageChannel();
         iconPort = ports[0];
@@ -87,6 +89,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (showdown.closeAccount()) return;
         if (web == null) {
             super.onBackPressed();
             return;
@@ -99,6 +102,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        showdown.destroy();
         if (iconPort != null) {
             iconPort.close();
             iconPort = null;
@@ -223,7 +227,7 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                connectLauncherIcon(view, url);
+                connectAppPorts(view, url);
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();

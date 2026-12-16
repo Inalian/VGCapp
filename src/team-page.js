@@ -213,7 +213,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
 
   function showBrowseList(focus='[data-team-browse-mode]',scroll=0) {
     showDialog(`<div class="team-browse-header"><div class="team-browse-bar">
-      <div class="team-browse-summary"><span id="team-workflow-title" class="team-browse-note">仅支持查询最新前 20 个队伍</span><span class="team-browse-rule" data-team-browse-rule></span></div>
+      <div class="team-browse-summary"><span id="team-workflow-title" class="team-browse-note">最新公开队伍</span><span class="team-browse-rule" data-team-browse-rule></span></div>
       <button type="button" data-team-browse-mode></button><button type="button" data-team-dialog-close>关闭</button>
       </div></div>
       <p class="team-dialog-status subtle" data-team-browse-error role="status"></p>
@@ -246,7 +246,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     toggle.textContent=mode;
     toggle.disabled=!browseResults?.[browseMode==='doubles'?'singles':'doubles']?.format;
     toggle.setAttribute('aria-label',`当前${mode}，切换到${browseMode==='doubles'?'单打':'双打'}`);
-    const {format,teams=[],rankings,failed}=browseResults[browseMode] || {};
+    const {format,teams=[],rankings,failed,cap}=browseResults[browseMode] || {};
+    dialog.querySelector('.team-browse-note').textContent=cap?`最近 ${teams.length} 支 · 上限 ${cap}`:'最新公开队伍';
     const ruleText=format?format.name.replace(/^\[[^\]]+\]\s*/,'')+(failed?' · 读取失败':''):'暂无已公布规则';
     dialog.querySelector('[data-team-browse-rule]').innerHTML=scrollText(ruleText);
     const rows=teams.slice(0,browseLimit).map(team=>browseCard(team,rankings?.get(team.author)));
@@ -281,10 +282,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       const {loadChampionRankedFormats}=await import('./upstream.js');
       const formats=Object.entries(await loadChampionRankedFormats(get,dex()?.formats));
       const ladders=Promise.allSettled(formats.map(([,format])=>format.ladder?loadShowdownLadder(get,format.id):undefined));
-      const teams=await Promise.allSettled(formats.map(([,format])=>loadShowdownTeams(get,format.id,dex())));
+      const caps={};
+      const teams=await Promise.allSettled(formats.map(([mode,format])=>loadShowdownTeams(get,format.id,dex(),
+        {signal:controller.signal,onLimit:limit=>{caps[mode]=limit;}})));
       if (browseRequest!==controller || !dialog.open) return;
       browseResults=Object.fromEntries(formats.map(([mode,format],index)=>[mode,{format,
-        teams:teams[index].value,failed:teams[index].status==='rejected'}]));
+        cap:caps[mode],teams:teams[index].value,failed:teams[index].status==='rejected'}]));
       showBrowseList();
       const rankings=await ladders;
       if (browseRequest!==controller || !dialog.open) return;

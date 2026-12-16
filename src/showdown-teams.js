@@ -1,3 +1,4 @@
+import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
 import {investmentLimits,validInvestment} from './investment.js';
 import {startingTeamMember,teamAxes,teamMember,teamNameLimit,teamSize} from './teams.js';
@@ -6,12 +7,17 @@ import {moveSlotCount} from './pokemon-settings.js';
 
 const championsFormat=/^gen[0-9]+champions[a-z0-9]*$/;
 
-export async function loadShowdownTeams(get,format,snapshot) {
+export async function loadShowdownTeams(get,format,snapshot,{signal,onLimit,session=showdownSession}={}) {
   if (!championsFormat.test(format)) throw Error('无法识别冠军赛制。');
-  const response=await get(`showdown-teams/${format}.json`);
-  if (!response.ok) throw Error('Showdown 公开队伍暂时无法读取。');
-  // Showdown prefixes the response with a bracket to prevent cross-site JSON interpretation.
-  const result=JSON.parse((await response.text()).replace(/^\]/,''));
+  let result=session.state.available?await session.search(format,signal):null;
+  signal?.throwIfAborted();
+  const limit=result?.count || 20;
+  if (!result) {
+    const response=await get(`showdown-teams/${format}.json`);
+    if (!response.ok) throw Error('Showdown 公开队伍暂时无法读取。');
+    result=JSON.parse((await response.text()).replace(/^\]/,''));
+  }
+  onLimit?.(limit);
   if (!Array.isArray(result?.result)) throw Error('Showdown 队伍列表格式有误。');
   const showdownTeams=getShowdownTeams(snapshot);
   const teams=new Map();
