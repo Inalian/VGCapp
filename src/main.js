@@ -867,10 +867,8 @@ function statsContextInfo({source,mode},target) {
   return lines.map((line,i)=>`<span${i===0?' class="stats-source-line"':''} title="${escape(line)}">${escape(line)}</span>`).join('');
 }
 
-function championStatsControls(target) {
-  const context=target==='dex'?state.dexContext:state.board;
-  const group=`${target}-stats`;
-  return `<div class="choice-toolbar champion-stats-toolbar">${calcChoiceButton(group,'mode')}${calcChoiceButton(group,'source')}<small class="stats-context-info">${statsContextInfo(context,target)}</small></div>`;
+function dexStatsControls() {
+  return `<div class="choice-toolbar champion-stats-toolbar">${calcChoiceButton('dex-stats','mode')}${calcChoiceButton('dex-stats','source')}<small class="stats-context-info">${statsContextInfo(state.dexContext,'dex')}</small></div>`;
 }
 
 const isRate = value => typeof value==='number' && Number.isFinite(value);
@@ -936,7 +934,7 @@ function dexStatistics() {
   reconcileStatsContext('dex');
   const {source,mode}=state.dexContext;
   const stats=statsFor(source,mode,state.dexId);
-  const header=championStatsControls('dex');
+  const header=dexStatsControls();
   const championId=championSpecies(state.dexId);
   if (!stats) return header+(source==='champions' && data.species[state.dexId].champions?showStatsStatus(mode,championId):'<p class="subtle">该宝可梦暂无所选来源的统计数据。</p>');
   const combined=source==='champions' && championId!==state.dexId?`<p class="subtle">沿用${escape(name(data.species[championId]))}的统计。</p>`:'';
@@ -971,7 +969,11 @@ function renderUsageBoard() {
     return mon?`<button type="button" class="usage-board-row" data-open-stats="${escape(id)}">${contents}</button>`:`<div class="usage-board-row">${contents}</div>`;
   }).join('');
   const empty=source==='champions'?showStatsStatus(mode,'ranking'):report?'<p class="subtle">暂无符合使用率条件的宝可梦。</p>':'<p class="subtle">暂无所选规则的 Smogon 报告。</p>';
-  app.innerHTML=`<section class="panel usage-board"><div class="usage-heading"><h2>使用率榜</h2>${calcChoiceButton('board-stats','scope')}</div>${championStatsControls('board')}${rows || empty}</section>`;
+  app.innerHTML=`${battleFilterBar('board-stats')}
+    <section class="panel usage-board">
+      <div class="usage-heading"><h2>使用率榜</h2><small class="stats-context-info">${statsContextInfo(state.board,'board')}</small></div>
+      ${rows || empty}
+    </section>`;
   mountList(app.querySelector('.usage-board'));
 }
 
@@ -1703,13 +1705,22 @@ function calcChoice(group,key,i,slot) {
     disabled:!gmax,apply:value=>{side.maxMode=value;}};
 }
 
-function calcFilterButton(key) {
-  const choice=calcChoice('config',key);
-  const value=choice.choices.find(([id])=>id===choice.value)?.[1];
-  const suffix={scope:'图鉴',mode:'对战',preferredStats:'数据'}[key];
-  const text=value?value+suffix:'无可用数据';
-  return `<button type="button" data-choice-group="config" data-choice-key="${key}" data-cycle-choice
-    aria-label="${choice.label}，${text}" ${choice.disabled?'disabled':''}>${text}</button>`;
+function filterButton(label,value,attributes,disabled) {
+  return `<button type="button" ${attributes} ${disabled?'disabled':''}><span>${escape(label)}</span><strong>${escape(value)}</strong></button>`;
+}
+
+function battleFilterButton(group,key) {
+  const choice=calcChoice(group,key);
+  const value=choice.choices.find(([id])=>id===choice.value)?.[1] || '无可用数据';
+  return filterButton(choice.label,value,`data-choice-group="${group}" data-choice-key="${key}" data-cycle-choice`,choice.disabled);
+}
+
+function battleFilterBar(group) {
+  const board=group==='board-stats';
+  const keys=['scope','mode',board?'source':'preferredStats'];
+  return `<div class="panel filter-bar ${board?'usage-filters':'calc-settings'}" role="group" aria-label="${board?'使用率榜':'伤害计算'}筛选">
+    ${keys.map(key=>battleFilterButton(group,key)).join('')}
+  </div>`;
 }
 
 function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
@@ -1718,7 +1729,7 @@ function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
   const [,value,,type]=selected;
   const numberBox=key==='spikes' || key==='hits' || key==='alliesFainted' || group==='counter';
   const fieldBox=numberBox || key==='isSwitching';
-  const cycle=group==='dex-stats' || group==='board-stats';
+  const cycle=group==='dex-stats';
   const box=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong>`:'';
   const content=group==='hits'?`<span>${escape(choice.moveName)}</span>${box}<span>连击</span>`:
     fieldBox?`${box}<span>${escape(choice.label)}</span>`:
@@ -2065,7 +2076,7 @@ function calcTabs(selected) {
   tabs.push(['environment','环境',environmentSummary(),'']);
   return `<div class="calc-tabs" role="group" aria-label="对战配置">${tabs.map(([key,label,summary,source])=>{
     const classes=[source?'combatant-tab':'',highlighting && key!=='environment'?'team-load-target':''].filter(Boolean).join(' ');
-    const summaryHtml=key==='environment'?`<strong>${escape(summary)}</strong>`:scrollText(summary,'calc-tab-species','strong');
+    const summaryHtml=scrollText(summary,'calc-tab-value','strong');
     return `<button type="button" data-editor="${key}" aria-pressed="${selected===key}"${mainTabs?' aria-haspopup="dialog"':''}${classes?` class="${classes}"`:''}><span>${label}</span>${source}${summaryHtml}</button>`;
   }).join('')}</div>`;
 }
@@ -2139,8 +2150,7 @@ function renderCalc() {
   if (loadedTeam) setCalcScope(teamScope(data,loadedTeam));
   if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
-  const controls=Object.keys(calcChoices).map(calcFilterButton).join('');
-  app.innerHTML = `<div class="panel filter-bar calc-settings" role="group" aria-label="伤害计算筛选">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
+  app.innerHTML = `${battleFilterBar('config')}<div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
     <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${isChampionCalculator()?'冠军':'全国 · Gen'+generation.num} · ${modes[state.mode]} · Lv.50</small></footer>`;
   if (editor.open) renderEditor();
   renderResults(moves);
@@ -2251,7 +2261,11 @@ function renderResults(moves) {
   }
   moves ||= state.sides.map(resultMoveOptions);
   const sides = state.sides;
-  document.querySelectorAll('[data-editor="environment"] strong').forEach(summary=>{summary.textContent=environmentSummary();});
+  const environment=environmentSummary();
+  document.querySelectorAll('[data-editor="environment"] .calc-tab-value').forEach(summary=>{
+    summary.title=environment;
+    summary.firstElementChild.textContent=environment;
+  });
   try {localStorage.setItem('vgc-calculator',JSON.stringify({scope:state.scope,mode:state.mode,preferredStats:state.preferredStats,critical:state.critical,sides,field:state.field}));} catch { /* Calculation is still available. */ }
   sides.forEach((side,i) => {
     const pointCount = document.querySelector(`#total-${i}`);
@@ -2408,7 +2422,8 @@ function renderSpeed() {
     chip('modifier',key,label,speedState.modifiers.has(key))).join('')+
     `<button type="button" data-speed-items aria-haspopup="dialog" aria-controls="speed-items-dialog" ${speedItems.length?'':'disabled'}>${speedItemsLabel()}</button>`;
   const usageLabel=source && speedState.topOnly?`前${settings.speedTop}使用`:'全宝可梦';
-  const statsLabel=source?statsSources[source]+modes[mode]:'无可用数据';
+  const statsLabel=source==='showdown'?statsSources.showdown+modes[mode].slice(0,1):
+    source==='champions'?'冠军'+modes[mode]:'无可用数据';
   const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
     const usage=key==='usage';
     const disabled=usage?!hasTierUsage:adaptive;
@@ -2420,9 +2435,9 @@ function renderSpeed() {
     return `<button type="button" data-speed-tier="${key}" aria-pressed="${!disabled && speedState.tiers.has(key)}" ${disabled?'disabled':''}><strong>${tier.label}</strong><small>${!usage && adaptive?'速度种族值':caption}<br>${detail}</small></button>`;
   }).join('');
   app.innerHTML=`<div class="panel filter-bar speed-selectors" role="group" aria-label="速度线筛选">
-      <button type="button" data-speed-scope ${bound?'disabled':''} aria-label="图鉴范围，${sourceLabels[scope]}图鉴">${sourceLabels[scope]}图鉴</button>
-      <button type="button" data-speed-usage aria-label="使用率，${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button>
-      <button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}</button>
+      ${filterButton('图鉴范围',sourceLabels[scope],'data-speed-scope',bound)}
+      ${filterButton('使用率筛选',usageLabel,'data-speed-usage',!source)}
+      ${filterButton('统计数据',statsLabel,'data-speed-stats aria-haspopup="dialog" aria-controls="speed-stats-dialog"',!source)}
     </div>
     <section class="panel speed-controls">
     <div class="speed-filter"><div class="speed-tier-heading"><h3>性格与能力点数</h3>
@@ -3059,7 +3074,7 @@ function paintVisibleStats() {
     if (editor.open && !focused?.matches('input, select') && !effectPicker.open) renderEditor();
     if (!teamMemberEditor && state.page==='calc') {
       const statsChoice=app.querySelector('.calc-settings [data-choice-key="preferredStats"]');
-      if (statsChoice) statsChoice.outerHTML=calcFilterButton('preferredStats');
+      if (statsChoice) statsChoice.outerHTML=battleFilterButton('config','preferredStats');
     }
     renderResults();
   }
