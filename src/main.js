@@ -16,7 +16,7 @@ import {createTeamPage} from './team-page.js';
 import {championTeam,startingTeamMember,teamMember} from './teams.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent, speedSignature} from './speed.js';
 import {defaultSpeedRanges,defaultSpeedUsage,speedTierPresets,speedTiers,standardTiers,validSpeedRange,validSpeedRanges} from './speed-config.js';
-import {speedStats} from './speed-stats.js';
+import {readSpeedFilters,speedStats} from './speed-stats.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,usageForFormat} from './usage-cache.js';
 import {typeMatchups} from './type-matchups.js';
@@ -362,11 +362,10 @@ const canonical = id => data.species[data.species[id]?.group] ? data.species[id]
 const deduplicateId = (id,scope='champions') => duplicateSpeciesMap(data,scope).get(id) || id;
 const dexRepresentativeId = (id,scope=dexScope()) => settings.hideDuplicateSpecies ? deduplicateId(id,scope) : id;
 const speedLevels=Array.from({length:13},(_,i)=>i-6);
-const speedState = {scope:'doubles',source:'showdown',adaptive:false,ranges:defaultSpeedRanges,tiers:new Set(Object.keys(speedTiers)),modifiers:new Set(['ability','scarf']),stages:new Set([0]),added:new Set(),imports:{},onlyAdded:false,ascending:false,expanded:false};
+const speedState = {...readSpeedFilters(),adaptive:false,ranges:defaultSpeedRanges,tiers:new Set(Object.keys(speedTiers)),modifiers:new Set(['ability','scarf']),stages:new Set([0]),added:new Set(),imports:{},onlyAdded:false,ascending:false,expanded:false};
 try {
   const saved = JSON.parse(localStorage.getItem('vgc-speed'));
-  if (saved?.source==='champions') speedState.source='champions';
-  if (['doubles','singles','all','national'].includes(saved?.scope)) speedState.scope=saved.scope;
+  Object.assign(speedState,readSpeedFilters(saved,state.mode));
   speedState.adaptive=saved?.adaptive===true;
   if (validSpeedRanges(saved?.ranges)) speedState.ranges=saved.ranges;
   if (Array.isArray(saved?.tiers)) speedState.tiers=new Set(saved.tiers.filter(value=>Object.hasOwn(speedTiers,value)));
@@ -1028,7 +1027,7 @@ function renderSettings() {
     <section class="panel settings-panel settings-speed-panel"><h2>冠军速度线</h2>
       <div class="setting-with-hint">
         <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
-        <small id="speed-top-hint">按所选数据源和单双打的使用率排名。「冠军图鉴」「全国图鉴」和手动添加的宝可梦不受此限制。</small>
+        <small id="speed-top-hint">在速度线选择「前 X」时，按所选图鉴、数据来源和对战类型的使用率排名筛选。手动添加的宝可梦不受限制。</small>
       </div>
       ${Object.entries(statsSources).map(([key,label])=>`<div class="setting-with-hint">
         <label class="setting-row"><span>${label} 常用速度配置门槛</span><span class="setting-value"><input id="speed-min-${key}" data-speed-min="${key}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage[key]}" aria-describedby="speed-min-${key}-hint"> %</span></label>
@@ -2347,11 +2346,10 @@ function fillSpeedRanges(ranges) {
   }).join('');
 }
 
-function applyAdaptiveSpeed(adaptive,ranges=speedState.ranges) {
-  Object.assign(speedState,{adaptive,ranges,expanded:false});
-  rangeDialog.close();
+function refreshSpeedControls(selector) {
+  speedState.expanded=false;
   renderSpeed();
-  app.querySelector('[data-speed-adaptive]').focus({preventScroll:true});
+  app.querySelector(selector)?.focus({preventScroll:true});
 }
 
 rangeDialog.addEventListener('input',event=>{
@@ -2372,15 +2370,36 @@ rangeDialog.querySelector('form').addEventListener('submit',event=>{
     }
     ranges[key]=[min,max];
   }
-  applyAdaptiveSpeed(true,ranges);
+  speedState.ranges=ranges;
+  rangeDialog.close();
+  refreshSpeedControls('[data-speed-ranges]');
 });
 
-let currentSpeedStats;
+const speedStatsDialog=document.querySelector('#speed-stats-dialog');
+const speedGear=document.querySelector('header [data-page="settings"] svg').outerHTML;
+let currentSpeedStats,statsDraft;
+
+function updateSpeedStatsDialog(source,mode) {
+  const {choices}=currentSpeedStats;
+  statsDraft=choices.find(c=>c.source===source && c.mode===mode)
+    || choices.find(c=>c.source===source) || choices[0];
+  for (const button of speedStatsDialog.querySelectorAll('[data-speed-source]')) {
+    const key=button.dataset.speedSource;
+    button.disabled=!choices.some(c=>c.source===key);
+    button.setAttribute('aria-pressed',String(key===statsDraft?.source));
+  }
+  for (const button of speedStatsDialog.querySelectorAll('[data-speed-mode]')) {
+    const key=button.dataset.speedMode;
+    button.disabled=!choices.some(c=>c.source===statsDraft?.source && c.mode===key);
+    button.setAttribute('aria-pressed',String(key===statsDraft?.mode));
+  }
+  speedStatsDialog.querySelector('[data-speed-stats-save]').disabled=!statsDraft;
+}
+
 function renderSpeed() {
-  currentSpeedStats=speedStats(data,championCache,speedState.scope,state.mode,speedState.source);
-  const {source,scope,mode,sources,available,hasTierUsage}=currentSpeedStats;
-  speedState.scope=scope;
-  const sourceState=sources.length>1?'switchable':source?'fixed':'unavailable';
+  currentSpeedStats=speedStats(data,championCache,speedState.scope,speedState.mode,speedState.source);
+  const {source,scope,mode,hasTierUsage}=currentSpeedStats;
+  if (speedStatsDialog.open) updateSpeedStatsDialog(statsDraft?.source,statsDraft?.mode);
   const {adaptive,ranges}=speedState;
   const chip = (action,key,label,pressed,disabled=false) => `<button type="button" data-speed-${action}="${escape(key)}" aria-pressed="${!disabled && pressed}" ${disabled?'disabled':''}>${escape(label)}</button>`;
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
@@ -2388,13 +2407,8 @@ function renderSpeed() {
   const catalog=speedEffectCatalog(data,scope==='national');
   const modifierButtons=Object.entries(speedModifierOptions(catalog)).map(([key,{label}])=>
     label?chip('modifier',key,label,speedState.modifiers.has(key)):'').join('');
-  const scopes=[['all','冠军图鉴'],['doubles',`冠军双打前${settings.speedTop}`],['singles',`冠军单打前${settings.speedTop}`],['national','全国图鉴']];
-  const scopeLabel=scopes.find(([key])=>key===scope)[1];
-  const sourceLabel=source?statsSources[source]+(scope==='national'?' · '+modes[mode]:''):'无可用数据';
-  const sourceAction={switchable:'切换统计数据源',fixed:'统计数据源固定',unavailable:'统计数据源不可用'}[sourceState];
-  const picker=document.querySelector('#speed-scope-picker');
-  picker.querySelector('.speed-chips').innerHTML=scopes.map(([key,label])=>
-    chip('scope',key,label,key===scope,!available(key))).join('');
+  const usageLabel=source && speedState.topOnly?`前${settings.speedTop}`:'全部';
+  const statsLabel=source?`${statsSources[source]} · ${modes[mode]}`:'无可用数据';
   const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
     const usage=key==='usage';
     const disabled=usage?!hasTierUsage:adaptive;
@@ -2407,11 +2421,13 @@ function renderSpeed() {
   }).join('');
   app.innerHTML=`<section class="panel speed-controls">
     <div class="speed-selectors">
-      <div><h3>宝可梦范围</h3><button type="button" data-speed-pick-scope aria-haspopup="dialog" aria-controls="speed-scope-picker">${scopeLabel} ▾</button></div>
-      <div><h3>统计数据源${sourceState==='fixed'?'<small>固定</small>':''}</h3><button type="button" data-speed-source data-state="${sourceState}" aria-label="${sourceAction}，${sourceLabel}" ${sources.length<2?'disabled':''}>${sourceLabel}${sources.length>1?' ⇄':''}</button></div>
+      <div><h3>图鉴范围</h3><button type="button" data-speed-scope aria-label="切换图鉴范围，当前${sourceLabels[scope]}">${sourceLabels[scope]}</button></div>
+      <div><h3>使用率</h3><button type="button" data-speed-usage aria-label="切换使用率，当前${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button></div>
+      <div><h3>统计数据</h3><button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}${source?' ▾':''}</button></div>
     </div>
     <div class="speed-filter"><div class="speed-tier-heading"><h3>性格与能力点数</h3>
-      <button type="button" data-speed-adaptive aria-pressed="${adaptive}" aria-haspopup="dialog" aria-controls="speed-range-dialog">自适应速度配置</button></div>
+      <button type="button" data-speed-adaptive aria-pressed="${adaptive}">自适应速度配置</button>
+      <button type="button" data-speed-ranges aria-label="设置自适应速度范围" aria-haspopup="dialog" aria-controls="speed-range-dialog">${speedGear}</button></div>
       <div class="speed-tier-options">${tiers}</div></div>
     <div class="speed-filter"><h3>速度修正</h3><div class="speed-chips speed-modifier-options">${modifierButtons}</div><div class="speed-stage-axis" role="group" aria-label="速度等级">${speedLevels.map(level=>`<button type="button" data-speed-stage="${level}" aria-pressed="${speedState.stages.has(level)}" ${level===0?'aria-disabled="true"':''}>${stageLabel(level)}</button>`).join('')}</div></div>
     </section>${loadedTeam?loadedTeamBox(loadedTeam,'speed'):''}<section class="panel speed-added-panel"><div class="speed-chips speed-actions"><button type="button" data-picker="speed">添加宝可梦</button><button type="button" data-speed-clear>清空宝可梦</button><button type="button" data-speed-import ${isChampionCalculator()?'':'disabled'}>计算器导入</button></div><div id="speed-added"></div></section>
@@ -2953,7 +2969,7 @@ function pickerList(query) {
 
 function openPokemonPicker(target) {
   pickerTarget=target;
-  pickerScope=target==='search'?'champions':target==='speed'?speedPickerScope || (speedState.scope==='national'?'national':dexScope()):target==='defaultDex'?dexScope():state.scope;
+  pickerScope=target==='search'?'champions':target==='speed'?speedPickerScope || speedState.scope:target==='defaultDex'?dexScope():state.scope;
   pickerSearch.value='';
   pickerList('');
   picker.showModal();
@@ -3571,28 +3587,44 @@ document.addEventListener('click', event => {
     renderResults();
   }
   if ('speedAdaptive' in d) {
+    speedState.adaptive=!speedState.adaptive;
+    refreshSpeedControls('[data-speed-adaptive]');
+    return;
+  }
+  if ('speedRanges' in d) {
     fillSpeedRanges(speedState.ranges);
-    rangeDialog.querySelector('[data-speed-manual]').hidden=!speedState.adaptive;
-    rangeDialog.querySelector('.speed-apply').textContent=speedState.adaptive?'保存':'启用';
     rangeDialog.showModal();
     return;
   }
   if ('speedDefaults' in d) {fillSpeedRanges(defaultSpeedRanges);return;}
   if ('speedCancel' in d) {rangeDialog.close();return;}
-  if ('speedManual' in d) {applyAdaptiveSpeed(false);return;}
-  if ('speedPickScope' in d) {
-    document.querySelector('#speed-scope-picker').showModal();
+  if ('speedScope' in d) {
+    speedState.scope=otherDexScope(speedState.scope);
+    speedPickerScope=speedState.scope;
+    refreshSpeedControls('[data-speed-scope]');
     return;
   }
-  if (d.speedScope || 'speedSource' in d) {
-    if (d.speedScope) {
-      document.querySelector('#speed-scope-picker').close();
-      speedState.scope=d.speedScope;
-      speedPickerScope=d.speedScope==='national'?'national':'champions';
-    } else speedState.source=speedState.source==='showdown'?'champions':'showdown';
-    speedState.expanded=false;
-    renderSpeed();
-    app.querySelector(d.speedScope?'[data-speed-pick-scope]':'[data-speed-source]').focus({preventScroll:true});
+  if ('speedUsage' in d) {
+    speedState.topOnly=!speedState.topOnly;
+    refreshSpeedControls('[data-speed-usage]');
+    return;
+  }
+  if ('speedStats' in d) {
+    updateSpeedStatsDialog(currentSpeedStats.source,currentSpeedStats.mode);
+    speedStatsDialog.showModal();
+    return;
+  }
+  if (d.speedSource || d.speedMode) {
+    updateSpeedStatsDialog(d.speedSource || statsDraft.source,d.speedMode || statsDraft.mode);
+    return;
+  }
+  if ('speedStatsSave' in d && statsDraft) {
+    if (statsDraft.source!==currentSpeedStats.source || statsDraft.mode!==currentSpeedStats.mode) {
+      speedState.source=statsDraft.source;
+      speedState.mode=statsDraft.mode;
+    }
+    speedStatsDialog.close();
+    refreshSpeedControls('[data-speed-stats]');
     return;
   }
   if (d.speedTier || d.speedModifier) {

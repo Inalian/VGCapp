@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {championSpeedSpreads,speedStats} from '../src/speed-stats.js';
+import {championSpeedSpreads,readSpeedFilters,speedStats} from '../src/speed-stats.js';
 
 const data={
   formats:{doubles:{id:'d'},singles:{id:'s'}},
@@ -15,9 +15,11 @@ const mode={ranking:{season:2,rankings:[{id:'a',rank:1},{id:'b',rank:2}]},
 const cache={doubles:mode,singles:mode};
 
 test('速度线按数据源实际排名筛选，排除过期的实机配置',()=>{
-  const sd=speedStats(data,cache,'doubles','singles','showdown');
-  const consoleStats=speedStats(data,cache,'doubles','singles','champions');
-  assert.equal(sd.sources.length,2);
+  const sd=speedStats(data,cache,'champions','doubles','showdown');
+  const consoleStats=speedStats(data,cache,'champions','doubles','champions');
+  assert.deepEqual(sd.choices.map(c=>[c.source,c.mode]),[
+    ['showdown','doubles'],['champions','doubles'],['champions','singles'],
+  ]);
   assert.equal(sd.ranks.get('a'),2);
   assert.equal(consoleStats.ranks.get('a'),1);
   assert.equal(consoleStats.hasTierUsage,true);
@@ -27,14 +29,34 @@ test('速度线按数据源实际排名筛选，排除过期的实机配置',()=
 });
 
 test('仅有单一来源时自动切换，无排名时保留冠军图鉴',()=>{
-  const singles=speedStats(data,cache,'singles','doubles','showdown');
-  assert.deepEqual(singles.sources,['champions']);
+  const singles=speedStats(data,cache,'champions','singles','showdown');
   assert.equal(singles.source,'champions');
-  const dex=speedStats(data,{},'all','singles','champions');
+  assert.equal(singles.mode,'singles');
+  const dex=speedStats(data,{},'champions','singles','champions');
   assert.equal(dex.source,'showdown');
-  assert.equal(dex.available('singles'),false);
-  const empty=speedStats({}, {},'doubles','doubles','champions');
-  assert.equal(empty.scope,'all');
-  assert.equal(empty.sources.length,0);
+  assert.equal(dex.mode,'doubles');
+  assert.equal(dex.choices.length,1);
+  const empty=speedStats({}, {},'champions','doubles','champions');
+  assert.equal(empty.scope,'champions');
+  assert.equal(empty.choices.length,0);
   assert.equal(empty.hasTierUsage,false);
+});
+
+test('旧范围拆为图鉴、排名和对战类型，重新打开保留全国前 X 和独立单双打选择',()=>{
+  assert.deepEqual(readSpeedFilters({scope:'singles',source:'champions'}),{
+    scope:'champions',topOnly:true,mode:'singles',source:'champions',
+  });
+  assert.equal(readSpeedFilters({scope:'all'}).topOnly,false);
+  assert.equal(readSpeedFilters({scope:'national'}).topOnly,false);
+  const next={scope:'national',topOnly:true,mode:'singles',source:'showdown'};
+  assert.deepEqual(readSpeedFilters(next,'doubles'),next);
+});
+
+test('不将空排名或零使用率作为可选统计，新增冠军全国双打可自动选取',()=>{
+  const noStats={...data,usage:{doubles:{format:'d',data:{a:{usage:0}}}}};
+  assert.equal(speedStats(noStats,{},'champions','doubles','showdown').choices.length,0);
+  const national={championNationalFormats:data.formats,championNationalUsage:data.usage};
+  const result=speedStats(national,cache,'national','singles','champions');
+  assert.deepEqual(result.choices.map(c=>[c.source,c.mode]),[['showdown','doubles']]);
+  assert.equal(result.ranks.get('b'),1);
 });

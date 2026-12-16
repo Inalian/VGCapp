@@ -327,24 +327,27 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-stage-axis{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:.13rem;margin-top:.45rem}
 .speed-stage-axis button{padding:.2rem 0;font-size:.72rem;font-variant-numeric:tabular-nums;min-width:0}
 .speed-stage-axis button[aria-disabled=true]{cursor:default}
-#speed-scope-picker{width:min(17rem,calc(100% - 2rem));padding:.75rem}
-#speed-scope-picker .speed-chips{display:grid;gap:.35rem}
-#speed-scope-picker button{min-height:2.1rem;font-size:.82rem}
-#speed-scope-picker form{margin-top:.5rem}
-.speed-selectors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+#speed-stats-dialog{width:min(22rem,calc(100% - 2rem));padding:1rem}
+#speed-stats-dialog h2{margin:0 0 .8rem;font-size:1.05rem}
+#speed-stats-dialog fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;border:0;padding:0;margin:0 0 .8rem}
+#speed-stats-dialog legend{padding:0;margin-bottom:.35rem;color:var(--muted)}
+#speed-stats-dialog button{font-size:.84rem;min-height:2.05rem}
+#speed-stats-dialog form{float:none;padding-top:.65rem;border-top:1px solid var(--line)}
+#speed-stats-dialog form button{min-width:4rem}
+.speed-selectors{display:grid;grid-template-columns:1fr 1fr 1.55fr;gap:.45rem}
 .speed-selectors>div{display:grid;gap:.32rem;min-width:0}
 .speed-selectors h3{margin:0}
 .speed-selectors button{min-width:0;height:var(--control-sm-height);padding:0 .2rem;font-size:.82rem;white-space:nowrap}
-.speed-selectors [data-state=fixed]{opacity:1;cursor:default;background:var(--canvas)}
-.speed-selectors [data-state=unavailable]{color:var(--muted);border-style:dashed}
-.speed-selectors h3 small{font-size:.7rem;font-weight:500;vertical-align:middle}
+.speed-selectors button:disabled{color:var(--muted);border-style:dashed}
+.speed-selectors [data-speed-stats]{font-size:.78rem}
 .speed-tier-heading,.speed-range-header,.speed-range-actions{display:flex;align-items:center;justify-content:space-between;gap:.4rem}
 .speed-tier-heading{margin:.68rem 0 .32rem}
 .speed-tier-heading h3,.speed-range-header h2{margin:0}
 .speed-tier-heading button,.speed-range-header button,.speed-range-actions button{font-size:.79rem;min-height:var(--control-sm-height);padding:.18rem .55rem;white-space:nowrap}
-.speed-tier-heading button{display:inline-flex;align-items:center;gap:.35rem}
-.speed-tier-heading button::before{content:"";width:.56rem;height:.56rem;border-radius:50%;border:1px solid var(--muted)}
-.speed-tier-heading button[aria-pressed=true]::before{border-color:var(--accent);background:var(--accent)}
+.speed-tier-heading button{display:inline-flex;align-items:center;justify-content:center}
+.speed-tier-heading [data-speed-adaptive]{margin-left:auto}
+.speed-tier-heading [data-speed-ranges]{width:var(--control-sm-height);padding:0}
+.speed-tier-heading [data-speed-ranges] svg{width:1.05rem;height:1.05rem}
 .speed-tier-heading:has([aria-pressed=true])+.speed-tier-options button:disabled:not([data-speed-tier=usage]){opacity:.8;background:var(--canvas)}
 #speed-range-dialog{width:min(25rem,calc(100% - 1.5rem));padding:.95rem}
 #speed-range-form{float:none;display:grid;gap:.6rem}
@@ -354,9 +357,8 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-range-row input{min-width:0;width:100%;text-align:center;font-variant-numeric:tabular-nums;padding:.4rem .1rem}
 .speed-range-row input::-webkit-inner-spin-button{appearance:none}
 .speed-range-actions{justify-content:flex-end}
-.speed-range-actions [data-speed-manual]{margin-right:auto}
 .speed-apply{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:650}
-@media(max-width:360px){.speed-tier-heading h3{font-size:.9rem}.speed-tier-heading button{font-size:.72rem;padding-inline:.35rem}.speed-selectors button{font-size:.74rem}}
+@media(max-width:360px){.speed-tier-heading h3{font-size:.9rem}.speed-tier-heading button{font-size:.72rem;padding-inline:.35rem}.speed-selectors button{font-size:.74rem}.speed-selectors [data-speed-stats]{font-size:.7rem}.speed-selectors h3{font-size:.9rem}}
 .speed-tier-options{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem;align-items:stretch}
 .speed-tier-options button{padding:.35rem .08rem;min-width:0;display:grid;align-content:start;gap:.25rem;line-height:1.28;font-size:.82rem}
 .speed-tier-options button small{font-size:.66rem}
@@ -385,7 +387,7 @@ button.stat-move{display:block;padding:.34rem .3rem}
 .speed-added-panel{margin-bottom:.8rem}
 .speed-added-panel .speed-actions{margin-top:0}
 .speed-report .speed-group{border:0;scroll-margin-top:6rem}
-.speed-report .speed-group+.speed-group{border-top:1px solid var(--line)}
+.speed-report .speed-group+.speed-group{border-top:2px solid var(--line)}
 .speed-line .speed-entry{width:100%}
 .speed-line .speed-entry{padding:.2rem .45rem}
 .speed-entry summary{display:flex;align-items:center;gap:.35rem;min-height:1.55rem}

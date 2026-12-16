@@ -24,26 +24,39 @@ export function championSpeedSpreads(stats,natures={}) {
     ({points,rate:Math.min(100,Number(rate.toFixed(6))),nature,percent,estimated:true})));
 }
 
+// Older versions encoded both the ranking filter and the battle mode in scope.
+export function readSpeedFilters(saved,calculatorMode='doubles') {
+  const oldMode=['singles','doubles'].includes(saved?.scope)?saved.scope:null;
+  const defaultMode=saved?.scope==='all' || saved?.scope==='national'?calculatorMode:'doubles';
+  return {
+    scope:saved?.scope==='national'?'national':'champions',
+    topOnly:typeof saved?.topOnly==='boolean'?saved.topOnly:!['all','national'].includes(saved?.scope),
+    mode:['singles','doubles'].includes(saved?.mode)?saved.mode:oldMode || defaultMode,
+    source:saved?.source==='champions'?'champions':'showdown',
+  };
+}
+
 export function speedStats(data,cache,scope,preferredMode,preferredSource) {
-  const ranked={},national={};
+  const choices=[];
+  const national=scope==='national';
   for (const mode of ['doubles','singles']) {
-    ranked[mode]={
-      showdown:usageForFormat(data.usage?.[mode],data.formats?.[mode]),
-      champions:usableChampionRanking(data,cache,mode),
-    };
-    national[mode]={showdown:usageForFormat(data.championNationalUsage?.[mode],data.championNationalFormats?.[mode])};
+    const showdown=national
+      ?usageForFormat(data.championNationalUsage?.[mode],data.championNationalFormats?.[mode])
+      :usageForFormat(data.usage?.[mode],data.formats?.[mode]);
+    if (showdown && Object.values(showdown.data).some(row=>Number.isFinite(row?.usage) && row.usage>0)) {
+      choices.push({source:'showdown',mode,report:showdown});
+    }
+    const ranking=national?null:usableChampionRanking(data,cache,mode);
+    if (ranking?.rankings.some(row=>row?.id && Number.isFinite(row.rank) && row.rank>0)) {
+      choices.push({source:'champions',mode,report:ranking});
+    }
   }
-  const available=key=>key==='all' || key==='national' || Boolean(ranked[key]?.showdown || ranked[key]?.champions);
-  if (!available(scope)) scope='all';
-  const reports=scope==='national'?national:ranked;
-  const mode=reports[scope]?scope:[preferredMode,'doubles','singles'].find(m=>Object.values(reports[m] || {}).some(Boolean)) || 'doubles';
-  const sources=Object.keys(reports[mode]).filter(key=>reports[mode][key]);
-  const source=sources.includes(preferredSource)?preferredSource:sources[0];
-  const report=reports[mode][source];
+  const {mode,source,report}=choices.find(c=>c.source===preferredSource && c.mode===preferredMode)
+    || choices.find(c=>c.mode===preferredMode) || choices.find(c=>c.source===preferredSource) || choices[0] || {};
   const ranks=new Map();
   const stats={};
   if (source==='champions') {
-    for (const {id,rank} of report.rankings) ranks.set(id,rank);
+    for (const {id,rank} of report.rankings) if (id && Number.isFinite(rank) && rank>0) ranks.set(id,rank);
     for (const [id,entry] of Object.entries(cache[mode].details || {})) {
       if (!sameChampionSeason(entry,report)) continue;
       const speedSpreads=championSpeedSpreads(entry.data,data.natures);
@@ -55,5 +68,5 @@ export function speedStats(data,cache,scope,preferredMode,preferredSource) {
   }
   const rows=source==='champions'?stats:report?.data || {};
   const hasTierUsage=Object.values(rows).some(row=>row.speedSpreads?.length || row.presets?.length);
-  return {scope,mode,source,sources,available,hasTierUsage,ranks,rows};
+  return {scope,mode,source,choices,hasTierUsage,ranks,rows};
 }

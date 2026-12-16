@@ -148,7 +148,7 @@ function speedScenarios(entry, catalog, modifiers) {
   return result;
 }
 
-export function speedGroups(data, {scope, stats, tiers, adaptive=false, ranges=defaultSpeedRanges, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=defaultSpeedUsage[stats.source]}) {
+export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false, ranges=defaultSpeedRanges, modifiers, stages, selected=new Set(), onlyAdded=false, top=50, minUsage=defaultSpeedUsage[stats.source]}) {
   const {Generations,Pokemon,Stats}=engine.api;
   const champions=Generations.get(0);
   const national=scope==='national';
@@ -162,7 +162,7 @@ export function speedGroups(data, {scope, stats, tiers, adaptive=false, ranges=d
     if (!added && (representatives.get(id)!==id || (!national && !entry.champions) || onlyAdded || !scope)) continue;
     const statsId=source==='champions'?championStatsSpecies(data,id):id;
     const rank=ranks.get(id) ?? ranks.get(statsId);
-    if (!added && !national && scope!=='all' && (!entry.legal[scope] || !(rank<=top))) continue;
+    if (!added && topOnly && ranks.size && (!(rank<=top) || (!national && !entry.legal[stats.mode]))) continue;
     const rowStats=rows[statsId];
     const spreads=rowStats?.speedSpreads || (rowStats?.presets || []).map(p=>({
       points:p.points.spe,percent:speedNaturePercent(champions,p.nature),rate:p.rate,nature:p.nature,

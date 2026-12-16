@@ -226,9 +226,17 @@ SOFTWARE.
       <div class="launcher-color-presets" data-color-swatches></div>
     </div>
   </dialog>
-  <dialog id="speed-scope-picker" aria-label="宝可梦范围" closedby="any">
-    <div class="speed-chips"></div>
-    <form method="dialog"><button>取消</button></form>
+  <dialog id="speed-stats-dialog" aria-labelledby="speed-stats-title" closedby="any">
+    <h2 id="speed-stats-title">统计数据</h2>
+    <fieldset><legend>数据来源</legend>
+      <button type="button" data-speed-source="champions">冠军实机</button>
+      <button type="button" data-speed-source="showdown">Showdown</button>
+    </fieldset>
+    <fieldset><legend>对战类型</legend>
+      <button type="button" data-speed-mode="singles">单打</button>
+      <button type="button" data-speed-mode="doubles">双打</button>
+    </fieldset>
+    <form method="dialog" class="speed-range-actions"><button>取消</button><button type="button" class="speed-apply" data-speed-stats-save>确定</button></form>
   </dialog>
   <dialog id="speed-range-dialog" aria-labelledby="speed-range-title">
     <form id="speed-range-form">
@@ -236,9 +244,8 @@ SOFTWARE.
       <p class="subtle">按速度种族值筛选，包含两端。范围可重叠，上限留空表示不限。未覆盖的区间仅显示符合门槛的常用配置。</p>
       <div id="speed-ranges"></div>
       <div class="speed-range-actions">
-        <button type="button" data-speed-manual>关闭自适应</button>
         <button type="button" data-speed-cancel>取消</button>
-        <button type="submit" class="speed-apply">启用</button>
+        <button type="submit" class="speed-apply">保存</button>
       </div>
     </form>
   </dialog>
