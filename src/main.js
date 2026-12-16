@@ -125,42 +125,30 @@ const effectPicker = document.querySelector('#effect-picker');
 const effectSearch = document.querySelector('#effect-search');
 const effectChoices = document.querySelector('#effect-choices');
 const dexKindPicker=document.querySelector('#dex-kind-picker');
-let kindBackdropPressed=false;
-dexKindPicker.addEventListener('pointerdown',event=>{
-  kindBackdropPressed=event.target===dexKindPicker;
-});
-dexKindPicker.addEventListener('click',event=>{
-  if (event.target!==dexKindPicker) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  if (kindBackdropPressed) dexKindPicker.close();
-},true);
+const dexResourceDetail=document.querySelector('#dex-resource-detail');
+// Keep the modal in place through pointerup. Closing on pointerdown can send
+// the rest of a tap to the page underneath in Android WebView.
+function backdropTarget(event) {
+  const dialog=event.target;
+  if (!dialog.matches?.('dialog[open]:is(.option-dialog,#dex-kind-picker,#dex-resource-detail,#help-dialog,#about-dialog,#app-update-dialog)')) return null;
+  if (dialog===dexResourceDetail) return dialog; // Full-screen transparent wrapper.
+  const rect=dialog.getBoundingClientRect();
+  return event.clientX<rect.left || event.clientX>=rect.right || event.clientY<rect.top || event.clientY>=rect.bottom ? dialog : null;
+}
+let pressedBackdrop;
+document.addEventListener('pointerdown',event=>{pressedBackdrop=backdropTarget(event);},true);
+document.addEventListener('pointercancel',()=>{pressedBackdrop=null;},true);
 document.addEventListener('click',event=>{
-  if (!dexKindPicker.open || dexKindPicker.contains(event.target)) return;
+  const dialog=backdropTarget(event);
+  if (!dialog) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  dexKindPicker.close();
+  if (dialog===pressedBackdrop) dialog.close();
+  pressedBackdrop=null;
 },true);
 dexKindPicker.addEventListener('close',()=>{
   if (!dexKindPicker.open && state.page==='dex') app.querySelector('#dex-kind')?.focus({preventScroll:true});
 });
-const dexResourceDetail=document.querySelector('#dex-resource-detail');
-let resourceBackdropPressed=false;
-dexResourceDetail.addEventListener('pointerdown',event=>{
-  resourceBackdropPressed=event.target===dexResourceDetail;
-});
-dexResourceDetail.addEventListener('click',event=>{
-  if (event.target!==dexResourceDetail) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  if (resourceBackdropPressed) dexResourceDetail.close();
-},true);
-document.addEventListener('click',event=>{
-  if (!dexResourceDetail.open || dexResourceDetail.contains(event.target)) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  dexResourceDetail.close();
-},true);
 const effectLabels = {ability:'特性',item:'道具',nature:'性格',condition:'状态',weather:'天气',terrain:'场地',rooms:'空间',auras:'已有气场',ruin:'灾祸'};
 const fieldGroupOrder=['rooms','auras','ruin'];
 const fieldGroupKeys=group=>Object.keys(fieldInputs).filter(key=>supportedField.has(key) && environmentSources[key]?.group===group);
@@ -1033,17 +1021,17 @@ function renderSettings() {
     <section class="panel settings-panel settings-speed-panel"><h2>速度线</h2>
       <div class="setting-with-hint">
         <label class="setting-row"><span>使用率排名上限</span><span class="setting-value"><input id="speed-top" type="number" min="1" max="2000" step="1" inputmode="numeric" value="${settings.speedTop}" aria-describedby="speed-top-hint"> 名</span></label>
-        <small id="speed-top-hint">在速度线选择「前 X」时，按所选图鉴、数据来源和对战类型的使用率排名筛选。手动添加的宝可梦不受限制。</small>
+        <small id="speed-top-hint">选择「前 X」时，仅显示使用率排名前 X 的宝可梦。手动添加的不受限制。</small>
       </div>
       ${Object.entries(statsSources).map(([key,label])=>`<div class="setting-with-hint">
         <label class="setting-row"><span>${label} 常用速度配置门槛</span><span class="setting-value"><input id="speed-min-${key}" data-speed-min="${key}" type="number" min="0" max="100" step="0.1" inputmode="decimal" value="${settings.speedMinUsage[key]}" aria-describedby="speed-min-${key}-hint"> %</span></label>
-        <small id="speed-min-${key}-hint">${key==='showdown'?'按速度点数和性格修正的组合占比筛选。':'仅按速度点数占比筛选，取最常见的三种性格估算速度，相同修正合并。'}</small>
+        <small id="speed-min-${key}-hint">${key==='showdown'?'按速度点数和性格修正的组合占比筛选。':'按速度点数占比筛选，用最常见的三种性格估算速度。'}</small>
       </div>`).join('')}</section>
     <section class="panel settings-panel"><h2>队伍搜索</h2>
       <label class="setting-row"><span>隐藏无能力点数配置的队伍</span><input id="hide-uninvested-teams" type="checkbox" ${settings.hideUninvestedTeams?'checked':''}></label></section>
     <section class="panel settings-panel settings-account-panel" data-showdown-panel hidden></section>
     <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
-      <p class="subtle">${isAndroidShell?'系统将在联网时安排后台更新，允许通知后可查看进度。':'网页打开且联网时自动检查。'}过时、不可用或更新失败的数据可选每日重试。</p>
+      <p class="subtle">${isAndroidShell?'联网时可在后台自动更新，允许通知后可查看进度。':'网页打开且联网时可自动更新。'}</p>
       <div id="sync-diagnostics"></div></section>
     <button class="panel setting-link settings-shortcut" type="button" data-check-update aria-haspopup="dialog" aria-controls="app-update-dialog">更新</button>
     <button class="panel setting-link settings-shortcut" type="button" data-open-help aria-haspopup="dialog" aria-controls="help-dialog">帮助</button>
@@ -1062,16 +1050,16 @@ const syncTime = stamp => {
 
 function smogonUpdateLines(snapshot) {
   const groups=[
-    ['冠军','冠军','formats','usage'],
-    ['Gen'+engine.mainline,'全国','nationalFormats','nationalUsage'],
+    ['冠军','formats','usage'],
+    ['全国','nationalFormats','nationalUsage'],
   ];
-  return groups.flatMap(([rule,scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
+  return groups.flatMap(([scope,formats,reports])=>['singles','doubles'].flatMap(mode=>{
     const slot=evaluateSmogonSlot(snapshot,formats,reports,mode);
     if (!slot) return [];
-    const prefix=`${rule}引擎 · ${scope}图鉴 · ${modes[mode]} `;
+    const prefix=`${scope}${modes[mode]} · `;
     if (slot.status==='ok') return `${prefix}${slot.report.month}`;
     if (slot.status==='outdated') {
-      return `${prefix}数据过时（当前 ${cleanFormatLabel(slot.format)}${slot.saved?.month?`，本地为 ${slot.saved.month} 旧规则`:''}）`;
+      return `${prefix}${slot.saved?.month || '旧规则'}（已过时）`;
     }
     return `${prefix}数据不可用`;
   }));
@@ -1170,6 +1158,15 @@ function renderDataUpdate() {
   dataUpdateDialog.querySelector('form button').textContent=running?'后台更新':'关闭';
 }
 
+const syncPolicyDialog=document.querySelector('#sync-policy-dialog');
+function openSyncPolicy(key) {
+  syncPolicyDialog.dataset.source=key;
+  syncPolicyDialog.querySelector('#sync-policy-source').textContent=syncSources[key][0];
+  syncPolicyDialog.querySelector('.option-row').innerHTML=Object.entries(syncPolicies).map(([value,label])=>
+    `<button type="button" data-policy="${value}" aria-pressed="${settings.syncPolicies[key]===value}">${label}</button>`).join('');
+  syncPolicyDialog.showModal();
+}
+
 function renderSyncStatus() {
   renderDataUpdate();
   renderDataAvailabilityDialog();
@@ -1184,7 +1181,7 @@ function renderSyncStatus() {
   const championStatus=mode=>{
     const check=evaluateChampionMode(data,championCache,mode);
     if (check.status==='unavailable') return '数据不可用';
-    if (check.status==='outdated') return '数据过时（非当前最新规则）';
+    if (check.status==='outdated') return '数据过时';
     const {ranking,details}=championCache[mode];
     const date=ranking.generatedAt || ranking.updated;
     const ids=data?championPresetIds(data,mode,ranking):new Set();
@@ -1206,18 +1203,17 @@ function renderSyncStatus() {
     const updated=Math.max(settings.syncTimes[key] || 0,key==='champions'?championUpdate:0);
     const lines=[...statusLines[key]];
     if (syncState.results[key]) lines.push(syncState.results[key]);
-    const options=Object.entries(syncPolicies).map(([value,text])=>
-      `<option value="${value}" ${settings.syncPolicies[key]===value?'selected':''}>${text}</option>`).join('');
+    const policy=syncPolicies[settings.syncPolicies[key]];
     return `<div class="sync-source">
       <div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div>
       <div class="sync-times"><span>更新时间 <time>${syncStamp(updated)}</time></span><span>最后检查 <time>${syncStamp(settings.syncChecks[key])}</time></span></div>
       <div class="sync-source-actions">
-        <label>自动更新<select data-auto-sync="${key}" aria-label="${label} 自动更新">${options}</select></label>
+        <button type="button" data-auto-sync="${key}" aria-haspopup="dialog" aria-controls="sync-policy-dialog" aria-label="${label} 自动更新，${policy}">自动更新 · ${policy}</button>
         <button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="手动更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'手动更新'}</button>
       </div></div>`;
   }).join('');
   if (focused?.sync && !syncState.running) diagnostics.querySelector(`[data-sync="${focused.sync}"]`)?.focus({preventScroll:true});
-
+  if (focused?.autoSync) diagnostics.querySelector(`[data-auto-sync="${focused.autoSync}"]`)?.focus({preventScroll:true});
 }
 
 function saveSettings() {
@@ -2141,9 +2137,8 @@ function renderCalc() {
   if (!loadedTeam) {headerTeamState.loaded.calc='';headerTeamState.calcSelectedSlot=null;}
   const moves=state.sides.map(resultMoveOptions);
   const controls=Object.keys(calcChoices).map(key=>calcChoiceButton('config',key)).join('');
-  const format=effectivePreferredStats()==='showdown'?calcShowdownContext().format:isChampionCalculator()?data.formats[state.mode]:null;
   app.innerHTML = `<div class="panel choice-toolbar calc-settings">${controls}</div><div id="calc-main-tabs">${calcTabs()}</div>${loadedTeam?loadedTeamBox(loadedTeam,'calc'):''}
-    <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${escape(format?.name?format.name+' · ':'')}${isChampionCalculator()?'冠军规则':'全国模拟 · Gen'+generation.num} · Lv.50 · Smogon ${escape(engine.version)}</small></footer>`;
+    <section class="panel" id="results" aria-live="polite"></section><footer class="calc-rules"><small>${isChampionCalculator()?'冠军':'全国 · Gen'+generation.num} · ${modes[state.mode]} · Lv.50</small></footer>`;
   if (editor.open) renderEditor();
   renderResults(moves);
 }
@@ -2324,7 +2319,7 @@ function refreshSpeedControls(selector) {
 rangeDialog.addEventListener('input',event=>{
   for (const input of event.target.closest('.speed-range-row').querySelectorAll('input')) input.setCustomValidity('');
 });
-rangeDialog.querySelector('form').addEventListener('submit',event=>{
+rangeDialog.querySelector('#speed-range-form').addEventListener('submit',event=>{
   event.preventDefault();
   const inputs=event.currentTarget.elements;
   const ranges={};
@@ -2344,26 +2339,49 @@ rangeDialog.querySelector('form').addEventListener('submit',event=>{
   refreshSpeedControls('[data-speed-ranges]');
 });
 
+const speedItemsDialog=document.querySelector('#speed-items-dialog');
+let speedItems=[];
+function speedItemsLabel() {
+  const count=speedItems.filter(([key])=>speedState.modifiers.has(key)).length;
+  return `道具 ${count}/${speedItems.length}`;
+}
+
+function renderSpeedItems() {
+  speedItemsDialog.querySelector('#speed-items-title').textContent=speedItemsLabel();
+  speedItemsDialog.querySelector('#speed-item-options').innerHTML=speedItems.map(([key,{label}])=>
+    `<label class="setting-row"><span>${escape(label)}</span><input type="checkbox" value="${escape(key)}" ${speedState.modifiers.has(key)?'checked':''}></label>`).join('');
+}
+
+speedItemsDialog.addEventListener('change',event=>{
+  const {value,checked}=event.target;
+  if (checked) speedState.modifiers.add(value);
+  else speedState.modifiers.delete(value);
+  speedItemsDialog.querySelector('#speed-items-title').textContent=speedItemsLabel();
+  app.querySelector('[data-speed-items]').textContent=speedItemsLabel();
+  speedState.expanded=false;
+  renderSpeedList();
+});
+
 const speedStatsDialog=document.querySelector('#speed-stats-dialog');
 const speedGear=document.querySelector('header [data-page="settings"] svg').outerHTML;
-let currentSpeedStats,statsDraft;
+let currentSpeedStats;
 
-function updateSpeedStatsDialog(source,mode) {
-  const {choices}=currentSpeedStats;
-  statsDraft=choices.find(c=>c.source===source && c.mode===mode)
-    || choices.find(c=>c.source===source) || choices[0];
+function updateSpeedStatsDialog() {
+  const {choices,source,mode}=currentSpeedStats;
   for (const button of speedStatsDialog.querySelectorAll('[data-speed-source]')) {
     const key=button.dataset.speedSource;
     button.disabled=!choices.some(c=>c.source===key);
-    button.setAttribute('aria-pressed',String(key===statsDraft?.source));
+    button.setAttribute('aria-pressed',String(key===source));
   }
   for (const button of speedStatsDialog.querySelectorAll('[data-speed-mode]')) {
     const key=button.dataset.speedMode;
-    button.disabled=!choices.some(c=>c.source===statsDraft?.source && c.mode===key);
-    button.setAttribute('aria-pressed',String(key===statsDraft?.mode));
+    button.disabled=!choices.some(c=>c.source===source && c.mode===key);
+    button.setAttribute('aria-pressed',String(key===mode));
   }
-  speedStatsDialog.querySelector('[data-speed-stats-save]').disabled=!statsDraft;
 }
+speedStatsDialog.addEventListener('close',()=>{
+  if (!speedStatsDialog.open) app.querySelector('[data-speed-stats]')?.focus({preventScroll:true});
+});
 
 function renderSpeed() {
   const bound=loadedScope('speed');
@@ -2371,7 +2389,7 @@ function renderSpeed() {
   speedPickerScope=speedState.scope;
   currentSpeedStats=speedStats(data,championCache,speedState.scope,speedState.mode,speedState.source);
   const {source,scope,mode,hasTierUsage}=currentSpeedStats;
-  if (speedStatsDialog.open) updateSpeedStatsDialog(statsDraft?.source,statsDraft?.mode);
+  if (speedStatsDialog.open) updateSpeedStatsDialog();
   const {adaptive,ranges}=speedState;
   const chip = (action,key,label,pressed,disabled=false) => `<button type="button" data-speed-${action}="${escape(key)}" aria-pressed="${!disabled && pressed}" ${disabled?'disabled':''}>${escape(label)}</button>`;
   const loadedTeam=teamPage.getTeam(headerTeamState.loaded.speed);
@@ -2380,8 +2398,12 @@ function renderSpeed() {
     if (!row?.scope || key.startsWith('team:') && (!loadedTeam || !key.startsWith('team:'+loadedTeam.id+':') || row.updated!==loadedTeam.updated)) delete speedState.imports[key];
   }
   const catalog=speedEffectCatalog(data,scope==='national');
-  const modifierButtons=Object.entries(speedModifierOptions(catalog)).map(([key,{label}])=>
-    label?chip('modifier',key,label,speedState.modifiers.has(key)):'').join('');
+  const options=Object.entries(speedModifierOptions(catalog));
+  speedItems=options.filter(([,option])=>option.category==='item');
+  if (speedItemsDialog.open) renderSpeedItems();
+  const modifierButtons=options.filter(([,option])=>option.category!=='item').map(([key,{label}])=>
+    chip('modifier',key,label,speedState.modifiers.has(key))).join('')+
+    `<button type="button" data-speed-items aria-haspopup="dialog" aria-controls="speed-items-dialog" ${speedItems.length?'':'disabled'}>${speedItemsLabel()}</button>`;
   const usageLabel=source && speedState.topOnly?`前${settings.speedTop}`:'全部';
   const statsLabel=source?`${statsSources[source]} · ${modes[mode]}`:'无可用数据';
   const tiers=Object.entries(speedTierPresets(data)).map(([key,tier])=>{
@@ -2398,7 +2420,7 @@ function renderSpeed() {
     <div class="speed-selectors">
       <div><h3>图鉴范围</h3><button type="button" data-speed-scope ${bound?'disabled':''} aria-label="切换图鉴范围，当前${sourceLabels[scope]}">${sourceLabels[scope]}</button></div>
       <div><h3>使用率</h3><button type="button" data-speed-usage aria-label="切换使用率，当前${usageLabel}" ${source?'':'disabled'}>${usageLabel}</button></div>
-      <div><h3>统计数据</h3><button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}${source?' ▾':''}</button></div>
+      <div><h3>统计数据</h3><button type="button" data-speed-stats aria-label="统计数据，${statsLabel}" aria-haspopup="dialog" aria-controls="speed-stats-dialog" ${source?'':'disabled'}>${statsLabel}</button></div>
     </div>
     <div class="speed-filter"><div class="speed-tier-heading"><h3>性格与能力点数</h3>
       <button type="button" data-speed-adaptive aria-pressed="${adaptive}">自适应速度配置</button>
@@ -3160,6 +3182,18 @@ document.addEventListener('click', event => {
     window.scrollTo(0,0);
     return;
   }
+  if (d.autoSync) {openSyncPolicy(d.autoSync);return;}
+  if (d.policy) {
+    const key=syncPolicyDialog.dataset.source;
+    syncPolicyDialog.close();
+    if (settings.syncPolicies[key]===d.policy) return;
+    settings.syncPolicies[key]=d.policy;
+    saveSettings();
+    renderSyncStatus();
+    if (d.policy!=='off') syncPort?.postMessage(JSON.stringify({type:'permission'}));
+    scheduleSync();
+    return;
+  }
   if (d.sync) {void syncData(d.sync==='all'?Object.keys(syncSources):[d.sync],'manual');return;}
   if (d.checkUpdate!==undefined) {void checkAppUpdate();return;}
   if (d.openHelp!==undefined) {
@@ -3569,7 +3603,6 @@ document.addEventListener('click', event => {
     return;
   }
   if ('speedDefaults' in d) {fillSpeedRanges(defaultSpeedRanges);return;}
-  if ('speedCancel' in d) {rangeDialog.close();return;}
   if ('speedScope' in d) {
     if (loadedScope('speed')) return;
     speedState.scope=otherDexScope(speedState.scope);
@@ -3582,22 +3615,25 @@ document.addEventListener('click', event => {
     refreshSpeedControls('[data-speed-usage]');
     return;
   }
+  if ('speedItems' in d) {
+    renderSpeedItems();
+    speedItemsDialog.showModal();
+    return;
+  }
   if ('speedStats' in d) {
-    updateSpeedStatsDialog(currentSpeedStats.source,currentSpeedStats.mode);
+    updateSpeedStatsDialog();
     speedStatsDialog.showModal();
     return;
   }
   if (d.speedSource || d.speedMode) {
-    updateSpeedStatsDialog(d.speedSource || statsDraft.source,d.speedMode || statsDraft.mode);
-    return;
-  }
-  if ('speedStatsSave' in d && statsDraft) {
-    if (statsDraft.source!==currentSpeedStats.source || statsDraft.mode!==currentSpeedStats.mode) {
-      speedState.source=statsDraft.source;
-      speedState.mode=statsDraft.mode;
-    }
-    speedStatsDialog.close();
-    refreshSpeedControls('[data-speed-stats]');
+    const {choices,source,mode}=currentSpeedStats;
+    const available=choices.filter(choice=>choice.source===(d.speedSource || source));
+    const next=available.find(choice=>choice.mode===(d.speedMode || mode)) || available[0];
+    if (!next || next.source===source && next.mode===mode) return;
+    speedState.source=next.source;
+    speedState.mode=next.mode;
+    speedState.expanded=false;
+    renderSpeed();
     return;
   }
   if (d.speedTier || d.speedModifier) {
@@ -3711,13 +3747,6 @@ document.addEventListener('change', event => {
   const e=event.target;
   if (e.id==='data-availability-dismiss') {
     applyDismissedAvailability(e.checked);
-    return;
-  }
-  if (e.dataset.autoSync && Object.hasOwn(syncSources,e.dataset.autoSync)) {
-    settings.syncPolicies[e.dataset.autoSync]=e.value;
-    saveSettings();
-    if (e.value!=='off') syncPort?.postMessage(JSON.stringify({type:'permission'}));
-    scheduleSync();
     return;
   }
   if (e.id==='min-usage') {

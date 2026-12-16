@@ -128,13 +128,9 @@ export function speedEffectCatalog(data,national=false) {
   return catalog;
 }
 
-function speedScenarios(entry, catalog, modifiers) {
+function speedScenarios(entry, catalog, modifiers, selectedItems) {
   const {Field}=engine.api;
-  const items=[undefined];
-  if (!entry.mega && !entry.requiredItems.length) for (const [key,{id,category}] of Object.entries(speedModifierOptions(catalog))) {
-    const item=category==='item' && catalog.item[id];
-    if (item && modifiers.has(key)) items.push(item.changes.item);
-  }
+  const items=entry.mega || entry.requiredItems.length ? [undefined] : selectedItems;
   const effects=modifiers.has('ability')?entry.abilities.flatMap(id=>catalog.ability[id]?[catalog.ability[id].changes]:[]):[];
   const result=[];
   for (const {weather,terrain,status,ability,abilityOn=false,boostedStat} of [{},...effects]) {
@@ -155,6 +151,10 @@ export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false,
   const gen=generationFor(scope);
   const national=scope==='national';
   const catalog=speedEffectCatalog(data,national);
+  const selectedItems=[undefined];
+  for (const [key,option] of Object.entries(speedModifierOptions(catalog))) {
+    if (option.category==='item' && modifiers.has(key)) selectedItems.push(catalog.item[option.id].changes.item);
+  }
   const presets=speedTierPresets(data);
   const {ranks,rows,source}=stats;
   const representatives=duplicateSpeciesMap(data,national?'national':'champions');
@@ -175,7 +175,7 @@ export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false,
     if (!entries.length) continue;
     const subject = new Pokemon(gen,entry.name,{level:50,overrides:{name:entry.name,types:entry.types,baseStats:entry.baseStats,weightkg:entry.weightkg}});
     const computed = entries.map(config=>({config,raw:Stats.calcStat(gen,'spe',entry.baseStats.spe,31,speedInvestment(gen,config.points),50,natureByPercent[config.percent])}));
-    for (const {field,...scenario} of speedScenarios(entry,catalog,modifiers)) {
+    for (const {field,...scenario} of speedScenarios(entry,catalog,modifiers,selectedItems)) {
       Object.assign(subject,scenario);
       for (const stage of stages || [0]) for (const {config,raw} of computed) {
         subject.rawStats.spe=raw;

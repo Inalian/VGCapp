@@ -192,9 +192,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
 
-  const closeButton='<button type="button" data-team-dialog-close>取消</button>';
-  const title=text=>`<h2 id="team-workflow-title" tabindex="-1">${text}</h2>`;
+  const title=text=>`<div class="editor-bar dialog-heading"><h2 id="team-workflow-title" tabindex="-1">${text}</h2>
+    <button type="button" data-team-dialog-close>关闭</button></div>`;
   function showDialog(content,focus='#team-workflow-title') {
+    dialog.classList.add('option-dialog');
     dialog.innerHTML=content;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop=0;
@@ -203,17 +204,20 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   }
 
   function openAddMenu() {
-    showDialog(`${title('新增队伍')}<div class="team-add-options">
-      <button type="button" data-team-new>新建队伍</button><button type="button" data-team-text>使用配置文本导入队伍</button>
-      </div><div class="team-dialog-actions">${closeButton}</div>`, '[data-team-new]');
+    showDialog(`${title('新增队伍')}<div class="option-body team-add-options">
+      <button type="button" data-team-new>新建队伍</button><button type="button" data-team-text>导入配置文本</button>
+      </div>`, '[data-team-new]');
   }
 
   function openTextImport() {
-    showDialog(`${title('使用配置文本导入队伍')}<form id="team-text-import">
-      <label>图鉴范围 <select name="scope"><option value="auto">自动识别</option><option value="national">全国图鉴</option></select></label>
-      <small>统一按 50 级和能力点数保存。全国配置会自动换算，特殊个体和原等级不会保留。少量加点的正作队伍可手动选择全国图鉴。</small>
+    showDialog(`${title('导入配置文本')}<form id="team-text-import" class="option-body">
+      <fieldset><legend>图鉴范围</legend><div class="option-row">
+        <label><input type="radio" name="scope" value="auto" checked>自动识别</label>
+        <label><input type="radio" name="scope" value="national">全国图鉴</label>
+      </div></fieldset>
+      <small>按 50 级和能力点数导入，不保留特殊个体值。全国队伍识别有误时可手动指定图鉴。</small>
       <textarea aria-label="Showdown 配置" name="input" rows="8" maxlength="30000" placeholder="支持 Showdown 格式的队伍配置" required></textarea>
-      <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}<button type="submit">确认</button></div></form>`, 'textarea');
+      <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions"><button type="submit">导入</button></div></form>`, 'textarea');
   }
 
   function browseCard(team,index) {
@@ -245,10 +249,11 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   function confirmTeamAction(action,team) {
     pendingActionTeam=team;
     const exporting=action==='export';
-    showDialog(`${title(exporting?'导出队伍':'删除队伍')}
-      <p>${exporting?'将 50 级能力点数配置复制到剪贴板？全国模拟配置可能不符合正作赛制。':`确定删除「${escape(team.name)}」？`}</p>
-      <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">${closeButton}
-      <button type="button" data-team-${action}-confirm>${exporting?'复制':'删除'}</button></div>`, '[data-team-dialog-close]');
+    const warning=showcaseScope(team)==='national'?'全国配置可能不符合正作赛制。':'';
+    showDialog(`${title(exporting?'导出队伍':'删除队伍')}<div class="option-body">
+      <span>${exporting?'将队伍配置复制到剪贴板？'+warning:`确定删除「${escape(team.name)}」？`}</span>
+      <p class="team-dialog-status" role="status"></p><div class="team-dialog-actions">
+      <button type="button" data-team-${action}-confirm>${exporting?'复制':'删除'}</button></div></div>`, '[data-team-dialog-close]');
   }
 
   async function copyTeam(button,getText,close=false) {
@@ -286,9 +291,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   function confirmSharedEdit(team,proceed) {
     if (!team.code && !team.sharer && !team.origin && !team.showdown) {proceed();return;}
     const dialog=document.createElement('dialog');
-    dialog.className='team-shared-edit';
+    dialog.className='team-shared-edit option-dialog';
     dialog.setAttribute('aria-label','编辑带分享信息的队伍');
-    dialog.innerHTML='<h2>编辑已分享队伍</h2><p>保存宝可梦配置或成员变更后，将移除原队伍的来源信息。仅修改队伍名称会保留来源信息。</p><form method="dialog"><button value="cancel" autofocus>取消</button><button value="edit">继续编辑</button></form>';
+    dialog.innerHTML=`<div class="editor-bar dialog-heading"><h2>编辑已分享队伍</h2>
+      <form method="dialog"><button value="cancel" autofocus>关闭</button></form></div>
+      <form method="dialog" class="option-body">修改成员或配置后，队伍来源信息将被移除。仅改名会保留来源信息。
+        <div class="team-dialog-actions"><button value="edit">继续编辑</button></div></form>`;
     dialog.addEventListener('close',()=>{
       dialog.remove();
       if (dialog.returnValue==='edit') proceed();
@@ -710,39 +718,39 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       const dir=active?(coverageState.sortOrder===1?' ↑':' ↓'):'';
       return `<button type="button" data-coverage-sort-by="${key}" ${key==='usage' && !sources.length?'disabled':''} aria-pressed="${active}">${lbl}${dir}</button>`;
     }).join('');
-    sortDialog.innerHTML=`<div class="coverage-sort-head">
+    sortDialog.innerHTML=`<div class="editor-bar dialog-heading">
         <h2 id="team-coverage-sort-title">排序与筛选</h2>
         <button type="button" data-coverage-sort-close>关闭</button>
       </div>
-      <div class="coverage-sort-body">
+      <div class="option-body">
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">排序方式（再次点击切换升降序）</span>
-          <div class="coverage-sort-row cols-3">${sortButtons}</div>
+          <div class="option-row cols-3">${sortButtons}</div>
         </div>
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">图鉴范围</span>
-          <div class="coverage-sort-row cols-2">
+          <div class="option-row">
             <button type="button" data-coverage-scope="champions" ${showcaseScope(coverageTeam())==='national'?'disabled':''} aria-pressed="${!isNational}">冠军图鉴</button>
             <button type="button" data-coverage-scope="national" aria-pressed="${isNational}">全国图鉴</button>
           </div>
         </div>
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">热度来源</span>
-          <div class="coverage-sort-row cols-2">
+          <div class="option-row">
             <button type="button" data-coverage-source="champions" aria-pressed="${effectiveSource==='champions'}" ${sources.includes('champions')?'':'disabled'}>冠军实机</button>
             <button type="button" data-coverage-source="showdown" ${sources.includes('showdown')?'':'disabled'} aria-pressed="${effectiveSource==='showdown'}">Showdown</button>
           </div>
         </div>
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">对战类型</span>
-          <div class="coverage-sort-row cols-2">
+          <div class="option-row">
             <button type="button" data-coverage-battle="doubles" aria-pressed="${coverageState.battleMode==='doubles'}">双打</button>
             <button type="button" data-coverage-battle="singles" aria-pressed="${coverageState.battleMode==='singles'}">单打</button>
           </div>
         </div>
         <div class="coverage-sort-group">
           <span class="coverage-sort-label">打击盲点标准</span>
-          <div class="coverage-sort-row cols-2">
+          <div class="option-row">
             <button type="button" data-coverage-atk-limit="2" aria-pressed="${coverageState.attackThreshold===2}">无拔群 (&lt;2×)</button>
             <button type="button" data-coverage-atk-limit="1" aria-pressed="${coverageState.attackThreshold===1}">被抵抗 (&lt;1×)</button>
           </div>
@@ -766,21 +774,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     if (sortDialog?.open) sortDialog.close();
     pendingActionTeam=undefined;
     coverageState=undefined;
-    dialog.classList.remove('is-coverage-dialog');
+    dialog.classList.remove('is-coverage-dialog','option-dialog');
     dialog.replaceChildren();
   });
 
   if (sortDialog) {
-    let sortBackdropPressed=false;
-    sortDialog.addEventListener('pointerdown',event=>{
-      sortBackdropPressed=event.target===sortDialog;
-    });
     sortDialog.addEventListener('click',event=>{
-      if (event.target===sortDialog) {
-        event.preventDefault();
-        if (sortBackdropPressed) sortDialog.close();
-        return;
-      }
       const button=event.target.closest('button');
       if (!button || button.disabled || !coverageState) return;
       const d=button.dataset;
