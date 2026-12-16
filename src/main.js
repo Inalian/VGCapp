@@ -1,3 +1,4 @@
+import {readPolicies,syncPlan,syncPolicies,syncStamp} from './sync-plan.js';
 import {mountList} from './list-rail.js';
 import {activateEngine, engine, latestEngine, newerEngine, prepareEngine} from './engine.js';
 import {investmentLimits,statPointsToEVs} from './investment.js';
@@ -69,7 +70,7 @@ const themes = {green:'松绿', blue:'深蓝', violet:'紫罗兰', ember:'赭红
 const defaultDexModes = {last:'上一次', random:'随机', fixed:'指定'};
 const settings = {theme:'green',nightMode:true,showNational:false,hideBattleForms:false,hideDuplicateSpecies:true,minUsage:1,typeIcons:false,stellarIcons:true,hideStatusMoves:false,
   hideUninvestedTeams:false,defaultDexMode:'last',defaultDexId:defaultDexSpecies,lastDexId:'',
-  speedTop:50,speedMinUsage:80,initialized:false,weeklySync:false,syncTimes:{},syncChecks:{},dismissedDataIssues:[]};
+  speedTop:50,speedMinUsage:80,initialized:false,syncPolicies:readPolicies(Object.keys(syncSources)),syncFailures:{},syncTimes:{},syncChecks:{},dismissedDataIssues:[]};
 const usageThreshold=value=>Math.min(100,Math.max(0,Number(value)||0));
 const positiveInteger=(value,max)=>Math.min(max,Math.max(1,Math.trunc(Number(value)||1)));
 try {
@@ -77,7 +78,7 @@ try {
   settings.initialized=saved?.initialized ?? Boolean(saved);
   if (Object.hasOwn(themes,saved?.theme)) settings.theme=saved.theme;
   settings.nightMode=saved?.nightMode!==false;
-  settings.weeklySync=saved?.weeklySync===true;
+  settings.syncPolicies=readPolicies(Object.keys(syncSources),saved);
   settings.showNational=saved?.showNational===true;
   settings.hideBattleForms=saved?.hideBattleForms===true;
   settings.hideDuplicateSpecies=saved?.hideDuplicateSpecies!==false;
@@ -93,6 +94,7 @@ try {
   if (typeof saved?.minUsage==='number') settings.minUsage=usageThreshold(saved.minUsage);
   if (Array.isArray(saved?.dismissedDataIssues)) settings.dismissedDataIssues=saved.dismissedDataIssues.filter(id=>typeof id==='string');
   for (const key of Object.keys(syncSources)) {
+    if (saved?.syncFailures?.[key]) settings.syncFailures[key]=true;
     if (typeof saved?.syncTimes?.[key]==='number') settings.syncTimes[key]=saved.syncTimes[key];
     if (typeof saved?.syncChecks?.[key]==='number') settings.syncChecks[key]=saved.syncChecks[key];
   }
@@ -1030,7 +1032,7 @@ function renderSettings() {
       <label class="setting-row"><span>隐藏无能力点数配置的队伍</span><input id="hide-uninvested-teams" type="checkbox" ${settings.hideUninvestedTeams?'checked':''}></label></section>
     <section class="panel settings-panel settings-account-panel" data-showdown-panel hidden></section>
     <section class="panel settings-panel sync-panel"><div class="sync-panel-head"><h2>数据更新</h2><button data-sync="all" aria-haspopup="dialog">更新全部数据</button></div>
-      <label class="setting-row"><span>每周执行同步</span><input id="weekly-sync" type="checkbox" ${settings.weeklySync?'checked':''}></label>
+      <p class="subtle">${isAndroidShell?'系统将在联网时安排后台更新，允许通知后可查看进度。':'网页打开且联网时自动检查。'}过时、不可用或更新失败的数据可选每日重试。</p>
       <div id="sync-diagnostics"></div></section>
     <button class="panel setting-link settings-shortcut" type="button" data-check-update aria-haspopup="dialog" aria-controls="app-update-dialog">更新</button>
     <button class="panel setting-link settings-shortcut" type="button" data-open-help aria-haspopup="dialog" aria-controls="help-dialog">帮助</button>
@@ -1044,8 +1046,7 @@ function renderSettings() {
 
 const localDay = date => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 const syncTime = stamp => {
-  const date=new Date(stamp);
-  return stamp?`${localDay(date)} ${date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}`:'暂无';
+  return stamp?syncStamp(stamp):'暂无';
 };
 
 function smogonUpdateLines(snapshot) {
@@ -1144,6 +1145,7 @@ function checkStartupDataAvailability() {
 }
 
 function renderDataUpdate() {
+  reportProgress();
   if (!dataUpdateDialog.open) return;
   const {sources,completed,running,issues}=syncState;
   const progress=dataUpdateDialog.querySelector('progress');
@@ -1192,10 +1194,17 @@ function renderSyncStatus() {
     const stateBadge=sourceState==='outdated'?badge('数据过时','非当前最新规则的数据','warn'):
       sourceState==='unavailable'?badge('不可用','无法获取或解析数据','warn'):'';
     const updated=Math.max(settings.syncTimes[key] || 0,key==='champions'?championUpdate:0);
-    const lines=[...statusLines[key],`更新 ${syncTime(updated)}`];
-    if (settings.syncChecks[key] && settings.syncChecks[key]!==updated) lines.push(`上次检查 ${syncTime(settings.syncChecks[key])}`);
+    const lines=[...statusLines[key]];
     if (syncState.results[key]) lines.push(syncState.results[key]);
-    return `<div class="sync-source"><div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div><div class="sync-source-actions"><button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'更新'}</button></div></div>`;
+    const options=Object.entries(syncPolicies).map(([value,text])=>
+      `<option value="${value}" ${settings.syncPolicies[key]===value?'selected':''}>${text}</option>`).join('');
+    return `<div class="sync-source">
+      <div><span class="sync-source-title"><strong>${label}</strong>${stateBadge}</span><small>${description}</small>${lines.map(line=>`<small>${escape(line)}</small>`).join('')}</div>
+      <div class="sync-times"><span>更新时间 <time>${syncStamp(updated)}</time></span><span>最后检查 <time>${syncStamp(settings.syncChecks[key])}</time></span></div>
+      <div class="sync-source-actions">
+        <label>自动更新<select data-auto-sync="${key}" aria-label="${label} 自动更新">${options}</select></label>
+        <button type="button" data-sync="${key}" aria-haspopup="dialog" aria-label="手动更新 ${label}" ${syncState.running?'disabled':''}>${syncState.pending===key?'更新中…':'手动更新'}</button>
+      </div></div>`;
   }).join('');
   if (focused?.sync && !syncState.running) diagnostics.querySelector(`[data-sync="${focused.sync}"]`)?.focus({preventScroll:true});
 
@@ -1728,7 +1737,7 @@ function calcChoiceButton(group,key,{i,slot,compact=false}={}) {
   const box=fieldBox?`<strong class="field-choice-value">${escape(numberBox?(choice.value ?? 0):value)}</strong>`:'';
   const content=group==='hits'?`<span>${escape(choice.moveName)}</span>${box}<span>连击</span>`:
     fieldBox?`${box}<span>${escape(choice.label)}</span>`:
-    `<small>${escape(choice.label)}${cycle && !choice.disabled?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
+    `<small>${escape(choice.label)}${cycle && group!=='config' && !choice.disabled?cycleIcon:''}</small><strong${type?' class="tokens"':''}>${type?types({types:[type]},key==='teraType'):''}${escape(value)}</strong>`;
   return `<button type="button" class="calc-choice${compact?' compact-choice':''}${fieldBox?' field-choice':''}" data-choice-group="${group}" data-choice-key="${key}" ${i===undefined?'':`data-side="${i}"`} ${slot===undefined?'':`data-slot="${slot}"`} ${cycle?'data-cycle-choice':'aria-haspopup="dialog"'} ${choice.disabled?'disabled':''}${fieldBox?` aria-label="${escape(choice.label)} ${escape(value)}"`:''}>${content}</button>`;
 }
 
@@ -2730,8 +2739,7 @@ const teamPage=createTeamPage({root:app,dialog:teamWorkflow,sortDialog:teamCover
     const sex=member.gender || (entry && lockedGender(entry));
     const [glyph,label]=genderLabels[sex] || ['—','性别未指定'];
     return `<span class="team-gender-glyph${sex==='M' || sex==='F'?` team-gender-${sex}`:''}" role="img" aria-label="${label}" title="${label}">${glyph}</span>`;
-  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames,onChange:renderHeaderTeamBar,
-  hideUninvested:()=>settings.hideUninvestedTeams});
+  },editMember:openTeamMember,notify:teamNotice,animate:updateResultNames,onChange:renderHeaderTeamBar});
 
 renderHeaderTeamBar();
 
@@ -3635,10 +3643,11 @@ document.addEventListener('change', event => {
     applyDismissedAvailability(e.checked);
     return;
   }
-  if (e.id==='weekly-sync') {
-    settings.weeklySync=e.checked;
+  if (e.dataset.autoSync && Object.hasOwn(syncSources,e.dataset.autoSync)) {
+    settings.syncPolicies[e.dataset.autoSync]=e.value;
     saveSettings();
-    scheduleWeeklySync();
+    if (e.value!=='off') syncPort?.postMessage(JSON.stringify({type:'permission'}));
+    scheduleSync();
     return;
   }
   if (e.id==='min-usage') {
@@ -3826,7 +3835,6 @@ async function syncSource(source) {
   syncState.pending=source;
   syncState.message=`正在更新 ${label}…`;
   const checked=Date.now();
-  settings.syncChecks[source]=checked;
   renderSyncStatus();
   try {
     if (source==='engine') {
@@ -3910,7 +3918,11 @@ async function syncSource(source) {
   } catch (err) {
     syncState.issues[source]='failed';
     syncState.results[source]=`更新失败 · ${err.message}`;
-  } finally {saveSettings();}
+  } finally {
+    settings.syncChecks[source]=Date.now();
+    settings.syncFailures[source]=Boolean(syncState.issues[source]);
+    saveSettings();
+  }
 }
 
 async function syncData(sources,trigger='background') {
@@ -3938,22 +3950,58 @@ async function syncData(sources,trigger='background') {
       if (dismissBox?.checked) applyDismissedAvailability(true);
     }
     renderSyncStatus();
-    scheduleWeeklySync();
+    syncPort?.postMessage(JSON.stringify({type:'clear'}));
+    scheduleSync();
   }
 }
 
-const syncWeek=7*24*60*60*1000;
-let weeklySyncTimer;
-function scheduleWeeklySync() {
-  clearTimeout(weeklySyncTimer);
-  if (!settings.weeklySync || syncState.running || document.hidden || !navigator.onLine) return;
-  const now=Date.now();
-  const due=source=>(settings.syncChecks[source] || 0)+syncWeek;
-  const sources=Object.keys(syncSources);
-  const pending=sources.filter(source=>due(source)<=now);
-  if (pending.length) void syncData(pending);
-  else weeklySyncTimer=setTimeout(scheduleWeeklySync,Math.min(...sources.map(due))-now);
+let syncTimer,syncPort,syncReady=false,jobRequested=false;
+function reportProgress() {
+  if (!syncPort || !syncState.running) return;
+  const {completed,sources,message}=syncState;
+  const background=document.hidden || (!dataUpdateDialog.open && !dataAvailabilityDialog.open);
+  syncPort.postMessage(JSON.stringify({type:'progress',completed,total:sources.length,message,background}));
 }
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  if (!syncReady || syncState.running) return;
+  const {bySource}=evaluateDataAvailability({snapshot:data,championCache,engine});
+  const {pending,next}=syncPlan(settings,bySource);
+  if (syncPort) {
+    if (jobRequested && pending.length) {
+      void syncData(pending);
+      return;
+    }
+    syncPort.postMessage(JSON.stringify({type:jobRequested?'finished':'plan',at:next || 0}));
+    jobRequested=false;
+    return;
+  }
+  if (isAndroidShell || next===null || document.hidden || !navigator.onLine) return;
+  if (pending.length) void syncData(pending);
+  else syncTimer=setTimeout(scheduleSync,Math.min(2147483647,Math.max(0,next-Date.now())));
+}
+
+dataUpdateDialog.addEventListener('close',()=>{
+  if (!syncState.running) return;
+  syncPort?.postMessage(JSON.stringify({type:'permission'}));
+  reportProgress();
+});
+document.addEventListener('visibilitychange',reportProgress);
+
+if (isAndroidShell) window.addEventListener('message',event=>{
+  if (event.data!=='vgc-sync' || !event.ports[0] || (event.source && event.source!==window)) return;
+  syncPort?.close();
+  syncPort=event.ports[0];
+  if (Object.values(settings.syncPolicies).some(value=>value!=='off')) syncPort.postMessage(JSON.stringify({type:'permission'}));
+  syncPort.onmessage=({data})=>{
+    if (data==='run') {
+      jobRequested=true;
+      scheduleSync();
+    }
+  };
+  scheduleSync();
+});
 
 try {
   const bundledEngine=engine;
@@ -4030,9 +4078,10 @@ if (!settings.initialized) {
   saveSettings();
 }
 checkStartupDataAvailability();
-document.addEventListener('visibilitychange',scheduleWeeklySync);
-window.addEventListener('online',scheduleWeeklySync);
+syncReady=true;
+document.addEventListener('visibilitychange',scheduleSync);
+window.addEventListener('online',scheduleSync);
 window.addEventListener('online',()=>{
   if (editor.open && editorTab!=='environment' && state.sides[Number(editorTab)]) preparePokemonRecommendations(Number(editorTab));
 });
-scheduleWeeklySync();
+scheduleSync();

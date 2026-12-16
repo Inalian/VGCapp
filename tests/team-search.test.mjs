@@ -116,12 +116,12 @@ test('公开卡片复用成员布局，只有带队伍码的 VGCPastes 队伍显
     escape:String,name:p=>p.name,types:p=>p.types.join(''),
   });
   const team={name:'示例',author:'Alice',event:'决赛',code:'AB12345678',score:'Top 8',sets:[{species:'Pikachu'}]};
-  const card=searchTools.card(team,null,0);
+  const card=searchTools.card(team,0);
   assert.ok(card.includes(memberIdentity(pikachu)));
   assert.match(card,/示例.*Top 8/);
   assert.match(card,/Alice · 决赛.*>码<\/span><time>/);
-  assert.doesNotMatch(searchTools.card({...team,code:''},null,1),/>码</);
-  const showdown=searchTools.card({...team,format:'champions',score:'#5 · 1800 Elo'},null,2);
+  assert.doesNotMatch(searchTools.card({...team,code:''},1),/>码</);
+  const showdown=searchTools.card({...team,format:'champions',score:'#5 · 1800 Elo'},2);
   assert.doesNotMatch(showdown,/>码<|Elo/);
   assert.match(showdown,/#5 · 1800/);
   assert.match(showdown,/Alice · Showdown/);
@@ -168,10 +168,21 @@ test('能力点数未满提示仅在本地队伍一览时间栏最右侧和本�
     page.openTeam('t-full');
     assert.doesNotMatch(root.innerHTML,/能力点数分配未满/);
 
-    const onlinePreview=page.searchTools.showcase(partialTeam,true,false);
-    const searchDetail=page.searchTools.showcase(partialTeam,false,true);
-    assert.doesNotMatch(onlinePreview,/能力点数分配未满/);
+    const searchDetail=page.searchTools.showcase(partialTeam,true);
     assert.doesNotMatch(searchDetail,/能力点数分配未满/);
+    const local=page.searchTools.showcase(fullTeam);
+    assert.doesNotMatch(local,/public-meta/);
+    const origin={source:'VGCPastes',mode:'doubles',date:'2026-11-21',author:'Alice',pasteAuthor:'B',player:'C',score:'Top 4',event:'决赛'};
+    page.searchTools.save({name:fullTeam.name,members:fullTeam.members,origin},{id:'abc'});
+    const imported=JSON.parse(store.get('vgc-teams-v1'))[0];
+    page.openTeam(imported.id);
+    assert.deepEqual(imported.origin,origin);
+    assert.ok(root.innerHTML.endsWith(local));
+    const meta=root.innerHTML.slice(0,-local.length);
+    assert.doesNotMatch(meta,/满配队/);
+    for (const field of ['VGCPastes · 双打','2026-11-21','Alice','Top 4','决赛']) assert.ok(meta.includes(field));
+    const legacy=page.searchTools.showcase({...fullTeam,showdown:{author:'旧账号',uploaded:1700000000000}});
+    assert.match(legacy,/Showdown.*旧账号/);
   } finally {
     globalThis.localStorage=prevStorage;
   }

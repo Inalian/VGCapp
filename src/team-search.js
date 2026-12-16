@@ -1,3 +1,4 @@
+import {teamOrigin,publicTeamMeta} from './team-origin.js';
 import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
 import {battleFormSwitchTarget,duplicateSpeciesMap} from './battle-forms.js';
@@ -320,20 +321,14 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
   function details() {
     const {row,team}=detail;
     const saved=findSaved(row);
-    const field=(label,value,cls='')=>`<div class="${cls}"><dt>${label}</dt><dd>${scrollText(value || '—')}</dd></div>`;
-    const score=row.score?row.score+(row.selfReported?'（自报）':''):'未提供';
-    const meta=[
-      field('来源',source+' · '+modeName()),field('日期',row.date),
-      field('分享',row.author),isPaste()?field('上传',row.pasteAuthor):field('积分',score,'public-elo'),
-      ...(isPaste()?[field('选手',row.player),field('成绩',score),field('赛事',row.event,'wide')]:[]),
-    ];
+    const meta=publicTeamMeta(teamOrigin(row,source,mode),scrollText);
     const code=isPaste() && row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
     const warnings=[detail.warning,detail.error].filter(Boolean);
     return `<section class="panel public-info"><div class="public-detail-actions">${back}${code}
       <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入':'导入'}</button></div>
-      <h2>${scrollText(row.name)}</h2><dl class="public-meta">${meta.join('')}</dl>
+      <h2>${scrollText(row.name)}</h2>${meta}
       ${warnings.map(w=>`<div class="subtle">${scrollText(w)}</div>`).join('')}</section>
-      ${team?showcase(team,false,true):`<section class="panel">${row.sets.map(s=>scrollText([s.species,s.item,s.ability,...s.moves].filter(Boolean).join(' · '))).join('')}</section>`}`;
+      ${team?showcase(team,true):`<section class="panel">${row.sets.map(s=>scrollText([s.species,s.item,s.ability,...s.moves].filter(Boolean).join(' · '))).join('')}</section>`}`;
   }
 
   function render() {
@@ -346,7 +341,7 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
     if (detail && !isPaste()) watchRating(detail.row,root.querySelector('.public-info'),controller.signal,ratingUpdated);
     if (!detail) {
       const list=root.querySelector('.team-browse-list');
-      list.innerHTML=results.map((row,i)=>card(row,null,i)).join('');
+      list.innerHTML=results.map((row,i)=>card(row,i)).join('');
       const signal=mountList(list);
       if (!isPaste() && !byScore) results.forEach((row,i)=>watchRating(row,list.children[i],controller.signal,ratingUpdated));
       completeScores(signal);
@@ -380,11 +375,11 @@ export function createTeamSearch({root,stored,data,escape,name,animate,card,show
     else if (d.publicRemove) select(d.publicRemove);
     else if ('publicClear' in d) {selected.clear();render();}
     else if ('publicRow' in d) open(results[Number(d.publicRow)]);
-    else if ('teamFormSwitch' in d && detail?.team) {toggleForm(Number(d.teamFormSwitch),false,detail.team);render();}
+    else if ('teamFormSwitch' in d && detail?.team) {toggleForm(Number(d.teamFormSwitch),detail.team);render();}
     else if ('publicSave' in d && detail?.team) {
       try {
         const {id,changed,...fields}=detail.team;
-        save(fields,detail.row);
+        save({...fields,origin:teamOrigin(detail.row,source,mode)},detail.row);
         button.textContent='已导入';
         button.disabled=true;
         if (changed) button.title=`已转换 ${changed} 个对战形态`;

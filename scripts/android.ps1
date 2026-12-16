@@ -56,7 +56,7 @@ $ProjectKey = Join-Path $Project '.signing/debug.keystore'
 if ($Keystore -and !(Test-Path -LiteralPath $Keystore -PathType Leaf)) { throw "Keystore file does not exist: $Keystore" }
 $Key = if ($Keystore) { (Resolve-Path -LiteralPath $Keystore).Path } elseif (Test-Path -LiteralPath $ProjectKey -PathType Leaf) { $ProjectKey } else { Join-Path $Build 'debug.keystore' }
 Invoke-Checked 'npm.cmd' @('run','build')
-Invoke-Checked $Javac @('-encoding','UTF-8','--release','8','-classpath',$Platform,'-d',$Classes,'android/MainActivity.java','android/Showdown.java')
+Invoke-Checked $Javac @('-encoding','UTF-8','--release','8','-classpath',$Platform,'-d',$Classes,'android/MainActivity.java','android/Showdown.java','android/SyncJob.java')
 $Bytecode = @(Get-ChildItem -LiteralPath $Classes -Recurse -Filter '*.class' | ForEach-Object FullName)
 Invoke-Checked $D8 (@('--min-api','26','--lib',$Platform,'--output',$Dex) + $Bytecode)
 Copy-Item -LiteralPath 'dist/index.html','dist/snapshot.json' -Destination $Assets -Force

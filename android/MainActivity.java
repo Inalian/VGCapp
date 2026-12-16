@@ -3,6 +3,7 @@ package app.vgc.companion;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -27,7 +28,7 @@ import java.util.List;
 import javax.net.ssl.HttpsURLConnection;
 
 public class MainActivity extends Activity {
-    private static final String HOST = "vgc-app.invalid";
+    static final String HOST = "vgc-app.invalid";
     private WebMessagePort iconPort;
     private WebView web;
     private final Showdown showdown = new Showdown(this);
@@ -68,7 +69,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void connectAppPorts(WebView web, String address) {
+    void connectAppPorts(WebView web, String address) {
         Uri origin = Uri.parse("https://" + HOST);
         if (!(origin + "/").equals(address) && !(origin + "/index.html").equals(address)) return;
         showdown.connect(web, origin);
@@ -107,6 +108,7 @@ public class MainActivity extends Activity {
             iconPort.close();
             iconPort = null;
         }
+        SyncJob.detach(this);
         web = null;
         super.onDestroy();
     }
@@ -218,8 +220,12 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        WebView web = new WebView(this);
-        this.web = web;
+        web = SyncJob.attach(this);
+        setContentView(web);
+    }
+
+    static WebView createWeb(Context context) {
+        WebView web = new WebView(context);
         web.setVerticalScrollBarEnabled(false);
         web.setBackgroundColor(0xff101f21);
         web.getSettings().setJavaScriptEnabled(true);
@@ -230,14 +236,16 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                connectAppPorts(view, url);
+                if (("https://" + HOST + "/").equals(url) || ("https://" + HOST + "/index.html").equals(url)) {
+                    SyncJob.connected(view);
+                }
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
                 if (HOST.equals(url.getHost())) return false;
                 if (request.isForMainFrame() && request.hasGesture() && "https".equals(url.getScheme())) {
                     try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, url));
+                        context.startActivity(new Intent(Intent.ACTION_VIEW, url));
                     } catch (android.content.ActivityNotFoundException ignored) { }
                 }
                 return true;
@@ -252,11 +260,11 @@ public class MainActivity extends Activity {
                 }
                 if (!path.matches("/(index\\.html|snapshot\\.json|assets/[A-Za-z0-9_.-]+)")) return null;
                 String mime = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".json") ? "application/json" : path.endsWith(".webp") ? "image/webp" : "text/html";
-                try { return new WebResourceResponse(mime, "image/webp".equals(mime) ? null : "UTF-8", getAssets().open(path.substring(1))); }
+                try { return new WebResourceResponse(mime, "image/webp".equals(mime) ? null : "UTF-8", context.getAssets().open(path.substring(1))); }
                 catch (IOException ignored) { return null; }
             }
         });
-        setContentView(web);
         web.loadUrl("https://" + HOST + "/");
+        return web;
     }
 }
