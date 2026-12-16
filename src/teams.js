@@ -109,7 +109,9 @@ function nationalText(snapshot,text,sets,pointsBlocks) {
   const format=statsId(/^===\s*\[([^\]]+)\]/i.exec(text)?.[1] || '');
   if (format.includes('nationaldex') || /^gen\d+(?!\d|champions)/.test(format)) return true;
   const limits=investmentLimits(snapshot,'champions');
-  return sets.some((set,i)=>set.teraType || set.level && set.level!==50 ||
+  // Showdown fills in level 100 even when the pasted text has no Level field.
+  const explicitLevel=/^\s*Level:\s*(?!50\b)\d/im.test(text);
+  return explicitLevel || sets.some((set,i)=>set.teraType ||
     Object.values(set.ivs || {}).some(iv=>iv!==31) ||
     !pointsBlocks[i] && !validInvestment(investmentValues(set.evs),limits));
 }

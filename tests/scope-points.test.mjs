@@ -83,3 +83,9 @@ test('根据上游机制分发表和对应世代的全国赛制选择数据',()=
   assert.equal(formats.singles,undefined);
   assert.equal(formats.doubles.id,'gen10nationaldexdoubles');
 });
+
+test('没有指定等级的冠军文本不受上游默认等级 100 影响',()=>{
+  const source='Pikachu\nAbility: Static\nSPs: 32 Spe / 32 SpA / 2 HP\n- Protect';
+  assert.equal(normalizeTeam(data,parseTeamText(data,source)).scope,'champions');
+  assert.equal(normalizeTeam(data,parseTeamText(data,source+'\nLevel: 100')).scope,'national');
+});

@@ -1,5 +1,5 @@
 import {scopedSpecies} from './investment.js';
-import {championStatsSpecies, statsId} from './battle-data.js';
+import {championStatsSpecies, sameChampionSeason, statsId} from './battle-data.js';
 import {battleFormSwitchTarget, duplicateSpeciesMap, switchBattleFormState} from './battle-forms.js';
 import {usableChampionRanking} from './data-availability.js';
 import {createCalculatorPokemon} from './pokemon-settings.js';
@@ -78,33 +78,9 @@ function buildProbePokemon(calcApi, generation, {name = 'Pikachu', types = ['Nor
   return mon;
 }
 
-function resolveAbilityName(snapshot, generation, abilityId) {
-  if (!abilityId) return '';
-  return generation.abilities.get(abilityId)?.name ||
-    snapshot.champions?.abilities?.[abilityId]?.name ||
-    snapshot.national?.abilities?.[abilityId]?.name || '';
-}
-
-function resolveItemName(snapshot, generation, itemId) {
-  if (!itemId) return '';
-  return generation.items.get(itemId)?.name ||
-    snapshot.champions?.items?.[itemId]?.name ||
-    snapshot.national?.items?.[itemId]?.name || '';
-}
-
-function createProbeMove(calcApi, generation, moveData) {
-  const known = generation.moves.get(statsId(moveData.name));
-  if (known) return new calcApi.Move(generation, known.name);
-  return new calcApi.Move(generation, 'Tackle', {
-    overrides: {
-      name: moveData.name,
-      type: moveData.type,
-      category: moveData.category,
-      basePower: moveData.basePower || 80,
-      flags: {},
-    },
-  });
-}
+const resolveAbilityName=(generation,id)=>generation.abilities.get(id)?.name || '';
+const resolveItemName=(generation,id)=>generation.items.get(id)?.name || '';
+const createProbeMove=(api,gen,id)=>new api.Move(gen,gen.moves.get(id).name);
 
 /**
  * Compile one team member's offensive move probes and defensive per-type multipliers
@@ -116,42 +92,75 @@ export function compileMemberCoverage({calcApi, moveEffectiveness, generation, s
   const entry = scopedSpecies(snapshot,resolved.id,scope);
   if (!entry) return null;
   const types = standardBattleTypes(generation);
-  const abilityName = resolveAbilityName(snapshot, generation, resolved.ability);
-  const itemName = resolveItemName(snapshot, generation, resolved.item);
+  const abilityName = resolveAbilityName(generation, resolved.ability);
+  const itemName = resolveItemName(generation, resolved.item);
 
-  // 1. Offensive probes for each configured damaging move
+  const {attackMoves,unsupported}=probeAttacks({calcApi,generation,moveEffectiveness,snapshot,scope,entry,abilityName,itemName,moves:resolved.moves});
+  const neutralAttacker=buildProbePokemon(calcApi,generation,{name:'Mew',types:['Psychic'],damaged:true});
+  const defender=(ability,item)=>buildProbePokemon(calcApi,generation,{name:entry.name,types:entry.types,ability,item,damaged:true});
+  const baseline=defender();
+  const regular=defender(abilityName);
+  const equipped=itemName?defender(abilityName,itemName):regular;
+  const defenseByType={},itemChanges={},chart={};
+  const unknown=[resolved.ability && !abilityName && resolved.ability,resolved.item && !itemName && resolved.item].filter(Boolean);
+  for (const type of types) {
+    const pure=chart[type]=pureTypeEffectiveness(generation,moveEffectiveness,type,entry.types);
+    // Only count protection that works on both sides of the physical/special split.
+    const ratios=['Physical','Special'].map(category=>{
+      const damage=target=>maxResultDamage(calcApi.calculate(generation,neutralAttacker,target,
+        new calcApi.Move(generation,'Tackle',{overrides:{name:type+' Probe',type,category,basePower:150,flags:{}}})));
+      const normal=damage(baseline);
+      const measure=target=>{
+        const value=damage(target);
+        if (!value) return 0;
+        return normal?pure*Math.round(value/normal*16)/16:1;
+      };
+      const bare=measure(regular);
+      return [bare,itemName?measure(equipped):bare];
+    });
+    const without=Math.max(...ratios.map(pair=>pair[0]));
+    const withItem=Math.max(...ratios.map(pair=>pair[1]));
+    if (withItem!==without) itemChanges[type]=withItem;
+    // Losing a consumable must not turn a team weakness into a permanent resistance.
+    defenseByType[type]=Math.max(without,withItem);
+  }
+  return {id:resolved.id,baseId:member.id,num:entry.num,types:entry.types,attackMoves,defenseByType,itemChanges,chart,unsupported,unknown};
+}
+
+function probeAttacks({calcApi,generation,moveEffectiveness,snapshot,scope,entry,abilityName,itemName,moves}) {
+  const types=standardBattleTypes(generation);
   const attacker = buildProbePokemon(calcApi, generation, {
     name: entry.name,
     types: entry.types,
     ability: abilityName,
     item: itemName,
-    teraType: resolved.teraType,
   });
   const normalDummy = buildProbePokemon(calcApi, generation, {name: 'Eevee', types: ['Normal']});
   const ghostDummy = buildProbePokemon(calcApi, generation, {name: 'Misdreavus', types: ['Ghost']});
   const flyingDummy = buildProbePokemon(calcApi, generation, {name: 'Tornadus', types: ['Flying']});
 
-  const attackMoves = [];
-  for (const rawMoveId of resolved.moves || []) {
+  const attackMoves = [],unsupported=[];
+  for (const rawMoveId of moves || []) {
     const moveId = statsId(rawMoveId);
     if (!moveId) continue;
     const moveData = snapshot[scope]?.moves?.[moveId] || snapshot.national?.moves?.[moveId];
-    if (!moveData || !moveData.category || moveData.category === 'Status') continue;
+    if (moveData?.category==='Status') continue;
+    if (!moveData || !generation.moves.get(moveId)) {unsupported.push(moveId);continue;}
     if (!moveData.type || moveData.type === '???') continue;
 
-    const baseRes = calcApi.calculate(generation, attacker.clone(), normalDummy.clone(), createProbeMove(calcApi, generation, moveData));
+    const baseRes = calcApi.calculate(generation, attacker.clone(), normalDummy.clone(), createProbeMove(calcApi,generation,moveId));
     const effectiveMove = baseRes.move;
     const effectiveType = effectiveMove.type;
     if (!effectiveType || effectiveType === '???' || effectiveType === 'Stellar') continue;
 
     let isGhostRevealed = false;
     if (effectiveType === 'Normal' || effectiveType === 'Fighting') {
-      const ghostRes = calcApi.calculate(generation, attacker.clone(), ghostDummy.clone(), createProbeMove(calcApi, generation, moveData));
+      const ghostRes = calcApi.calculate(generation, attacker.clone(), ghostDummy.clone(), createProbeMove(calcApi,generation,moveId));
       isGhostRevealed = maxResultDamage(ghostRes) > 0;
     }
     let hitsFlying = false;
     if (effectiveType === 'Ground') {
-      const flyingRes = calcApi.calculate(generation, attacker.clone(), flyingDummy.clone(), createProbeMove(calcApi, generation, moveData));
+      const flyingRes = calcApi.calculate(generation, attacker.clone(), flyingDummy.clone(), createProbeMove(calcApi,generation,moveId));
       hitsFlying = maxResultDamage(flyingRes) > 0;
     }
 
@@ -164,62 +173,21 @@ export function compileMemberCoverage({calcApi, moveEffectiveness, generation, s
     attackMoves.push({id: moveId, type: effectiveType, perType});
   }
 
-  // 2. Defensive multipliers against each standard attacking type (damaged=true avoids one-shot full-HP shields like Multiscale)
-  const neutralAttacker = buildProbePokemon(calcApi, generation, {name: 'Mew', types: ['Psychic'], damaged: true});
-  const defenderWithAbility = buildProbePokemon(calcApi, generation, {
-    name: entry.name,
-    types: entry.types,
-    ability: abilityName,
-    damaged: true,
-  });
-  const defenderNoAbility = buildProbePokemon(calcApi, generation, {
-    name: entry.name,
-    types: entry.types,
-    ability: '',
-    damaged: true,
-  });
-
-  const defenseByType = {};
-  for (const atkType of types) {
-    const pure = pureTypeEffectiveness(generation, moveEffectiveness, atkType, entry.types);
-    if (pure === 0) {
-      defenseByType[atkType] = 0;
-      continue;
-    }
-    const makeTypeMove = () => new calcApi.Move(generation, 'Tackle', {
-      overrides: {name: `${atkType} Probe`, type: atkType, category: 'Special', basePower: 1000, flags: {}},
-    });
-    const withAbilRes = calcApi.calculate(generation, neutralAttacker.clone(), defenderWithAbility.clone(), makeTypeMove());
-    const dmgWith = maxResultDamage(withAbilRes);
-    if (dmgWith === 0) {
-      defenseByType[atkType] = 0;
-      continue;
-    }
-    if (!abilityName) {
-      defenseByType[atkType] = pure;
-      continue;
-    }
-    const noAbilRes = calcApi.calculate(generation, neutralAttacker.clone(), defenderNoAbility.clone(), makeTypeMove());
-    const dmgWithout = maxResultDamage(noAbilRes);
-    const ratio = dmgWithout > 0 ? Math.round((dmgWith / dmgWithout) * 16) / 16 : 1;
-    defenseByType[atkType] = pure * ratio;
-  }
-
-  return {id: resolved.id, baseId: member.id, num: entry.num, types: entry.types, attackMoves, defenseByType};
+  return {attackMoves,unsupported};
 }
 
 /**
  * Enumerate canonical Pokédex species in `scope` (`'champions'` or `'national'`),
  * including Mega / item-gated forms while skipping cosmetic duplicates and transient non-item battle forms.
  */
-export function coverageSpeciesPool(snapshot, scope = 'champions') {
+export function coverageSpeciesPool(snapshot, scope = 'champions', battleMode) {
   const canonical = id => (snapshot.species[snapshot.species[id]?.group] ? snapshot.species[id].group : id);
   const representatives = duplicateSpeciesMap(snapshot, scope);
   const forms = snapshot.battleForms?.[scope] || {};
   const entries = Object.entries(snapshot.species)
     .filter(([id, entry]) => {
       if (canonical(id) !== id || representatives.get(id) !== id) return false;
-      if (scope !== 'national' && !entry.champions) return false;
+      if (scope !== 'national' && (!entry.champions || battleMode && entry.legal?.[battleMode]===false)) return false;
       if (Object.hasOwn(forms, id) && !entry.mega && !entry.requiredItems?.length) return false;
       return true;
     })
@@ -231,121 +199,136 @@ export function coverageSpeciesPool(snapshot, scope = 'champions') {
 /** Build a lookup `id -> usagePercentage` (0..100) for the chosen `(scope, statsSource, mode)`. */
 export function buildCoverageUsageMap({snapshot, championCache, scope = 'champions', statsSource = 'champions', mode = 'doubles'}) {
   const rates = new Map();
-  const effectiveSource = scope === 'national' ? 'showdown' : statsSource;
-  if (effectiveSource === 'champions') {
-    const ranking = usableChampionRanking(snapshot, championCache, mode) ||
-      championCache?.[mode]?.ranking || snapshot?.championBattleData?.[mode]?.ranking;
-    const rows = ranking?.rankings || [];
-    for (const row of rows) {
-      if (row?.id && Number.isFinite(row.rate)) rates.set(row.id, row.rate);
+  if (scope!=='national' && statsSource==='champions') {
+    const ranking=usableChampionRanking(snapshot,championCache,mode);
+    for (const row of ranking?.rankings || []) {
+      if (row.id && row.rank>0) rates.set(row.id,1/row.rank);
     }
-    return id => {
-      if (rates.has(id)) return rates.get(id);
-      const baseId = championStatsSpecies(snapshot, id);
-      if (baseId !== id && rates.has(baseId)) {
-        const entry = snapshot.species[id];
-        const detail = championCache?.[mode]?.details?.[baseId]?.data || snapshot?.championBattleData?.[mode]?.details?.[baseId]?.data;
-        const reqItem = entry?.requiredItems?.[0];
-        const itemRate = reqItem && detail?.itemRates?.[reqItem];
-        if (Number.isFinite(itemRate)) return (rates.get(baseId) * itemRate) / 100;
-        return rates.get(baseId);
-      }
-      return null;
-    };
+    // Reciprocal rank is used only for ordering. Forms inherit the base ranking.
+    return id=>rates.get(id) ?? rates.get(championStatsSpecies(snapshot,id)) ?? null;
   }
   const {report}=showdownContext(snapshot,scope,mode);
   for (const [id,row] of Object.entries(report?.data || {})) {
-    if (Number.isFinite(row.usage)) rates.set(id,row.usage*100);
+    if (Number.isFinite(row.usage) && row.usage>0) rates.set(id,row.usage*100);
   }
-  return id => (rates.has(id) ? rates.get(id) : null);
+  return id=>rates.get(id) ?? null;
 }
 
-/**
- * Analyze a team's offensive and defensive blind spots across the selected Pokédex pool.
- * - Attack blind spot: max effectiveness of all checked team damaging moves against target's pure types < `attackLimit` (2 or 1).
- * - Defense blind spot: target has at least one STAB type that NO checked team member resists/immunes (`< 1`).
- */
+const typeKey=types=>[...types].sort().join('+');
+const effectiveness=(move,types)=>types.reduce((ratio,type)=>ratio*(move.perType[type] ?? 1),1);
+
+function typeGroups(pool) {
+  const groups=new Map();
+  for (const [id,entry] of pool) {
+    const key=typeKey(entry.types);
+    if (!groups.has(key)) groups.set(key,{id:key,entry:{types:entry.types},examples:[]});
+    groups.get(key).examples.push({id,entry});
+  }
+  return [...groups.values()];
+}
+
 export function analyzeTeamBlindSpots({
-  calcApi,
-  moveEffectiveness,
-  generation,
-  snapshot,
-  teamMembers,
-  scope = 'champions',
-  attackThreshold = 2,
+  calcApi,moveEffectiveness,generation,snapshot,teamMembers,scope='champions',attackThreshold=2,battleMode,
 }) {
-  const compiledTeam = (teamMembers || [])
-    .filter(Boolean)
-    .map(member => compileMemberCoverage({calcApi, moveEffectiveness, generation, snapshot, member, scope}))
-    .filter(Boolean);
-
-  if (!compiledTeam.length) {
-    return {compiledTeam, results: [], byId: new Map()};
-  }
-
-  const allMoves = compiledTeam.flatMap(member => member.attackMoves);
-  const unresistedTypeCache = new Map();
+  const compiledTeam=(teamMembers || []).filter(Boolean)
+    .map(member=>compileMemberCoverage({calcApi,moveEffectiveness,generation,snapshot,member,scope})).filter(Boolean);
+  const results=[],byId=new Map(),defense=[];
+  if (!compiledTeam.length) return {compiledTeam,results,byId,defense};
+  const pool=coverageSpeciesPool(snapshot,scope,battleMode);
+  const groups=typeGroups(pool);
   for (const type of standardBattleTypes(generation)) {
-    const someoneResists = compiledTeam.some(member => (member.defenseByType[type] ?? 1) < 1);
-    unresistedTypeCache.set(type, !someoneResists);
+    const examples=pool.filter(([,entry])=>entry.types.includes(type)).map(([id,entry])=>({id,entry}));
+    if (!examples.length) continue;
+    const members=compiledTeam.map(member=>({member,mult:member.defenseByType[type]}));
+    const weak=members.filter(row=>row.mult>1);
+    const immune=members.filter(row=>row.mult===0);
+    const resist=members.filter(row=>row.mult>0 && row.mult<1);
+    const isDefenseBlind=!immune.length && !resist.length;
+    defense.push({id:type,entry:{types:[type]},examples,members,weak,resist,immune,isDefenseBlind,
+      unresistedTypes:isDefenseBlind?[type]:[],risk:weak.length*2+weak.filter(r=>r.mult>=4).length-resist.length-immune.length*2});
   }
-
-  const pool = coverageSpeciesPool(snapshot, scope);
-  const results = [];
-  const byId = new Map();
-
-  for (const [id, entry] of pool) {
-    let bestAttack = 0;
-    if (allMoves.length) {
-      bestAttack = 0;
-      for (const move of allMoves) {
-        const mult = entry.types.reduce((acc, defType) => acc * (move.perType[defType] ?? 1), 1);
-        if (mult > bestAttack) bestAttack = mult;
-      }
-    }
-    const isAttackBlind = !allMoves.length || bestAttack < attackThreshold;
-    const unresistedTypes = entry.types.filter(type => unresistedTypeCache.get(type));
-    const isDefenseBlind = unresistedTypes.length > 0;
-
-    if (isAttackBlind || isDefenseBlind) {
-      const record = {id, entry, bestAttack, unresistedTypes, isAttackBlind, isDefenseBlind};
-      results.push(record);
-      byId.set(id, record);
-    }
+  const gaps=new Set(defense.filter(row=>row.isDefenseBlind).map(row=>row.id));
+  for (const group of groups) {
+    const {types}=group.entry;
+    const attacks=compiledTeam.flatMap(member=>member.attackMoves.map(move=>({
+      member,move,mult:effectiveness(move,types),
+    }))).sort((a,b)=>b.mult-a.mult);
+    const bestAttack=attacks[0]?.mult ?? 0;
+    const isAttackBlind=bestAttack<attackThreshold;
+    const unresistedTypes=types.filter(type=>gaps.has(type));
+    // Two different teammates may resist each STAB while neither can switch into both.
+    const switches=compiledTeam.filter(member=>types.every(t=>member.defenseByType[t]<=1) &&
+      types.some(t=>member.defenseByType[t]<1));
+    const isDefenseBlind=unresistedTypes.length>0;
+    const record={...group,attacks,bestAttack,isAttackBlind,unresistedTypes,isDefenseBlind,switches,
+      risk:(isAttackBlind?4:0)+(switches.length?0:2)+(isDefenseBlind?1:0)-bestAttack};
+    results.push(record);
+    for (const {id} of group.examples) byId.set(id,record);
   }
-
-  return {compiledTeam, results, byId};
+  return {compiledTeam,results,byId,defense};
 }
 
-/** Sort blind-spot records by `'usage'`, `'num'`, or `'type'`. */
-export function sortBlindSpotRecords(records, {sortBy = 'usage', order = -1, getUsage, typeLabel = t => t} = {}) {
-  const list = [...records];
-  list.sort((left, right) => {
-    const a = left.entry;
-    const b = right.entry;
-    if (sortBy === 'usage') {
-      const uA = getUsage ? getUsage(left.id) : null;
-      const uB = getUsage ? getUsage(right.id) : null;
-      if ((uA == null) !== (uB == null)) return uA == null ? 1 : -1;
-      if (uA != null && uB != null && uA !== uB) return (uA - uB) * order;
-      if (Boolean(a.mega) !== Boolean(b.mega)) return a.mega ? 1 : -1;
-    } else if (sortBy === 'num') {
-      const diff = (a.num - b.num) * order;
-      if (diff) return diff;
-    } else if (sortBy === 'type') {
-      const primary = typeLabel(a.types[0]).localeCompare(typeLabel(b.types[0]), 'zh-CN') * order;
-      if (primary) return primary;
-      const secondary = (a.types[1] ? typeLabel(a.types[1]) : '').localeCompare(b.types[1] ? typeLabel(b.types[1]) : '', 'zh-CN') * order;
-      if (secondary) return secondary;
-    }
-    return (a.num - b.num) || a.name.localeCompare(b.name);
+// A group's leading representative determines its position. Summing rates double counts forms.
+export function sortBlindSpotRecords(records,{sortBy='usage',order=-1,getUsage,typeLabel=t=>t}={}) {
+  const list=records.map(record=>{
+    const examples=record.examples.map(row=>({...row,usage:getUsage?.(row.id) ?? null}))
+      .sort((a,b)=>(b.usage ?? -1)-(a.usage ?? -1) || a.entry.num-b.entry.num);
+    return {...record,examples,usage:examples[0]?.usage ?? null};
   });
-  return list;
+  return list.sort((a,b)=>{
+    if (sortBy==='usage') {
+      if ((a.usage==null)!==(b.usage==null)) return a.usage==null?1:-1;
+      if (a.usage!==b.usage) return (a.usage-b.usage)*order;
+    }
+    if (sortBy==='risk' && a.bestAttack!==b.bestAttack) return (b.bestAttack-a.bestAttack)*order;
+    if (sortBy!=='type' && a.risk!==b.risk) return (a.risk-b.risk)*(sortBy==='risk'?order:-1);
+    return a.entry.types.map(typeLabel).join('/').localeCompare(b.entry.types.map(typeLabel).join('/'),'zh-CN')*(sortBy==='type'?order:1);
+  });
+}
+
+export function recommendTeamMoves({calcApi,generation,moveEffectiveness,snapshot,teamMembers,scope,selectedTargets,
+  attackThreshold=2,battleMode='doubles',statsSource,championCache}) {
+  const ranking=statsSource==='champions' && scope==='champions'?usableChampionRanking(snapshot,championCache,battleMode):null;
+  const report=statsSource==='showdown'?showdownContext(snapshot,scope,battleMode).report:null;
+  const suggestions=[];
+  for (const member of teamMembers) {
+    const resolved=resolveTeamCoverageMember(snapshot,member,scope);
+    const entry=scopedSpecies(snapshot,resolved.id,scope);
+    const pool=scopedSpecies(snapshot,member.id,scope)?.pool || [];
+    if (!entry) continue;
+    const details=ranking && championCache[battleMode].details?.[championStatsSpecies(snapshot,member.id)];
+    const rates=details && sameChampionSeason(details,ranking)?details.data?.moveRates:report?.data[member.id]?.moveRates;
+    const moves=pool.filter(id=>{
+      const move=snapshot[scope].moves[id];
+      return !member.moves.includes(id) && (scope==='national' || move?.available) &&
+        move?.basePower>0 && move.category!=='Status' && !move.isMax && !move.isZ && generation.moves.get(id);
+    });
+    const {attackMoves}=probeAttacks({calcApi,generation,moveEffectiveness,snapshot,scope,entry,moves,
+      abilityName:resolveAbilityName(generation,resolved.ability),
+      itemName:resolveItemName(generation,resolved.item)});
+    for (const move of attackMoves) {
+      const solved=selectedTargets.filter(row=>effectiveness(move,row.entry.types)>=attackThreshold);
+      if (!solved.length) continue;
+      const {flags,accuracy,basePower}=snapshot[scope].moves[move.id];
+      const delayed=Boolean(flags?.charge || flags?.recharge || flags?.futuremove);
+      const hitRate=Number.isFinite(accuracy)?accuracy/100:1;
+      suggestions.push({member,move,solved,delayed,rate:rates?.[move.id] || 0,power:basePower*hitRate});
+    }
+  }
+  suggestions.sort((a,b)=>b.solved.length-a.solved.length || b.rate-a.rate ||
+    Number(a.delayed)-Number(b.delayed) || b.power-a.power);
+  const seen=new Set();
+  return suggestions.filter(({member,move})=>{
+    const key=member.id+'/'+move.type;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
  * Recommend pure-type patch Pokémon (including Mega Evolutions) for the user-selected blind-spot targets.
- * - `mode === 'attack'`: candidate has at least one STAB type hitting target for `>= 2x`.
+ * - Attack uses the same multiplier threshold as the selected gaps.
  * - `mode === 'defense'`: candidate resists/immunes (`< 1x`) ALL of target's currently unresisted STAB types
  *   AND takes `<= 1x` from all of target's STAB types.
  */
@@ -356,6 +339,7 @@ export function recommendBlindSpotPatches({
   mode,
   selectedTargets,
   checkedTeamMembers = [],
+  battleMode,attackThreshold=2,
   scope = 'champions',
   getUsage,
 }) {
@@ -366,7 +350,7 @@ export function recommendBlindSpotPatches({
       .map(member => snapshot.species[member.id]?.num)
       .filter(Number.isFinite),
   );
-  const pool = coverageSpeciesPool(snapshot, scope);
+  const pool = coverageSpeciesPool(snapshot, scope,battleMode);
   const recommendations = [];
 
   for (const [id, entry] of pool) {
@@ -376,7 +360,7 @@ export function recommendBlindSpotPatches({
       const targetTypes = target.entry.types;
       if (mode === 'attack') {
         const hitsSuperEffective = entry.types.some(
-          stab => pureTypeEffectiveness(generation, moveEffectiveness, stab, targetTypes) >= 2,
+          stab => pureTypeEffectiveness(generation, moveEffectiveness, stab, targetTypes) >= attackThreshold,
         );
         if (hitsSuperEffective) solved.push(target);
       } else {

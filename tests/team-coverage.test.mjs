@@ -8,6 +8,7 @@ import {
   buildCoverageUsageMap,
   compileMemberCoverage,
   recommendBlindSpotPatches,
+  recommendTeamMoves,
   resolveTeamCoverageMember,
   sortBlindSpotRecords,
 } from '../src/team-coverage.js';
@@ -154,8 +155,8 @@ test('sortBlindSpotRecords and recommendBlindSpotPatches include Mega Evolutions
 
   const sorted = sortBlindSpotRecords(analysis.results, {sortBy: 'usage', order: -1, getUsage});
   assert.ok(sorted.length > 0);
-  const firstUsage = getUsage(sorted[0].id);
-  const lastUsage = getUsage(sorted.at(-1).id);
+  const firstUsage = sorted[0].usage;
+  const lastUsage = sorted.at(-1).usage;
   if (firstUsage != null && lastUsage != null) assert.ok(firstUsage >= lastUsage);
 
   // Pick Blastoise (Water) and Garchomp (Dragon/Ground) if present, or two blind spots, and test offensive & defensive patching
@@ -191,4 +192,69 @@ test('sortBlindSpotRecords and recommendBlindSpotPatches include Mega Evolutions
   });
   assert.ok(defPatches.length > 0);
   assert.ok(defPatches.some(cand => cand.entry.mega));
+});
+
+const battle=(teamMembers,scope='champions')=>({
+  calcApi:calc,moveEffectiveness:getMoveEffectiveness,generation:calc.Generations.get(scope==='national'?9:0),
+  snapshot,teamMembers,scope,battleMode:'doubles',
+});
+
+test('攻防按无序属性组合去重，防御只按来袭属性计数，两个图鉴独立生成',()=>{
+  const team=[{id:'pikachu',ability:'static',moves:['thunderbolt']}];
+  const national=analyzeTeamBlindSpots(battle(team,'national'));
+  const champions=analyzeTeamBlindSpots(battle(team));
+  assert.equal(national.defense.length,18);
+  assert.equal(champions.defense.length,18);
+  assert(national.results.length>champions.results.length);
+  for (const analysis of [national,champions]) {
+    const keys=analysis.results.map(row=>[...row.entry.types].sort().join('+'));
+    assert.equal(new Set(keys).size,keys.length);
+    for (const group of analysis.results) {
+      assert(group.examples.length);
+      assert(group.examples.every(({entry})=>[...entry.types].sort().join('+')===group.id));
+    }
+  }
+  const water=national.byId.get('blastoise');
+  assert.equal(water,national.byId.get('vaporeon'));
+  assert.equal(water.bestAttack,2);
+  assert.equal(water.attacks[0].move.id,'thunderbolt');
+  assert.equal(national.defense.find(r=>r.id==='Ground').weak.length,1);
+});
+
+test('双本系分别有抗性，但无人能同时承受两种本系',()=>{
+  const pair=[{id:'arcanine',ability:'flashfire',moves:['protect']},{id:'venusaur',ability:'overgrow',moves:['protect']}];
+  const result=analyzeTeamBlindSpots(battle(pair,'national'));
+  const fireWater=result.byId.get('volcanion');
+  assert.equal(fireWater.isDefenseBlind,false);
+  assert.equal(fireWater.switches.length,0);
+  const extra=analyzeTeamBlindSpots(battle([...pair,{id:'blastoise',moves:[]}],'national'));
+  assert.deepEqual(extra.byId.get('volcanion').switches.map(m=>m.id),['blastoise']);
+});
+
+test('气球免疫单独展示，特殊减伤不能等同于双端抗性',()=>{
+  const params=battle([],'national');
+  const balloon=compileMemberCoverage({...params,member:{id:'pikachu',item:'airballoon',moves:[]}});
+  assert.equal(balloon.itemChanges.Ground,0);
+  assert.equal(balloon.defenseByType.Ground,2);
+  const vest=compileMemberCoverage({...params,member:{id:'pikachu',item:'assaultvest',moves:[]}});
+  assert.equal(vest.defenseByType.Fire,1);
+});
+
+test('补招只来自当前图鉴的可用招式，补位沿用等倍门槛',()=>{
+  const params=battle([{id:'pikachu',moves:['protect']}]);
+  const analysis=analyzeTeamBlindSpots(params);
+  const water=analysis.byId.get('blastoise');
+  const moves=recommendTeamMoves({...params,selectedTargets:[water],attackThreshold:2});
+  assert(moves.some(r=>r.move.type==='Electric'));
+  assert(moves.every(r=>snapshot.species.pikachu.pool.includes(r.move.id) && snapshot.champions.moves[r.move.id]?.available));
+  const patches=attackThreshold=>recommendBlindSpotPatches({...params,mode:'attack',selectedTargets:[water],attackThreshold});
+  assert(patches(1).length>patches(2).length);
+});
+
+test('按代表成员热度排序且不对同组或不同形态使用率求和',()=>{
+  const result=analyzeTeamBlindSpots(battle([{id:'pikachu',moves:[]}],'national'));
+  const records=sortBlindSpotRecords(result.results,{getUsage:id=>({blastoise:9,vaporeon:8,pikachu:11})[id]});
+  assert.equal(records[0].id,'Electric');
+  assert.equal(records[1].id,'Water');
+  assert.equal(records[1].usage,9);
 });

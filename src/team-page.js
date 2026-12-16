@@ -1,11 +1,13 @@
 import {mountList} from './list-rail.js';
 import {battleFormSwitchTarget, switchBattleFormState} from './battle-forms.js';
 import {publicTeamMeta,localTeamOrigin} from './team-origin.js';
-import {fullStatPoints} from './investment.js';
+import {usableChampionRanking} from './data-availability.js';
+import {showdownContext} from './usage-cache.js';
+import {fullStatPoints,scopedSpecies} from './investment.js';
 import {
   analyzeTeamBlindSpots,
   buildCoverageUsageMap,
-  recommendBlindSpotPatches,
+  recommendBlindSpotPatches,recommendTeamMoves,
   resolveTeamCoverageMember,
   sortBlindSpotRecords,
 } from './team-coverage.js';
@@ -15,9 +17,9 @@ import {statsId} from './battle-data.js';
 const storageKey='vgc-teams-v1';
 const updatedTime=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short'});
 const statLabels=['HP','攻击','防御','特攻','特防','速度'];
-const coverageModeLabels={attack:'打击',defense:'防御',both:'双向'};
+const coverageModeLabels={attack:'打击',defense:'防御',both:'攻防'};
 const coverageModeOrder=['attack','defense','both'];
-const coverageSortLabels={usage:'使用率',num:'ID',type:'属性'};
+const coverageSortLabels={risk:'风险',usage:'热度',type:'属性'};
 const icon=(paths)=>`<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const searchIcon=icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
 const editIcon=icon('<path d="M12 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h8M11 16l.7-4.3 6.7-6.7a1.4 1.4 0 0 1 2 2l-6.7 6.7L11 16Z"/>');
@@ -439,14 +441,29 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     return coverageState && teams.find(row=>row.id===coverageState.teamId);
   }
 
+  function coverageSources() {
+    const {scope,battleMode}=coverageState;
+    const available=mode=>[
+      ...(scope==='champions' && usableChampionRanking(dex(),championCache?.(),mode)?.rankings.some(r=>r.rank>0)?['champions']:[]),
+      ...(showdownContext(dex(),scope,mode).report?['showdown']:[]),
+    ];
+    const sources=available(battleMode);
+    if (!sources.includes(coverageState.statsSource)) coverageState.statsSource=sources[0];
+    if (!sources.length && coverageState.sortBy==='usage') coverageState.sortBy='risk';
+    return sources;
+  }
+
   function getCoverageContext(team) {
+    coverageSources();
     const {generationFor,calcApi,moveEffectiveness}=calcEngine();
     const d=dex();
-    const teamScope=showcaseScope(team);
+    const teamScope=coverageState.scope;
     const generation=generationFor(coverageState.scope);
     const slotsKey=[...coverageState.checkedSlots].sort((a,b)=>a-b).join(',');
-    const nextKey=`${team.id}|${team.updated}|${slotsKey}|${coverageState.scope}|${coverageState.attackThreshold}`;
-    if (coverageState.cacheKey!==nextKey) {
+    const nextKey=`${team.id}|${team.updated}|${slotsKey}|${coverageState.scope}|${coverageState.attackThreshold}|${coverageState.battleMode}|${generation.num}`;
+    if (coverageState.cacheKey!==nextKey || coverageState.snapshot!==d || coverageState.api!==calcApi) {
+      coverageState.snapshot=d;
+      coverageState.api=calcApi;
       const checkedMembers=[...coverageState.checkedSlots].sort((a,b)=>a-b).map(slot=>team.members[slot]).filter(Boolean);
       coverageState.cachedAnalysis=analyzeTeamBlindSpots({
         calcApi,
@@ -455,7 +472,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         snapshot:d,
         teamMembers:checkedMembers,
         scope:coverageState.scope,
-        attackThreshold:coverageState.attackThreshold,
+        battleMode:coverageState.battleMode,attackThreshold:coverageState.attackThreshold,
       });
       coverageState.cacheKey=nextKey;
     }
@@ -466,11 +483,13 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       statsSource:coverageState.statsSource,
       mode:coverageState.battleMode,
     });
-    const rawList=coverageState.cachedAnalysis.results.filter(row=>
-      coverageState.mode==='attack'?row.isAttackBlind:
-      coverageState.mode==='defense'?row.isDefenseBlind:
-      (row.isAttackBlind || row.isDefenseBlind));
-    const validIds=new Set(rawList.map(row=>row.id));
+    const {results,defense,compiledTeam}=coverageState.cachedAnalysis;
+    const rows=coverageState.mode==='defense'?defense:results;
+    const blind=row=>coverageState.mode==='defense'?row.isDefenseBlind:
+      coverageState.mode==='attack'?row.isAttackBlind:row.isAttackBlind && !row.switches.length;
+    const gaps=rows.filter(blind);
+    const rawList=coverageState.showAll?rows:gaps;
+    const validIds=new Set(gaps.map(row=>row.id));
     for (const id of coverageState.selectedTargets) {
       if (!validIds.has(id)) coverageState.selectedTargets.delete(id);
     }
@@ -480,16 +499,53 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       getUsage,
       typeLabel,
     });
-    return {d,teamScope,generation,moveEffectiveness,sorted,getUsage};
+    return {d,teamScope,generation,moveEffectiveness,sorted,getUsage,gaps,blind,total:rows.length,compiledTeam};
   }
 
   function coverageSubtitleText() {
     const scopeText=coverageState.scope==='national'?'全国图鉴':'冠军图鉴';
-    const sourceText=(coverageState.scope==='national' || coverageState.statsSource==='showdown')?'Showdown':'实机';
+    const sourceText=coverageState.statsSource==='showdown'?'Showdown':coverageState.statsSource?'实机排名':'无统计';
     const battleText=coverageState.battleMode==='singles'?'单打':'双打';
-    if (coverageState.sortBy==='usage') return `${scopeText} · ${sourceText}${battleText}`;
-    const arrow=coverageState.sortOrder===1?'升序':'降序';
-    return `${scopeText} · 按${coverageSortLabels[coverageState.sortBy]}${arrow}`;
+    return scopeText+' · '+battleText+' · '+sourceText;
+  }
+
+  const typeText=row=>row.entry.types.map(type=>typeLabel(type)).join(' / ');
+  const usageLabel=value=>value==null?'':coverageState.statsSource==='champions'?'第 '+Math.round(1/value)+' 名':value.toFixed(1)+'%';
+  function exampleNames(rows) {
+    return rows.slice(0,5).map(({entry,usage})=>escape(name(entry))+(usage!=null?' '+usageLabel(usage):'')).join('、');
+  }
+
+  function coverageRow(row,blind) {
+    const {mode,selectedTargets,scope}=coverageState;
+    const isGap=blind(row);
+    const defense=mode==='defense';
+    const lead=row.attacks?.[0];
+    const describe=m=>escape(name(scopedSpecies(dex(),m.id,scope)));
+    const moveName=move=>escape(term(dex()[scope].moves[move.id],move.id));
+    const mult=n=>n+'×';
+    const check=mode!=='both' && isGap?`<button class="coverage-check" data-coverage-target="${row.id}" aria-pressed="${selectedTargets.has(row.id)}" aria-label="选择${typeText(row)}补盲">✓</button>`:'';
+    const summary=defense?`弱 ${row.weak.length}　抗 ${row.resist.length}　免 ${row.immune.length}`:
+      !lead?'无输出招式':mode==='both'?`最高 ${mult(row.bestAttack)} · 联防 ${row.switches.length}`:
+      moveName(lead.move)+' · '+mult(row.bestAttack);
+    const lines=[];
+    if (defense) {
+      for (const {member,mult:ratio} of [...row.members].sort((a,b)=>a.mult-b.mult)) {
+        const equipped=member.itemChanges[row.id];
+        const chart=member.chart[row.id];
+        const detail=(chart!==ratio?' · 纯属性 '+mult(chart):'')+
+          (equipped!==undefined && equipped<ratio?' · 持道具时 '+mult(equipped):'');
+        lines.push(`<span>${describe(member)} ${mult(ratio)}${detail}</span>`);
+      }
+    } else {
+      for (const {member,move,mult:ratio} of row.attacks.filter((a,i,all)=>all.findIndex(b=>b.member===a.member)===i)) {
+        lines.push(`<span>${describe(member)} · ${moveName(move)} ${mult(ratio)}</span>`);
+      }
+      if (mode==='both') lines.push('联防人选 '+(row.switches.map(describe).join('、') || '无'));
+    }
+    return `<div class="coverage-match ${isGap?'is-gap':''}">${check}<details>
+      <summary><span class="coverage-type-title">${types(row.entry)}<b>${typeText(row)}</b></span><span class="coverage-ratio">${summary}</span></summary>
+      <div class="coverage-breakdown">${lines.join('')}<small>图鉴中共 ${row.examples.length} 种形态 · ${exampleNames(row.examples)}</small></div>
+      </details></div>`;
   }
 
   function renderCoverageDialog({focus,preserveScroll=false}={}) {
@@ -497,37 +553,35 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     if (!team) {dialog.close();return;}
     const prevList=dialog.querySelector('.coverage-scroll-body');
     const scrollPos=preserveScroll && prevList?prevList.scrollTop:0;
-    const {d,teamScope,generation,moveEffectiveness,sorted,getUsage}=getCoverageContext(team);
+    const {d,teamScope,generation,moveEffectiveness,sorted,getUsage,gaps,blind,total,compiledTeam}=getCoverageContext(team);
     dialog.classList.add('is-coverage-dialog');
 
     if (coverageState.view==='patch') {
       const checkedMembers=[...coverageState.checkedSlots].sort((a,b)=>a-b).map(slot=>team.members[slot]).filter(Boolean);
       const selectedRecords=sorted.filter(row=>coverageState.selectedTargets.has(row.id));
-      const patches=recommendBlindSpotPatches({
-        generation,
-        moveEffectiveness,
-        snapshot:d,
-        mode:coverageState.mode,
-        selectedTargets:selectedRecords,
-        checkedTeamMembers:checkedMembers,
-        scope:coverageState.scope,
-        getUsage,
-      });
-      const scopeText=coverageState.scope==='national'?'全国图鉴':'冠军图鉴';
-      const modeText=coverageState.mode==='attack'?'打击补盲':'防御补盲';
-      const drawPatch=cand=>{
-          const monName=name(cand.entry);
-          const rateText=cand.usage!=null?`<small class="coverage-patch-rate">${cand.usage.toFixed(1)}%</small>`:'';
-          const solvedChips=cand.solved.map(t=>`<span class="coverage-solved-chip">${escape(name(t.entry))}</span>`).join('');
-          return `<article class="coverage-patch-card">
-            <div class="coverage-patch-head">
-              <div class="coverage-patch-identity">${scrollText(monName,'strong')}<span class="coverage-blind-types">${types(cand.entry)}</span></div>
-              <div class="coverage-patch-meta">${rateText}<span class="badge game-badge ok">解决 ${cand.solved.length}/${selectedRecords.length}</span></div>
-            </div>
-            <div class="coverage-patch-solved" aria-label="可解决的盲点宝可梦">${solvedChips}</div>
-          </article>`;
-      };
-      const cards=patches.length?'':'<p class="subtle coverage-empty">当前图鉴范围内没有仅靠本系属性即可解决所选盲点的候选宝可梦。</p>';
+      const params={generation,moveEffectiveness,snapshot:d,mode:coverageState.mode,selectedTargets:selectedRecords,
+        scope:teamScope,getUsage,battleMode:coverageState.battleMode,attackThreshold:coverageState.attackThreshold};
+      const patches=recommendBlindSpotPatches({...params,checkedTeamMembers:team.members});
+      const scopeText=teamScope==='national'?'全国图鉴':'冠军图鉴';
+      const attack=coverageState.mode==='attack';
+      const modeText=attack?'打击补盲':'防御补盲';
+      const chips=solved=>`<div class="coverage-patch-solved">${solved.map(t=>`<span class="coverage-solved-chip">${typeText(t)}</span>`).join('')}</div>`;
+      const count=solved=>`<span class="badge ok">覆盖 ${solved.length}/${selectedRecords.length}</span>`;
+      const changes=attack?recommendTeamMoves({...params,calcApi:calcEngine().calcApi,teamMembers:checkedMembers,
+        statsSource:coverageState.statsSource,championCache:championCache?.()}).slice(0,5):[];
+      const moveCards=changes.map(({member,move,solved,delayed,rate})=>`<details class="coverage-patch-card">
+        <summary><strong>${escape(name(entry(member)))} · ${escape(term(d[teamScope].moves[move.id]))}</strong>${count(solved)}</summary><div class="coverage-breakdown">
+          <small>${typeLabel(move.type)}系${rate?' · 携带率 '+rate.toFixed(1)+'%':''}${delayed?' · 涉及蓄力、休息或延迟生效':''}</small>${chips(solved)}</div></details>`).join('');
+      const groups=new Map();
+      for (const patch of patches) {
+        const key=[...patch.entry.types].sort().join('+');
+        if (!groups.has(key)) groups.set(key,{...patch,examples:[]});
+        groups.get(key).examples.push(patch);
+      }
+      const cards=[...groups.values()].map(cand=>`<details class="coverage-patch-card">
+        <summary><span class="coverage-type-title">${types(cand.entry)}<b>${typeText(cand)}</b></span>${count(cand.solved)}</summary>
+        <div class="coverage-breakdown">${chips(cand.solved)}<small>${exampleNames(cand.examples)}</small></div>
+        </details>`).join('') || '<p class="subtle coverage-empty">当前图鉴中没有符合条件的属性组合。</p>';
 
       dialog.innerHTML=`<div class="coverage-fixed-top">
         <div class="coverage-dialog-head">
@@ -538,10 +592,11 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
           <button type="button" data-coverage-patch-back>返回</button>
         </div>
       </div>
-      <div class="coverage-scroll-body coverage-patch-list">${cards}</div>`;
+      <div class="coverage-scroll-body coverage-patch-list">
+        ${attack?`<h3>队内可学招式</h3><small>优先覆盖更多盲点，同等覆盖优先常用招式。替换前请核对原招式的作用。</small>${moveCards || '<small>当前招式池没有可推荐的补招。</small>'}`:''}
+        <h3>补位属性</h3><small>${attack?'按本系属性可达到的倍率筛选，具体招式请核对招式池。':'按属性抗性与免疫筛选，不预设候选特性或道具。'}</small>${cards}</div>`;
       if (!dialog.open) dialog.showModal();
       const nextBody=dialog.querySelector('.coverage-scroll-body');
-      mountList(nextBody,{rows:patches,draw:drawPatch,height:'5.25rem',scroller:nextBody});
       nextBody.scrollTop=scrollPos;
       if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
       animate(dialog);
@@ -552,7 +607,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       const member=team.members[slot];
       if (!member) return '<span class="loaded-team-item coverage-team-empty" aria-hidden="true">—</span>';
       const resolved=resolveTeamCoverageMember(d,member,teamScope);
-      const mon=entry(resolved) || entry(member);
+      const mon=scopedSpecies(d,resolved.id,teamScope) || entry(member);
       const monName=mon?name(mon):resolved.id;
       const checked=coverageState.checkedSlots.has(slot);
       return `<button type="button" class="loaded-team-item coverage-team-slot" data-coverage-slot="${slot}" aria-pressed="${checked}" title="${escape(monName)}">${memberIdentity(mon,monName)}</button>`;
@@ -560,41 +615,27 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
 
     const arrow=coverageState.sortOrder===1?'↑':'↓';
     const sortBtnLabel=`排序 · ${coverageSortLabels[coverageState.sortBy]}${arrow}`;
-    const modeBtnLabel=coverageModeLabels[coverageState.mode];
     const selCount=coverageState.selectedTargets.size;
     const canPatch=coverageState.mode!=='both' && selCount>0 && coverageState.checkedSlots.size>0;
     const patchLabel=coverageState.mode!=='both' && selCount>0?`补盲 (${selCount})`:'补盲';
 
-    const allSelected=sorted.length>0 && sorted.every(row=>coverageState.selectedTargets.has(row.id));
-    const thresholdChip=(coverageState.mode==='attack' || coverageState.mode==='both')
-      ? `<button type="button" class="coverage-inline-chip" data-coverage-threshold title="切换打击盲点判定标准">${coverageState.attackThreshold===2?'无拔群 <2×':'被抵抗 <1×'}</button>`
-      : '';
-    const selectAllChip=(coverageState.mode!=='both' && sorted.length>0)
-      ? `<button type="button" class="coverage-inline-chip" data-coverage-select-all>${allSelected?'取消全选':'全选'}</button>`
-      : '';
-    const statusLeft=coverageState.mode==='both'
-      ? `<span class="coverage-legend"><b class="legend-attack">打击</b> · <b class="legend-defense">防御</b> · <b class="legend-both">双盲</b>（${sorted.length}）</span>`
-      : `<span>${modeBtnLabel}盲点 ${sorted.length}${selCount?` · 已选 ${selCount}`:''}</span>`;
-
-    let gridBody,drawTarget;
-    if (!coverageState.checkedSlots.size) {
-      gridBody='<p class="subtle coverage-empty">请至少勾选 1 只我方宝可梦。</p>';
-    } else if (!sorted.length) {
-      gridBody=`<p class="subtle coverage-empty">当前筛选条件下没有${modeBtnLabel}盲点宝可梦。</p>`;
-    } else {
-      drawTarget=row=>{
-        const monName=name(row.entry);
-        const typeCount=row.entry.types.length;
-        if (coverageState.mode==='both') {
-          const kindClass=row.isAttackBlind && row.isDefenseBlind?'is-blind-both':row.isAttackBlind?'is-blind-attack':'is-blind-defense';
-          const kindText=row.isAttackBlind && row.isDefenseBlind?'打击+防御双盲点':row.isAttackBlind?'打击盲点':'防御盲点';
-          return `<div class="coverage-blind-item ${kindClass}" data-type-count="${typeCount}" title="${escape(`${monName}（${kindText}）`)}"><span class="result-name coverage-blind-name"><strong>${escape(monName)}</strong></span><span class="coverage-blind-types">${types(row.entry)}</span></div>`;
-        }
-        const pressed=coverageState.selectedTargets.has(row.id);
-        return `<button type="button" class="coverage-blind-item is-selectable" data-coverage-target="${escape(row.id)}" data-type-count="${typeCount}" aria-pressed="${pressed}" title="${escape(monName)}"><span class="result-name coverage-blind-name"><strong>${escape(monName)}</strong></span><span class="coverage-blind-types">${types(row.entry)}</span></button>`;
-      };
-      gridBody='<div class="coverage-blind-grid"></div>';
-    }
+    const allSelected=gaps.length>0 && selCount===gaps.length;
+    const thresholdChip=coverageState.mode==='defense'?'':`<button type="button" class="coverage-inline-chip" data-coverage-threshold>最高 &lt; ${coverageState.attackThreshold}×</button>`;
+    const selectAllChip=coverageState.mode!=='both' && gaps.length?`<button type="button" class="coverage-inline-chip" data-coverage-select-all>${allSelected?'取消全选':'全选'}</button>`:'';
+    const statusLeft=`<span>盲点 ${gaps.length} / ${total}${selCount?' · 已选 '+selCount:''}</span>`;
+    const instruction={
+      attack:'按现有招式的最高倍率判断，展开查看每位队员的最佳招式。',
+      defense:'无人抵抗或免疫的属性是盲点，临时道具减伤单独标注。',
+      both:'打击不达标，且没有队员能抗住一种本系、同时不怕另一种。',
+    }[coverageState.mode];
+    const missing=[...new Set(compiledTeam.flatMap(m=>[...m.unsupported,...m.unknown]))].map(id=>{
+      const dex=d[teamScope];
+      return escape(term(dex.moves[id] || dex.abilities[id] || dex.items[id],id));
+    });
+    const gridBody=!compiledTeam.length?'<p class="subtle coverage-empty">请至少勾选 1 只我方宝可梦。</p>':
+      `<div class="coverage-notes">${instruction}<details><summary>计算说明</summary>仅分析属性对位，不预测击倒。计入我方已配置的常驻特性和持有道具，按可触发的道具形态计算。对手按纯属性，未假设特性、道具、天气或太晶化。热度依据每组最高排名或使用率，不累加形态。${teamScope==='champions'?'仅统计当前赛制可用形态。':'包含全国图鉴与跨世代招式。'}</details>
+        ${missing.length?'<span class="warn">引擎暂不支持，结果可能不完整 · '+missing.join('、')+'</span>':''}</div>
+      ${sorted.map(row=>coverageRow(row,blind)).join('') || '<p class="subtle coverage-empty">当前条件下没有盲点。</p>'}`;
 
     dialog.innerHTML=`<div class="coverage-fixed-top">
       <div class="coverage-dialog-head">
@@ -605,9 +646,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         <button type="button" data-team-dialog-close>关闭</button>
       </div>
       <div class="loaded-team-grid coverage-team-grid" role="group" aria-label="参与盲点计算的我方宝可梦">${memberBoxes}</div>
+      <div class="coverage-toolbar coverage-modes">${coverageModeOrder.map(mode=>`<button type="button" data-coverage-mode="${mode}" aria-pressed="${mode===coverageState.mode}">${coverageModeLabels[mode]}</button>`).join('')}</div>
       <div class="coverage-toolbar">
         <button type="button" data-coverage-open-sort aria-haspopup="dialog">${escape(sortBtnLabel)}</button>
-        <button type="button" data-coverage-mode aria-label="当前${modeBtnLabel}模式，点击切换打击、防御或双向">${modeBtnLabel}</button>
+        <button type="button" data-coverage-all aria-pressed="${coverageState.showAll}">${coverageState.showAll?'显示全部':'仅看盲点'}</button>
         <button type="button" data-coverage-open-patch ${canPatch?'':'disabled'}>${escape(patchLabel)}</button>
       </div>
       <div class="coverage-meta-bar">${statusLeft}<span class="coverage-meta-chips">${thresholdChip}${selectAllChip}</span></div>
@@ -615,7 +657,6 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     <div class="coverage-scroll-body">${gridBody}</div>`;
     if (!dialog.open) dialog.showModal();
     const nextBody=dialog.querySelector('.coverage-scroll-body');
-    if (drawTarget) mountList(nextBody.firstElementChild,{rows:sorted,draw:drawTarget,height:'2.05rem',scroller:nextBody});
     nextBody.scrollTop=scrollPos;
     if (focus) dialog.querySelector(focus)?.focus({preventScroll:true});
     animate(dialog);
@@ -630,8 +671,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     }
     const statusText=dialog.querySelector('.coverage-meta-bar>span:first-child');
     if (statusText && coverageState.mode!=='both') {
-      const modeBtnLabel=coverageModeLabels[coverageState.mode];
-      statusText.textContent=`${modeBtnLabel}盲点 ${sortedLength}${selCount?` · 已选 ${selCount}`:''}`;
+      statusText.textContent=`盲点 ${sortedLength} / ${coverageState.mode==='defense'?coverageState.cachedAnalysis.defense.length:coverageState.cachedAnalysis.results.length}${selCount?` · 已选 ${selCount}`:''}`;
     }
     const selectAllBtn=dialog.querySelector('[data-coverage-select-all]');
     if (selectAllBtn) {
@@ -647,7 +687,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       checkedSlots:new Set(nonEmpty),
       mode:'attack',
       attackThreshold:2,
-      sortBy:'usage',
+      sortBy:'risk',showAll:false,
       sortOrder:-1,
       scope:showcaseScope(team),
       statsSource:'champions',
@@ -663,11 +703,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
   function renderCoverageSortDialog() {
     if (!sortDialog || !coverageState) return;
     const isNational=coverageState.scope==='national';
-    const effectiveSource=isNational?'showdown':coverageState.statsSource;
+    const sources=coverageSources();
+    const effectiveSource=coverageState.statsSource;
     const sortButtons=Object.entries(coverageSortLabels).map(([key,lbl])=>{
       const active=coverageState.sortBy===key;
       const dir=active?(coverageState.sortOrder===1?' ↑':' ↓'):'';
-      return `<button type="button" data-coverage-sort-by="${key}" aria-pressed="${active}">${lbl}${dir}</button>`;
+      return `<button type="button" data-coverage-sort-by="${key}" ${key==='usage' && !sources.length?'disabled':''} aria-pressed="${active}">${lbl}${dir}</button>`;
     }).join('');
     sortDialog.innerHTML=`<div class="coverage-sort-head">
         <h2 id="team-coverage-sort-title">排序与筛选</h2>
@@ -686,14 +727,14 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
           </div>
         </div>
         <div class="coverage-sort-group">
-          <span class="coverage-sort-label">使用率来源</span>
+          <span class="coverage-sort-label">热度来源</span>
           <div class="coverage-sort-row cols-2">
-            <button type="button" data-coverage-source="champions" aria-pressed="${effectiveSource==='champions'}" ${isNational?'disabled title="全国图鉴仅支持 Showdown 统计"':''}>冠军实机</button>
-            <button type="button" data-coverage-source="showdown" aria-pressed="${effectiveSource==='showdown'}">Showdown</button>
+            <button type="button" data-coverage-source="champions" aria-pressed="${effectiveSource==='champions'}" ${sources.includes('champions')?'':'disabled'}>冠军实机</button>
+            <button type="button" data-coverage-source="showdown" ${sources.includes('showdown')?'':'disabled'} aria-pressed="${effectiveSource==='showdown'}">Showdown</button>
           </div>
         </div>
         <div class="coverage-sort-group">
-          <span class="coverage-sort-label">使用率赛制</span>
+          <span class="coverage-sort-label">对战类型</span>
           <div class="coverage-sort-row cols-2">
             <button type="button" data-coverage-battle="doubles" aria-pressed="${coverageState.battleMode==='doubles'}">双打</button>
             <button type="button" data-coverage-battle="singles" aria-pressed="${coverageState.battleMode==='singles'}">单打</button>
@@ -753,7 +794,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         if (coverageState.sortBy===key) coverageState.sortOrder=-coverageState.sortOrder;
         else {
           coverageState.sortBy=key;
-          coverageState.sortOrder=key==='num'?1:-1;
+          coverageState.sortOrder=key==='type'?1:-1;
         }
       } else if (d.coverageScope) {
         if (showcaseScope(coverageTeam())==='national' && d.coverageScope!=='national') return;
@@ -807,10 +848,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       } else if (d.coverageOpenSort!==undefined) {
         renderCoverageSortDialog();
       } else if (d.coverageMode!==undefined) {
-        const idx=coverageModeOrder.indexOf(coverageState.mode);
-        coverageState.mode=coverageModeOrder[(idx+1)%coverageModeOrder.length];
+        coverageState.mode=d.coverageMode;
         coverageState.selectedTargets.clear();
-        renderCoverageDialog({focus:'[data-coverage-mode]',preserveScroll:false});
+        renderCoverageDialog({focus:'[data-coverage-mode][aria-pressed=true]'});
+      } else if (d.coverageAll!==undefined) {
+        coverageState.showAll=!coverageState.showAll;
+        renderCoverageDialog({focus:'[data-coverage-all]'});
       } else if (d.coverageThreshold!==undefined) {
         coverageState.attackThreshold=coverageState.attackThreshold===2?1:2;
         renderCoverageDialog({focus:'[data-coverage-threshold]',preserveScroll:false});
@@ -820,12 +863,12 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
         else coverageState.selectedTargets.add(id);
         button.setAttribute('aria-pressed',String(coverageState.selectedTargets.has(id)));
         const team=coverageTeam();
-        const sortedLength=team?getCoverageContext(team).sorted.length:0;
+        const sortedLength=team?getCoverageContext(team).gaps.length:0;
         updateCoverageTargetUI(sortedLength);
       } else if (d.coverageSelectAll!==undefined) {
         const team=coverageTeam();
         if (!team) return;
-        const {sorted}=getCoverageContext(team);
+        const {gaps:sorted}=getCoverageContext(team);
         const allSelected=sorted.length>0 && sorted.every(row=>coverageState.selectedTargets.has(row.id));
         if (allSelected) coverageState.selectedTargets.clear();
         else for (const row of sorted) coverageState.selectedTargets.add(row.id);
