@@ -137,7 +137,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     const hint=offlineRule?'使用最近同步的规则':paste?'赛事成绩 / 作者自报':`上传者 Elo${cap?' · 上限 '+cap+' 支':''}`;
     return `<section class="panel public-filters">
       <div class="public-toolbar">
-        <button data-public-source aria-label="切换数据源，当前${source}">数据源</button>
+        <button data-public-source aria-label="切换数据源，当前${source}">${source}</button>
         <button data-public-mode aria-label="切换单双打，当前${modeName()}" ${paste?'disabled title="VGCPastes 仅支持双打"':''}>${modeName()}</button>
         <button data-public-refresh ${loading?'disabled':''}>刷新</button>
         <div class="public-rule">${scrollText(ruleName())}${scrollText(source+' · '+modeName())}</div>
