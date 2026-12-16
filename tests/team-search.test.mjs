@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {pasteTeams,matchesTeam,pasteRule,reportedScore,resultPeriod,sortTeams} from '../src/team-search.js';
+import {dailyCache,searchKey,pasteTeams,matchesTeam,pasteRule,reportedScore,resultPeriod,sortTeams} from '../src/team-search.js';
 import {createTeamPage} from '../src/team-page.js';
-import {prepareShowdownTeam,profileElo} from '../src/showdown-teams.js';
+import {clearProfiles,loadRating,prepareShowdownTeam,profileElo} from '../src/showdown-teams.js';
 
 const snapshot=JSON.parse(readFileSync(new URL('../public/snapshot.json',import.meta.url)));
 const key='champions-example';
@@ -100,10 +100,45 @@ test('公开卡片复用成员布局，只有带队伍码的 VGCPastes 队伍显
   const team={name:'示例',author:'Alice',event:'决赛',code:'AB12345678',score:'Top 8',sets:[{species:'Pikachu'}]};
   const card=searchTools.card(team,null,0);
   assert.ok(card.includes(memberIdentity(pikachu)));
-  assert.match(card,/示例.*>码<.*Top 8/);
-  assert.match(card,/Alice · 决赛.*<time>/);
+  assert.match(card,/示例.*Top 8/);
+  assert.match(card,/Alice · 决赛.*>码<\/span><time>/);
   assert.doesNotMatch(searchTools.card({...team,code:''},null,1),/>码</);
-  const showdown=searchTools.card({...team,format:'champions'},null,2);
-  assert.doesNotMatch(showdown,/>码</);
+  const showdown=searchTools.card({...team,format:'champions',score:'#5 · 1800 Elo'},null,2);
+  assert.doesNotMatch(showdown,/>码<|Elo/);
+  assert.match(showdown,/#5 · 1800/);
   assert.match(showdown,/Alice · Showdown/);
+});
+
+test('搜索结果与积分跨重启复用，隔离单双打和账号权限，跨日和刷新跳过缓存',async()=>{
+  const db=new Map();
+  const store=async(value,key)=>value?db.set(key,structuredClone(value)):structuredClone(db.get(key));
+  const key=searchKey('Showdown','singles',200);
+  const data={rows:[{points:1601,score:'1601 Elo'}]};
+  await dailyCache(store).write(key,'day1',data);
+  const cache=dailyCache(store);
+  assert.deepEqual(await cache.read(key,'day1'),data);
+  assert.equal(await cache.read(key,'day2'),undefined);
+  assert.equal(await cache.read(key,'day1',true),undefined);
+  assert.equal(await cache.read(searchKey('Showdown','doubles',200),'day1'),undefined);
+  assert.equal(await cache.read(searchKey('Showdown','singles',20),'day1'),undefined);
+  assert.equal(await cache.read(searchKey('VGCPastes','doubles',20),'day1'),undefined);
+  await cache.write(key,'day2',{rows:[]});
+  assert.deepEqual(await cache.read(key,'day2'),{rows:[]});
+  assert.equal(db.size,1);
+});
+
+test('同一上传者共享当天的查分请求，刷新后重新查分',async t=>{
+  clearProfiles();
+  t.after(clearProfiles);
+  let calls=0;
+  const team={author:'sample',format:'champions'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({
+    userid:'sample',ratings:{champions:{elo:1500+(++calls)}},
+  }));
+  const {signal}=new AbortController();
+  const scores=await Promise.all([loadRating({...team},signal),loadRating({...team},signal)]);
+  assert.deepEqual(scores,[1501,1501]);
+  assert.equal(await loadRating({...team},signal),1501);
+  clearProfiles();
+  assert.equal(await loadRating({...team},signal),1502);
 });

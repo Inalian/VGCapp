@@ -1,5 +1,5 @@
 // A full-height list lets the thumb jump directly to rows that haven't been painted yet.
-export function mountList(list,{rows,draw,height,scroller=window,visible}={}) {
+export function mountList(list,{rows,draw,height,scroller=window}={}) {
   if (!list) return;
   const rail=document.createElement('vgc-list-rail');
   rail.hidden=true;
@@ -7,7 +7,7 @@ export function mountList(list,{rows,draw,height,scroller=window,visible}={}) {
   rail.setAttribute('role','slider');
   rail.setAttribute('aria-label','拖动定位列表');
   rail.setAttribute('aria-orientation','vertical');
-  rail.innerHTML='<span class="speed-rail-track"></span><span class="speed-rail-thumb"></span><span class="speed-rail-tip"></span>';
+  rail.innerHTML='<span class="speed-rail-track"></span><span class="speed-rail-thumb"></span>';
   const page=scroller===window;
   const area=page?document.scrollingElement:scroller;
   const abort=new AbortController();
@@ -26,12 +26,9 @@ export function mountList(list,{rows,draw,height,scroller=window,visible}={}) {
       rail.style.height=Math.max(0,box.height-top-10)+'px';
       rail.style.right=Math.max(0,innerWidth-box.right)+'px';
     }
-    const pct=Math.round(Math.max(0,Math.min(1,area.scrollTop/max))*100);
+    const pct=Math.max(0,Math.min(1,area.scrollTop/max))*100;
     rail.style.setProperty('--speed-position',pct+'%');
-    rail.setAttribute('aria-valuenow',pct);
-    const tip=rail.lastElementChild;
-    if (!tip.firstChild) tip.append(document.createTextNode(''));
-    tip.firstChild.data=pct+'%';
+    rail.setAttribute('aria-valuenow',Math.round(pct));
   }
   const queue=()=>{if (!frame) frame=requestAnimationFrame(sync);};
   function move(e) {
@@ -71,9 +68,7 @@ export function mountList(list,{rows,draw,height,scroller=window,visible}={}) {
         observer.unobserve(target);
         const i=Number(target.dataset.index);
         target.insertAdjacentHTML('beforebegin',draw(rows[i],i));
-        const item=target.previousElementSibling;
         target.remove();
-        visible?.(rows[i],item,signal);
       }
     },{root:page?null:area,rootMargin:'360px 0px'});
     for (const child of list.children) observer.observe(child);

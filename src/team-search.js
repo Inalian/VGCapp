@@ -1,6 +1,6 @@
 import {showdownSession} from './showdown-session.js';
 import {statsId} from './battle-data.js';
-import {loadShowdownLadder,loadShowdownTeams,loadRating,watchRating,prepareShowdownTeam} from './showdown-teams.js';
+import {clearProfiles,loadShowdownLadder,loadShowdownTeams,loadRating,watchRating,prepareShowdownTeam} from './showdown-teams.js';
 import {teamNameLimit,teamSize} from './teams.js';
 import {mountList} from './list-rail.js';
 const text=value=>typeof value==='string'?value.trim().slice(0,180):'';
@@ -89,10 +89,31 @@ export function sortTeams(rows,byScore,ascending) {
   });
 }
 
-export function createTeamSearch({root,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail}) {
+// IndexedDB uses stable keys so a new local day replaces yesterday's data.
+export function dailyCache(stored) {
+  const memory=new Map();
+  return {
+    async read(key,day,refresh=false) {
+      if (refresh) return;
+      const entry=memory.get(key) || await stored(null,'search/'+key).catch(()=>null);
+      if (entry?.day===day) return entry.value;
+    },
+    write(key,day,value) {
+      const entry={day,value};
+      memory.set(key,entry);
+      return stored(entry,'search/'+key).catch(()=>{});
+    },
+  };
+}
+
+export function searchKey(source,mode,limit) {
+  return source==='VGCPastes'?source:source+'/'+mode+'/'+limit;
+}
+
+export function createTeamSearch({root,stored,data,escape,name,animate,card,showcase,toggleForm,save,findSaved,scrollText,notify,pick,beforeDetail}) {
   const selected=new Set();
   let source='VGCPastes',mode='doubles',rows=[],detail,loading=false,error='';
-  let cap=null,format,formats,checked=0,results=[],snapshotFormats;
+  let cap=null,format,results=[];
   let byScore=false,ascending=false,controller,started=false,scroll=0,revision=0;
   const isPaste=()=>source==='VGCPastes';
   const active=()=>root.querySelector('.public-search');
@@ -101,10 +122,28 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
   const ruleName=()=>format?.name?.replace(/^\[[^\]]+\]\s*/,'') || '正在获取规则';
   const modeName=()=>mode==='singles'?'单打':'双打';
 
-  async function load() {
+  const cache=dailyCache(stored);
+  const today=()=>new Date().toDateString();
+  const access=()=>showdownSession.state.status==='signed'?200:20;
+  let dataset,loadedDay,saveTimer,saveRatings;
+  function flushRatings() {
+    clearTimeout(saveTimer);
+    saveRatings?.();
+    saveRatings=null;
+  }
+  function ratingUpdated() {
+    if (saveRatings || !dataset || dataset.rows!==rows) return;
+    const current=dataset;
+    saveRatings=()=>cache.write(current.key,current.day,current);
+    saveTimer=setTimeout(flushRatings,800);
+  }
+  async function load(refresh=false) {
+    flushRatings();
+    dataset=null;
     controller?.abort();
     const request=controller=new AbortController();
-    const timer=setTimeout(()=>request.abort(),40000);
+    const day=loadedDay=today();
+    const timer=setTimeout(()=>request.abort(),50000);
     const get=path=>fetch('/upstream/'+path,{cache:'no-store',signal:request.signal});
     async function json(path) {
       const response=await get('vgcpastes/'+path+'.json');
@@ -114,23 +153,38 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     started=loading=true;
     error='';
     rows=[];cap=null;
-    snapshotFormats=data().formats;
-    format=formats?.[mode] || snapshotFormats?.[mode];
+    const snapshot=data().formats;
+    format=snapshot?.[mode];
     paint();
+    let previous;
     try {
-      if (!formats || Date.now()-checked>900000) {
+      if (!isPaste() && showdownSession.state.available && ['unknown','checking','offline'].includes(showdownSession.state.status)) {
+        await showdownSession.check();
+        if (controller!==request) return;
+      }
+      const key=searchKey(source,mode,access());
+      const [saved,rules]=await Promise.all([cache.read(key,day),cache.read('formats',day,refresh)]);
+      if (controller!==request) return;
+      let formats=rules;
+      if (!formats) {
         const {loadChampionRankedFormats}=await import('./upstream.js');
         const timeout=AbortSignal.timeout(10000);
         const fresh=await loadChampionRankedFormats(path=>fetch('/upstream/'+path,{
           cache:'no-store',signal:AbortSignal.any([request.signal,timeout])
-        }),snapshotFormats).catch(()=>null);
+        }),snapshot).catch(()=>null);
         if (controller!==request) return;
-        if (fresh) {formats=fresh;checked=Date.now();}
-        else formats=formats || snapshotFormats;
+        formats=fresh || await cache.read('formats',day) || snapshot;
+        if (controller!==request) return;
+        if (formats) cache.write('formats',day,formats);
       }
-      if (controller!==request) return;
       format=formats?.[mode];
       if (!format) {error='暂时无法确认冠军实机规则，请稍后重新进入。';return;}
+      if (saved?.format===format.id && Array.isArray(saved.rows)) previous=saved;
+      if (!refresh && previous) {
+        dataset=previous;
+        ({rows,cap}=previous);
+        return;
+      }
       paint();
       if (isPaste()) {
         const index=await json('index');
@@ -141,6 +195,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
         if (controller!==request) return;
         rows=pasteTeams(result,reg.key);
       } else {
+        if (refresh) clearProfiles();
         const [teams,ratings]=await Promise.all([
           loadShowdownTeams(get,format.id,data(),{signal:request.signal,onLimit:n=>{if (controller===request) cap=n;}}),
           loadShowdownLadder(get,format.id).catch(()=>null),
@@ -152,8 +207,16 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
             author:rating?.username || row.author,points:rating?.elo,score:rating?'#'+rating.rank+' · '+rating.elo+' Elo':''};
         });
       }
+      dataset={key:searchKey(source,mode,cap),day,format:format.id,rows,cap};
+      cache.write(dataset.key,day,dataset);
     } catch {
-      if (controller===request) error='读取队伍失败，请检查网络后重新进入或切换来源。';
+      if (controller===request) {
+        if (previous) {
+          dataset=previous;
+          ({rows,cap}=previous);
+          notify('刷新失败，保留今天的搜索结果。',true);
+        } else error='读取队伍失败，请检查网络后刷新。';
+      }
     } finally {
       clearTimeout(timer);
       if (controller===request) {loading=false;paint();}
@@ -169,12 +232,12 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       return `<button class="speed-pin" data-public-remove="${escape(id)}" aria-label="移除${escape(label)}">${scrollText(label)}<span aria-hidden="true">×</span></button>`;
     });
     const direction=ascending?'升序':'降序';
-    const login=!paste && showdownSession.state.available && cap===20;
+    const login=!paste && showdownSession.state.available && showdownSession.state.status!=='signed' && (cap===20 || showdownSession.state.status==='guest');
     return `<section class="panel public-filters">
       <div class="public-toolbar">
         <button data-public-source aria-label="切换数据源，当前${source}">${source}</button>
         <button data-public-mode aria-label="切换单双打，当前${modeName()}" ${paste?'disabled title="VGCPastes 仅支持双打"':''}>${modeName()}</button>
-        ${login?'<button data-showdown-account>登录</button>':''}
+        <button data-public-refresh ${loading?'disabled':''}>刷新</button>
         <div class="public-rule">${scrollText(ruleName())}${scrollText(source+' · '+modeName())}</div>
       </div>
       <div class="public-actions">
@@ -186,6 +249,7 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       ${chips.length?`<div class="public-pins">${chips.join('')}</div>`:''}
       <div class="public-count"><small>${scrollText(resultPeriod(results))}</small><strong>${loading?'读取中…':results.length+' 支'}</strong></div>
       </section>
+      ${login?`<section class="panel public-login"><small>未登录只能查看前 20 支队伍<br>登录后最多可查看 200 支队伍</small><button data-showdown-account>登录</button></section>`:''}
       <p class="subtle" role="status">${error || (!results.length && !loading?(rows.length?'没有匹配队伍，请减少筛选条件。':'该赛制暂时没有公开队伍。'):'')}</p>
       <div class="team-browse-list"></div>`;
   }
@@ -200,10 +264,11 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
     let done=0;
     count.textContent='查分 0/'+missing.length;
     Promise.all(missing.map(async row=>{
-      await loadRating(row,signal);
+      await loadRating(row,controller.signal);
+      if (row.ratingChecked) ratingUpdated();
       if (signal.aborted) return;
       row.ratingChecked=true;
-      count.textContent='查分 '+(++done)+'/'+missing.length;
+      count.firstChild.data='查分 '+(++done)+'/'+missing.length;
     })).then(()=>{
       if (!signal.aborted && active() && !detail && byScore) render();
     });
@@ -251,18 +316,18 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
   }
 
   function render() {
-    const entering=!active();
+    const expired=loadedDay!==today() || (!isPaste() && cap && cap!==access() && !active());
     root.innerHTML=`<div class="public-search">${detail?details():list()}</div>`;
-    if (!detail && (!started || (entering && !loading && (error || snapshotFormats!==data().formats || Date.now()-checked>900000)))) {
-      if (snapshotFormats!==data().formats) formats=null;
+    if (!detail && (!started || (!loading && expired))) {
       void load();
       return;
     }
-    if (detail && !isPaste()) watchRating(detail.row,root.querySelector('.public-info'),controller.signal);
+    if (detail && !isPaste()) watchRating(detail.row,root.querySelector('.public-info'),controller.signal,ratingUpdated);
     if (!detail) {
-      const signal=mountList(root.querySelector('.team-browse-list'),{
-        rows:results,height:'var(--public-card-height)',draw:(row,i)=>card(row,null,i),visible:byScore?undefined:watchRating,
-      });
+      const list=root.querySelector('.team-browse-list');
+      list.innerHTML=results.map((row,i)=>card(row,null,i)).join('');
+      const signal=mountList(list);
+      if (!isPaste() && !byScore) results.forEach((row,i)=>watchRating(row,list.children[i],controller.signal,ratingUpdated));
       completeScores(signal);
     }
     animate(root);
@@ -287,7 +352,8 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
         if (isPaste()) mode='doubles';
       } else if (!isPaste()) mode=mode==='singles'?'doubles':'singles';
       void load();
-    } else if ('publicSort' in d) {byScore=!byScore;render();}
+    } else if ('publicRefresh' in d) {void load(true);}
+    else if ('publicSort' in d) {byScore=!byScore;render();}
     else if ('publicDirection' in d) {ascending=!ascending;render();}
     else if ('publicPick' in d) pick();
     else if (d.publicRemove) select(d.publicRemove);
@@ -309,8 +375,22 @@ export function createTeamSearch({root,data,escape,name,animate,card,showcase,to
       });
     }
   }
+  function refreshDay() {
+    if (active() && !detail && !loading && loadedDay!==today()) void load();
+  }
+  function scheduleMidnight() {
+    const midnight=new Date();
+    midnight.setHours(24,0,0,0);
+    setTimeout(()=>{refreshDay();scheduleMidnight();},Math.max(1000,midnight-Date.now()));
+  }
+  scheduleMidnight();
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) flushRatings();
+    else refreshDay();
+  });
   showdownSession.subscribe(reason=>{
-    if (reason!=='closed' || isPaste()) return;
+    if ((reason!=='closed' && reason!=='connected') || isPaste()) return;
+    flushRatings();
     controller?.abort();
     controller=null;
     started=false;

@@ -23,7 +23,12 @@ export function createShowdownSession() {
       try {port.postMessage(id+':'+action);} catch {fail();}
     });
   }
-  async function check() {
+  let checking;
+  function check() {
+    if (state.status!=='checking') checking=checkStatus();
+    return checking;
+  }
+  async function checkStatus() {
     if (!port || state.status==='checking') return;
     const version=epoch;
     state.status='checking';

@@ -75,8 +75,10 @@ export function prepareShowdownTeam(snapshot,team) {
 }
 
 // The public ladder contains only the first 500 accounts. Look up other authors
-// only when their cards approach the viewport, using the exact same format.
+// in a bounded queue, using the exact same format.
 const profiles=new Map();
+let profileDay;
+export function clearProfiles() {profiles.clear();}
 const queue=[];
 let active=0;
 function pump() {
@@ -88,7 +90,7 @@ function pump() {
       continue;
     }
     active++;
-    fetch('/upstream/showdown-user/'+userid+'.json',{signal:AbortSignal.timeout(10000)})
+    fetch('/upstream/showdown-user/'+userid+'.json',{cache:'no-store',signal:AbortSignal.timeout(10000)})
       .then(response=>response.ok?response.json():null)
       .then(data=>{
         if (data?.userid!==userid && profiles.get(userid)?.signal===signal) profiles.delete(userid);
@@ -104,32 +106,41 @@ export function profileElo(ratings,format) {
 }
 
 export async function loadRating(row,signal) {
-  if (!row.format || row.score || !/^[a-z0-9]{1,30}$/.test(row.author)) return;
+  if (!row.format || row.score || row.ratingChecked || !/^[a-z0-9]{1,30}$/.test(row.author)) return;
   const userid=row.author;
-  for (const [id,entry] of profiles) if (entry.expires<Date.now()) profiles.delete(id);
+  const day=new Date().toDateString();
+  if (day!==profileDay) {clearProfiles();profileDay=day;}
   let cached=profiles.get(userid);
-  if (!cached || cached.expires<Date.now() || (cached.signal.aborted && !cached.done)) {
-    cached={expires:Date.now()+300000,signal};
+  if (!cached || (cached.signal.aborted && !cached.done)) {
+    cached={signal};
     cached.request=new Promise(resolve=>queue.push({userid,resolve,signal}));
     cached.request.then(()=>{cached.done=true;});
     profiles.set(userid,cached);
     pump();
   }
-  const elo=profileElo(await cached.request,row.format);
-  if (!elo || signal.aborted) return;
+  const ratings=await cached.request;
+  if (signal.aborted || !ratings) return;
+  row.ratingChecked=true;
+  const elo=profileElo(ratings,row.format);
+  if (!elo) return;
   row.points=elo;
   row.score=elo+' Elo';
   return elo;
 }
 
-export function watchRating(row,item,signal) {
+export function watchRating(row,item,signal,updated) {
+  if (!row.format || row.score || row.ratingChecked) return;
   loadRating(row,signal).then(elo=>{
+    if (row.ratingChecked) updated?.();
     if (!elo || !item.isConnected) return;
     const label=item.querySelector('.team-browse-rank,.public-elo dd');
     const track=label?.querySelector('.result-name > :first-child');
+    const score=item.hasAttribute('data-public-row')?String(elo):row.score;
     if (track) {
-      track.textContent=row.score;
-      track.parentElement.title=row.score;
-    } else if (label) label.textContent=row.score;
+      // Avoid remeasuring the entire roster for every individual score.
+      if (track.firstChild?.nodeType===3) track.firstChild.data=score;
+      else track.textContent=score;
+      track.parentElement.title=score;
+    } else if (label) label.textContent=score;
   });
 }

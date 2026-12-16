@@ -57,3 +57,13 @@ test('malformed documents use guest fallback, cancelled requests never retry',as
   assert.equal(await session.search('../account'),null);
   assert.equal(sent.length,2);
 });
+
+test('队伍搜索等待账号页关闭后的状态确认，不重复发起请求',async()=>{
+  const {session,sent,receive,reply}=fixture();
+  receive('closed');
+  const pending=session.check();
+  assert.deepEqual(sent,['1:status']);
+  reply(']Team Creator,');
+  await pending;
+  assert.equal(session.state.status,'signed');
+});

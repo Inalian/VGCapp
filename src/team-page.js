@@ -228,15 +228,15 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       return `<span class="team-browse-slot">${memberIdentity(pokemon,set.species)}</span>`;
     }).join('');
     const author=ranking?.username || team.author || (index!==undefined?'未知上传者':'');
-    const score=team.score || (ranking?`#${ranking.rank} · ${ranking.elo} Elo`:'—');
+    const score=(index!==undefined && team.format?team.score?.replace(/ Elo$/,''):team.score) || (ranking?`#${ranking.rank} · ${ranking.elo} Elo`:'—');
     const rating=`<small class="team-browse-rank">${scrollText(score)}${team.selfReported?'<sup aria-label="自报">*</sup>':''}</small>`;
     const date=index!==undefined?`<time>${escape(team.date || '时间未知')}</time>`:Number.isFinite(team.uploaded)?`<time datetime="${new Date(team.uploaded).toISOString()}" title="${escape(updatedTime.format(team.uploaded))}">${escape(uploadTime.format(team.uploaded))}</time>`:'';
     const origin=team.format?'Showdown':team.event || team.player || 'VGCPastes';
     const code=!team.format && team.code?'<span class="badge ok" aria-label="有队伍码">码</span>':'';
     const heading=index===undefined
       ?`${scrollText(team.name,'strong')}<small>${author?scrollText(author):''}</small>${rating}${date}`
-      :`<span class="public-title">${scrollText(team.name,'strong')}${code}</span>${rating}
-        <small>${scrollText(author===origin?author:author+' · '+origin)}</small>${date}`;
+      :`${scrollText(team.name,'strong')}${rating}
+        <small class="public-byline">${scrollText(author===origin?author:author+' · '+origin)}${code}${date}</small>`;
     return `<button type="button" class="team-browse-card" ${index===undefined?`data-team-browse-row="${team.id}"`:`data-public-row="${index}"`}>
       <span class="team-browse-heading">${heading}</span>
       <span class="team-browse-roster">${roster}</span></button>`;
@@ -257,9 +257,10 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     const list=dialog.querySelector('.team-browse-list');
     const scroll=dialog.scrollTop;
     list.innerHTML=teams.length || failed?'':`<p class="subtle">当前实机${mode}赛制暂无公开队伍。</p>`;
-    mountList(list,{scroller:dialog,rows:teams,height:'6.4rem',
-      draw:team=>browseCard(team,rankings?.get(team.author)),
-      visible:(team,item,signal)=>{if (!rankings?.has(team.author)) watchRating(team,item,signal);},
+    if (teams.length) list.innerHTML=teams.map(team=>browseCard(team,rankings?.get(team.author))).join('');
+    const signal=mountList(list,{scroller:dialog});
+    teams.forEach((team,i)=>{
+      if (!rankings?.has(team.author)) watchRating(team,list.children[i],signal);
     });
     list.insertAdjacentHTML('beforeend',`<div class="team-browse-end"><button type="button" data-team-browse>${failed?'重试':'刷新'}</button></div>`);
     dialog.scrollTop=scroll;

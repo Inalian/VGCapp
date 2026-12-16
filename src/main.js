@@ -975,18 +975,14 @@ function renderUsageBoard() {
 function renderShowdownAccount() {
   const panel=app.querySelector('[data-showdown-panel]');
   if (!panel) return;
-  const {available,status,name,limit}=showdownSession.state;
+  const {available,status,name}=showdownSession.state;
   panel.hidden=!available;
   if (!available) return;
-  const signed=status==='signed';
   const label={unknown:'待检查',checking:'正在检查…',guest:'未登录',offline:'无法确认，请检查网络',signed:name || '已登录'}[status];
-  const quota=limit?`最多 ${limit} 支`:signed?'查询后确认':'游客最多 20 支';
   panel.innerHTML=`<div class="sync-panel-head"><h2>Showdown 账号</h2>
-    <button data-showdown-check ${status==='checking'?'disabled':''}>刷新状态</button></div>
-    <div class="setting-row" role="status"><span>登录状态</span><strong>${escape(label)}</strong></div>
-    <div class="setting-row"><span>每个赛制的公开队伍</span><span>${quota}</span></div>
-    <div class="setting-with-hint"><small>在官网完成登录或点击 Log out 退出，再点「完成并返回」。登录后最多可查 200 支，以服务器返回为准。Google 登录可能受限。</small></div>
-    <div class="speed-chips"><button data-showdown-account>${signed?'管理账号 / 退出登录':'登录 Showdown'}</button></div>`;
+    <div class="account-actions"><button data-showdown-check ${status==='checking'?'disabled':''}>刷新</button>
+    <button data-showdown-account>管理</button></div></div>
+    <div class="setting-row" role="status"><span>登录状态</span><strong>${escape(label)}</strong></div>`;
 }
 showdownSession.subscribe(reason=>{
   renderShowdownAccount();
@@ -2734,7 +2730,7 @@ renderHeaderTeamBar();
 
 const navHistory=[];
 const maxNavHistory=40;
-const teamSearch=createTeamSearch({root:app,data:()=>data,escape,name,animate:updateResultNames,
+const teamSearch=createTeamSearch({root:app,stored,data:()=>data,escape,name,animate:updateResultNames,
   ...teamPage.searchTools,scrollText,notify:teamNotice,pick:()=>openPokemonPicker('search'),beforeDetail:()=>pushNavHistory()});
 const isAndroidShell=/VGCCompanion\//.test(navigator.userAgent);
 function viewSnapshot() {
