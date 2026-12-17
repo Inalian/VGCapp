@@ -23,6 +23,16 @@ function abilityNames(root) {
   return [...names].sort();
 }
 
+function speciesNames(root) {
+  const names = new Set();
+  walk(root,node=>{
+    if (node.type==='CallExpression' && member(node.callee)==='named') {
+      for (const arg of node.arguments) if (arg.type==='StringLiteral') names.add(arg.value);
+    }
+  });
+  return [...names].sort();
+}
+
 function heldItemNames(root,program) {
   const groups=new Map();
   for (const statement of program.body) for (const {id,init} of statement.declarations || []) {
@@ -295,6 +305,7 @@ export function readEngineMetadata(read, mechanicsFile) {
       boostedStat:abilityNames(helpers.get('isQPActive')),
       speedAbilities:[...new Set([...abilityNames(finalSpeed),...abilityNames(helpers.get('isQPActive'))])],
       speedItems:heldItemNames(finalSpeed,util),
+      speedItemSpecies:speciesNames(finalSpeed),
   };
 }
 

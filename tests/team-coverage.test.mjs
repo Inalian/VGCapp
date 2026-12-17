@@ -9,6 +9,7 @@ import {
   compileMemberCoverage,
   recommendBlindSpotPatches,
   recommendTeamMoves,
+  recommendTypePatches,
   resolveTeamCoverageMember,
   sortBlindSpotRecords,
 } from '../src/team-coverage.js';
@@ -231,22 +232,78 @@ test('双本系分别有抗性，但无人能同时承受两种本系',()=>{
   assert.deepEqual(extra.byId.get('volcanion').switches.map(m=>m.id),['blastoise']);
 });
 
-test('气球免疫单独展示，特殊减伤不能等同于双端抗性',()=>{
+test('仅按属性和特性计算防御面，不计入气球与突击背心等普通持有道具',()=>{
   const params=battle([],'national');
   const balloon=compileMemberCoverage({...params,member:{id:'pikachu',item:'airballoon',moves:[]}});
-  assert.equal(balloon.itemChanges.Ground,0);
   assert.equal(balloon.defenseByType.Ground,2);
   const vest=compileMemberCoverage({...params,member:{id:'pikachu',item:'assaultvest',moves:[]}});
   assert.equal(vest.defenseByType.Fire,1);
 });
 
-test('补招只来自当前图鉴的可用招式，补位沿用等倍门槛',()=>{
-  const params=battle([{id:'pikachu',moves:['protect']}]);
+test('补招支持携带率门槛过滤，属性补盲分别提供单属性下的可学招式与按使用率排序的宝可梦',()=>{
+  const team=[{id:'gardevoir',ability:'trace',moves:['protect']}];
+  const params=battle(team);
   const analysis=analyzeTeamBlindSpots(params);
   const water=analysis.byId.get('blastoise');
-  const moves=recommendTeamMoves({...params,selectedTargets:[water],attackThreshold:2});
-  assert(moves.some(r=>r.move.type==='Electric'));
-  assert(moves.every(r=>snapshot.species.pikachu.pool.includes(r.move.id) && snapshot.champions.moves[r.move.id]?.available));
+  const getUsage=buildCoverageUsageMap({
+    snapshot,
+    championCache:snapshot.championBattleData,
+    scope:'champions',
+    statsSource:'champions',
+    mode:'doubles',
+  });
+
+  // 门槛为 10% 时，仅推荐沙奈朵统计携带率 >= 10% 的克制招式（如十万伏特）
+  const filteredMoves=recommendTeamMoves({
+    ...params,
+    selectedTargets:[water],
+    attackThreshold:2,
+    minMoveUsage:10,
+    statsSource:'champions',
+    championCache:snapshot.championBattleData,
+    getUsage,
+  });
+  assert(filteredMoves.length>0);
+  assert(filteredMoves.every(r=>r.rate>=10 && snapshot.species.gardevoir.pool.includes(r.move.id)));
+
+  // 打击面属性补盲：只给出单属性建议，内含过滤后的招式与按使用率排序的宝可梦
+  const atkTypes=recommendTypePatches({
+    ...params,
+    mode:'attack',
+    selectedTargets:[water],
+    teamMembers:team,
+    minMoveUsage:10,
+    statsSource:'champions',
+    championCache:snapshot.championBattleData,
+    getUsage,
+  });
+  assert(atkTypes.length>0);
+  assert(atkTypes.every(row=>row.entry.types.length===1));
+  const electricPatch=atkTypes.find(row=>row.type==='Electric');
+  assert.ok(electricPatch);
+  assert(electricPatch.moves.some(m=>m.move.id==='thunderbolt'));
+  for (let i=1;i<electricPatch.pokemon.length;i++) {
+    const prev=electricPatch.pokemon[i-1].usage;
+    const curr=electricPatch.pokemon[i].usage;
+    if (prev!=null && curr!=null) assert(prev>=curr);
+    if (prev==null) assert.equal(curr,null);
+  }
+
+  // 防御面属性补盲：针对电属性盲点，草属性下的宝可梦全部实际抗电（排除水/草等被中和抗性的组合）并按使用率排序
+  const electricDefenseGap=analysis.defense.find(r=>r.id==='Electric');
+  const defTypes=recommendTypePatches({
+    ...params,
+    mode:'defense',
+    selectedTargets:[electricDefenseGap],
+    teamMembers:team,
+    getUsage,
+  });
+  assert(defTypes.length>0);
+  assert(defTypes.every(row=>row.entry.types.length===1 && row.moves.length===0));
+  const grassDef=defTypes.find(row=>row.type==='Grass');
+  assert.ok(grassDef);
+  assert(grassDef.pokemon.every(p=>!p.entry.types.includes('Water') && !p.entry.types.includes('Flying')));
+
   const patches=attackThreshold=>recommendBlindSpotPatches({...params,mode:'attack',selectedTargets:[water],attackThreshold});
   assert(patches(1).length>patches(2).length);
 });

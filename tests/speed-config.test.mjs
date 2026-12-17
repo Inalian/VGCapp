@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSpeedRanges,defaultSpeedUsage,speedEntries,speedTierPresets,standardTiers,validSpeedRanges} from '../src/speed-config.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedEntries,speedTierPresets,standardTiers,validSpeedRanges} from '../src/speed-config.js';
 import {championSpeedSpreads,speedStats} from '../src/speed-stats.js';
 
 const presets=speedTierPresets({});
@@ -67,4 +67,19 @@ test('全国图鉴仅使用正作引擎全国月报，不影响冠军排名选�
   assert.equal(empty.scope,'national');
   assert.equal(empty.hasTierUsage,false);
   assert.equal(empty.ranks.size,0);
+});
+
+test('速度道具按引擎测算的速度倍率从高到低分组',()=>{
+  const items=[
+    ['iron',{id:'ironball',label:'黑色铁球',multiplier:0.5}],
+    ['scarf',{id:'choicescarf',label:'讲究围巾',multiplier:1.5}],
+    ['item:machobrace',{id:'machobrace',label:'强制锻炼器',multiplier:0.5}],
+    ['item:quickpowder',{id:'quickpowder',label:'速度粉',multiplier:2}],
+  ];
+  const groups=groupSpeedItemsByMultiplier(items);
+  assert.deepEqual(groups.map(g=>[g.label,g.items.map(([,o])=>o.id)]),[
+    ['2×',['quickpowder']],
+    ['1.5×',['choicescarf']],
+    ['0.5×',['ironball','machobrace']],
+  ]);
 });

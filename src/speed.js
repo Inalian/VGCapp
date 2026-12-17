@@ -16,7 +16,7 @@ const itemModifierKeys = {choicescarf:'scarf',ironball:'iron'};
 export function speedModifierOptions(catalog) {
   const items = Object.entries(catalog?.item || {}).map(([id,entry])=>[
     itemModifierKeys[id] || `item:${id}`,
-    {category:'item',id,label:entry.name},
+    {category:'item',id,label:entry.name,multiplier:entry.multiplier},
   ]);
   return {
     ability:{label:'特性'},
@@ -96,10 +96,11 @@ export function speedEffectCatalog(data,national=false) {
     ...(pokemonInputs.status?.values || []).filter(status=>status!=='par').map(status=>({status})),
     ...fieldInputs.weather.values.map(weather=>({weather})),
     ...fieldInputs.terrain.values.map(terrain=>({terrain}))];
-  function measure(category,id,name,changes,field=normal) {
-    const result=battleSpeed(withChanges(neutral,changes),field);
-    if (result===speed) return false;
-    catalog[category][id]={name,multiplier:result/speed,category,changes};
+  function measure(category,id,name,changes,field=normal,subject=neutral,species) {
+    const baseSpeed=subject===neutral?speed:battleSpeed(subject,normal);
+    const result=battleSpeed(withChanges(subject,changes),field);
+    if (result===baseSpeed) return false;
+    catalog[category][id]={name,multiplier:result/baseSpeed,category,changes,...(species?{species}:{})};
     return true;
   }
   for (const ability of controls.speedAbilities) {
@@ -115,10 +116,22 @@ export function speedEffectCatalog(data,national=false) {
       }
     }
   }
+  const itemSubjects=(controls.speedItemSpecies || []).flatMap(species=>{
+    if (!gen.species.get(idOf(species))) return [];
+    const mon=new Pokemon(gen,species,{level:50});
+    mon.rawStats.spe=128;
+    return [[species,mon]];
+  });
   for (const item of controls.speedItems) {
     const id=idOf(item);
     const entry=data[scope].items[id];
-    if (entry && (national || entry.available) && gen.items.get(id)) measure('item',id,entry.zh || entry.name,{item});
+    if (!entry || (!national && !entry.available) || !gen.items.get(id)) continue;
+    const label=entry.zh || entry.name;
+    if (!measure('item',id,label,{item})) {
+      for (const [species,subject] of itemSubjects) {
+        if (measure('item',id,label,{item},normal,subject,species)) break;
+      }
+    }
   }
   const tailwind=data[scope].moves.tailwind;
   if (tailwind?.available && controls.inputs.Side.isTailwind) measure('field','tailwind',tailwind.zh || tailwind.name,{},
@@ -130,7 +143,9 @@ export function speedEffectCatalog(data,national=false) {
 
 function speedScenarios(entry, catalog, modifiers, selectedItems) {
   const {Field}=engine.api;
-  const items=entry.mega || entry.requiredItems.length ? [undefined] : selectedItems;
+  const items=entry.mega || entry.requiredItems.length
+    ? [undefined]
+    : selectedItems.filter(row=>!row?.species || row.species===entry.name).map(row=>row?.item);
   const effects=modifiers.has('ability')?entry.abilities.flatMap(id=>catalog.ability[id]?[catalog.ability[id].changes]:[]):[];
   const result=[];
   for (const {weather,terrain,status,ability,abilityOn=false,boostedStat} of [{},...effects]) {
@@ -153,7 +168,10 @@ export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false,
   const catalog=speedEffectCatalog(data,national);
   const selectedItems=[undefined];
   for (const [key,option] of Object.entries(speedModifierOptions(catalog))) {
-    if (option.category==='item' && modifiers.has(key)) selectedItems.push(catalog.item[option.id].changes.item);
+    if (option.category==='item' && modifiers.has(key)) {
+      const itemEntry=catalog.item[option.id];
+      selectedItems.push({item:itemEntry.changes.item,species:itemEntry.species});
+    }
   }
   const presets=speedTierPresets(data);
   const {ranks,rows,source}=stats;

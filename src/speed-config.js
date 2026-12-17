@@ -46,3 +46,20 @@ export function speedEntries(presets,tiers,base,ranges,spreads,minUsage) {
   }
   return entries;
 }
+
+export function groupSpeedItemsByMultiplier(items) {
+  const groups=new Map();
+  for (const entry of items || []) {
+    const [,option]=entry;
+    const mult=Number.isFinite(option?.multiplier)?Number(option.multiplier.toFixed(4)):1;
+    if (!groups.has(mult)) groups.set(mult,[]);
+    groups.get(mult).push(entry);
+  }
+  return [...groups.entries()]
+    .sort((a,b)=>b[0]-a[0])
+    .map(([multiplier,entries])=>({
+      multiplier,
+      label:`${multiplier}×`,
+      items:entries,
+    }));
+}
