@@ -1,7 +1,7 @@
 import {duplicateSpeciesMap} from './battle-forms.js';
 import {engine,generationFor} from './engine.js';
 import {scopedSpecies,statPointsToEVs} from './investment.js';
-import {defaultSpeedRanges,defaultSpeedUsage,speedEntries,speedTierPresets,speedTiers} from './speed-config.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedEntries,speedSignature,speedTierPresets,speedTiers} from './speed-config.js';
 import {championStatsSpecies} from './battle-data.js';
 
 export const speedModifiers = {
@@ -76,8 +76,6 @@ export function speedConfiguration(pokemon,field,config,base) {
   const baseSpeed=engine.api.Stats.calcStat(pokemon.gen,'spe',base,31,speedInvestment(pokemon.gen,config.points),pokemon.level,'Serious');
   return {config,base,baseSpeed,stage,raw,modified:getModifiedStat(raw,stage,pokemon.gen),factors,value};
 }
-
-export const speedSignature=row=>JSON.stringify([row.base,row.config.points,row.config.percent,row.stage,row.factors.map(([kind,name])=>[kind,name])]);
 
 const catalogCache=new WeakMap();
 export function speedEffectCatalog(data,national=false) {
@@ -167,8 +165,10 @@ export function speedGroups(data, {scope, topOnly, stats, tiers, adaptive=false,
   const national=scope==='national';
   const catalog=speedEffectCatalog(data,national);
   const selectedItems=[undefined];
-  for (const [key,option] of Object.entries(speedModifierOptions(catalog))) {
-    if (option.category==='item' && modifiers.has(key)) {
+  const items=Object.entries(speedModifierOptions(catalog)).filter(([,option])=>option.category==='item');
+  for (const group of groupSpeedItemsByMultiplier(items)) {
+    if (!modifiers.has(group.key)) continue;
+    for (const [,option] of group.items) {
       const itemEntry=catalog.item[option.id];
       selectedItems.push({item:itemEntry.changes.item,species:itemEntry.species});
     }

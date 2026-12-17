@@ -315,3 +315,15 @@ test('按代表成员热度排序且不对同组或不同形态使用率求和',
   assert.equal(records[1].id,'Water');
   assert.equal(records[1].usage,9);
 });
+
+test('倍率按数值排序，同倍率按使用率降序，缺失使用率排末尾',()=>{
+  const rows=[0.5,0,1,0.5].map((bestAttack,id)=>({
+    id,bestAttack,entry:{types:[String(id)]},examples:[{id,usage:[2,null,4,8][id]}],
+  }));
+  const ids=(records,sortBy,order)=>sortBlindSpotRecords(records,{sortBy,order}).map(row=>row.id);
+  assert.deepEqual(ids(rows,'multiplier',1),[1,3,0,2]);
+  assert.deepEqual(ids(rows,'multiplier',-1),[2,3,0,1]);
+  assert.deepEqual(ids(rows,'usage',1),[0,2,3,1]);
+  const defense=rows.map(({bestAttack,...row})=>({...row,maxTaken:bestAttack}));
+  assert.deepEqual(ids(defense,'multiplier',-1),[2,3,0,1]);
+});

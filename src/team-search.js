@@ -227,7 +227,7 @@ export function createTeamSearch({root,stored,data,escape,name,filterButton,anim
             author:rating?.username || row.author,points:rating?.elo,score:rating?'#'+rating.rank+' · '+rating.elo+' Elo':''};
         });
       }
-      dataset={key:searchKey(source,mode,cap),day,format:format.id,rows,cap};
+      dataset={key:searchKey(source,mode,cap),day,format:format.id,rows,cap,updatedAt:Date.now()};
       cache.write(dataset.key,day,dataset);
     } catch {
       if (controller===request) {
@@ -261,8 +261,14 @@ export function createTeamSearch({root,stored,data,escape,name,filterButton,anim
           ${filterButton('数据来源',source,'data-public-source')}
           ${filterButton('对战类型',modeName(),paste?'data-public-mode title="VGCPastes 仅支持双打"':'data-public-mode',paste)}
         </div>
-        <div class="public-rule"><span>当前赛制</span>${scrollText(ruleName())}</div>
-        <button data-public-refresh ${loading?'disabled':''}>刷新</button>
+        <div class="public-rule">
+          ${scrollText(ruleName())}
+          <div class="public-updated"><span>更新 ${dataset?.updatedAt?dateFormat.format(dataset.updatedAt).slice(-5):'--:--'}</span>
+            <button type="button" data-public-refresh aria-label="刷新队伍" ${loading?'disabled':''}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M20 15a8.5 8.5 0 0 1-14 3l-3-4"/></svg>
+            </button>
+          </div>
+        </div>
       </div>
       <div class="public-actions">
         <button data-public-pick ${selected.size>=teamSize?'disabled':''}>添加宝可梦</button>

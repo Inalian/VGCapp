@@ -47,6 +47,8 @@ export function speedEntries(presets,tiers,base,ranges,spreads,minUsage) {
   return entries;
 }
 
+export const speedSignature=row=>JSON.stringify([row.base,row.config.points,row.config.percent,row.stage,row.factors.map(([kind,name,ratio])=>[kind,kind==='item'?ratio:name])]);
+
 export function groupSpeedItemsByMultiplier(items) {
   const groups=new Map();
   for (const entry of items || []) {
@@ -58,6 +60,7 @@ export function groupSpeedItemsByMultiplier(items) {
   return [...groups.entries()]
     .sort((a,b)=>b[0]-a[0])
     .map(([multiplier,entries])=>({
+      key:`item:multiplier:${multiplier}`,
       multiplier,
       label:`${multiplier}×`,
       items:entries,

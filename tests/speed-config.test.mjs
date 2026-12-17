@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedEntries,speedTierPresets,standardTiers,validSpeedRanges} from '../src/speed-config.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedEntries,speedTierPresets,standardTiers,validSpeedRanges} from '../src/speed-config.js';
 import {championSpeedSpreads,speedStats} from '../src/speed-stats.js';
 
 const presets=speedTierPresets({});
@@ -82,4 +82,13 @@ test('速度道具按引擎测算的速度倍率从高到低分组',()=>{
     ['1.5×',['choicescarf']],
     ['0.5×',['ironball','machobrace']],
   ]);
+});
+
+test('速度配置按实际道具倍率合并，保留不同倍率和特性',()=>{
+  const key=(name,ratio,ability='A')=>speedSignature({
+    base:80,config:{points:32,percent:100},stage:0,factors:[['ability',ability,2],['item',name,ratio]],
+  });
+  assert.equal(key('first',0.5),key('second',0.5));
+  assert.notEqual(key('first',0.5),key('second',1.5));
+  assert.notEqual(key('first',0.5),key('first',0.5,'B'));
 });

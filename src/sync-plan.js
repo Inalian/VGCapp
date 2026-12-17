@@ -1,4 +1,4 @@
-export const syncPolicies={off:'仅手动',weekly:'每周',monthly:'每月',adaptive:'自适应'};
+export const syncPolicies={off:'仅手动',weekly:'每周',monthly:'每月',adaptive:'每周检查，异常时每天重试'};
 
 export function readPolicies(keys,saved) {
   const fallback=saved?.weeklySync===true?'weekly':'off';

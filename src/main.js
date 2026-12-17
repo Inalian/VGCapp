@@ -14,8 +14,8 @@ import {showdownSession} from './showdown-session.js';
 import {createTeamSearch} from './team-search.js';
 import {createTeamPage} from './team-page.js';
 import {teamScope,startingTeamMember,teamMember} from './teams.js';
-import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent, speedSignature} from './speed.js';
-import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedTierPresets,speedTiers,standardTiers,validSpeedRange,validSpeedRanges} from './speed-config.js';
+import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent} from './speed.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedTierPresets,speedTiers,standardTiers,validSpeedRange,validSpeedRanges} from './speed-config.js';
 import {readSpeedFilters,speedStats} from './speed-stats.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,normalizeUsage,showdownContext} from './usage-cache.js';
@@ -2388,16 +2388,17 @@ rangeDialog.querySelector('#speed-range-form').addEventListener('submit',event=>
 const speedItemsDialog=document.querySelector('#speed-items-dialog');
 let speedItems=[];
 function speedItemsLabel() {
-  const count=speedItems.filter(([key])=>speedState.modifiers.has(key)).length;
+  const count=speedItems.filter(({key})=>speedState.modifiers.has(key)).length;
   return `道具 ${count}/${speedItems.length}`;
 }
 
 function renderSpeedItems() {
   speedItemsDialog.querySelector('#speed-items-title').textContent=speedItemsLabel();
-  const groups=groupSpeedItemsByMultiplier(speedItems);
-  speedItemsDialog.querySelector('#speed-item-options').innerHTML=groups.map(({label,items})=>
-    `<div class="speed-item-group"><div class="speed-item-group-title">速度 ${escape(label)}</div>${items.map(([key,{label:itemName}])=>
-      `<label class="setting-row"><span>${escape(itemName)}</span><input type="checkbox" value="${escape(key)}" ${speedState.modifiers.has(key)?'checked':''}></label>`).join('')}</div>`).join('');
+  speedItemsDialog.querySelector('#speed-item-options').innerHTML=speedItems.map(({key,label,items})=>
+    `<div class="speed-item-group">
+      <label class="setting-row"><span>速度 ${escape(label)}</span><input type="checkbox" value="${escape(key)}" ${speedState.modifiers.has(key)?'checked':''}></label>
+      <details><summary>查看道具（${items.length}）</summary>${items.map(([,item])=>escape(item.label)).join('、')}</details>
+    </div>`).join('');
 }
 
 speedItemsDialog.addEventListener('change',event=>{
@@ -2447,7 +2448,13 @@ function renderSpeed() {
   }
   const catalog=speedEffectCatalog(data,scope==='national');
   const options=Object.entries(speedModifierOptions(catalog));
-  speedItems=options.filter(([,option])=>option.category==='item');
+  speedItems=groupSpeedItemsByMultiplier(options.filter(([,option])=>option.category==='item'));
+  // Convert saved individual selections using the current engine catalog.
+  for (const group of speedItems) {
+    for (const [key] of group.items) {
+      if (speedState.modifiers.delete(key)) speedState.modifiers.add(group.key);
+    }
+  }
   if (speedItemsDialog.open) renderSpeedItems();
   const modifierButtons=options.filter(([,option])=>option.category!=='item').map(([key,{label}])=>
     chip('modifier',key,label,speedState.modifiers.has(key))).join('')+
@@ -2661,9 +2668,10 @@ function updateSpeedTeamBoxStates() {
 }
 
 function speedFactorName(kind,key) {
-  const table=kind==='item'?data.champions.items:kind==='ability'?data.champions.abilities:null;
-  const fallback=kind==='item'?data.national.items:data.national.abilities;
-  return table?term(table[statsId(key)] || fallback[statsId(key)],key):key;
+  if (kind==='item') return '道具';
+  if (kind!=='ability') return key;
+  const id=statsId(key);
+  return term(data.champions.abilities[id] || data.national.abilities[id],key);
 }
 
 const speedFactorOrder={ability:0,item:1,field:2,status:3};

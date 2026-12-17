@@ -278,7 +278,7 @@ button.teammate-row{border-color:transparent;padding:.26rem .16rem}
 .sync-source small{overflow-wrap:anywhere}
 .sync-source>.sync-times{grid-template-columns:repeat(2,minmax(0,1fr));max-width:32rem;gap:.35rem;color:var(--muted);font-size:min(.81rem,3.45cqi);white-space:nowrap}
 .sync-times time{display:inline-block;width:8.35em;font:inherit;font-family:Arial,Roboto,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
-.sync-source>.sync-source-actions{grid-template-columns:auto auto 1fr;align-items:center;gap:.5rem;font-size:.82rem}
+.sync-source>.sync-source-actions{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.5rem;font-size:.82rem}
 .sync-source-actions [data-sync]{justify-self:end}
 .sync-times span:last-child{text-align:right}
 .sync-times span time{text-align:left}
@@ -321,7 +321,9 @@ button.stat-move{display:block;padding:.34rem .3rem}
 #speed-item-options{gap:.5rem;padding:var(--dialog-pad)}
 #speed-item-options label{cursor:pointer}
 .speed-item-group{border:1px solid var(--line);border-radius:9px;padding:0 .65rem;background:var(--canvas)}
-.speed-item-group-title{padding:.38rem 0 .25rem;font-size:.77rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.speed-item-group details{padding-bottom:.45rem;font-size:.78rem;color:var(--muted);line-height:1.7}
+.speed-item-group summary{cursor:pointer;color:var(--accent)}
+#sync-policy-dialog .option-row{grid-template-columns:1fr}
 .speed-item-group .setting-row{min-height:2.35rem;padding:.24rem 0}
 #sync-policy-source{font-size:.87rem}
 .filter-bar,.calc-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem}
@@ -930,7 +932,8 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 }
 .settings-grid .theme-options button{height:var(--control-height)}
 .settings-grid .sync-panel-head button,.sync-source-actions button{height:var(--control-sm-height);padding:0 .6rem;display:inline-flex;align-items:center;justify-content:center}
-.sync-source-actions button{width:4.2rem}
+.sync-source-actions [data-sync]{width:4.2rem}
+.sync-source-actions [data-auto-sync]{min-width:4.2rem;height:auto;min-height:var(--control-sm-height);white-space:normal;padding:.25rem .4rem}
 .sync-source-title{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 
 #data-availability-dialog{width:min(30rem,calc(100% - 1.5rem));max-height:calc(100dvh - 1.5rem);padding:0;overflow:hidden}
@@ -971,7 +974,9 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .coverage-meta-bar{display:flex;align-items:center;justify-content:space-between;gap:.35rem;min-height:1.45rem;font-size:.73rem;color:var(--muted)}
 .coverage-meta-bar>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .coverage-meta-chips{display:inline-flex;align-items:center;gap:.28rem;flex:none}
-.coverage-inline-chip{height:1.42rem;padding:0 .45rem;border-radius:999px;font-size:.7rem;display:inline-flex;align-items:center;justify-content:center}
+.coverage-inline-chip[data-coverage-select-all]{width:4.15rem}
+.coverage-inline-chip[data-coverage-threshold]{width:4.65rem}
+.coverage-inline-chip{height:1.6rem;white-space:nowrap;padding:0 .45rem;border-radius:999px;font-size:.7rem;display:inline-flex;align-items:center;justify-content:center}
 .coverage-modes{background:var(--canvas);border:1px solid var(--line);border-radius:.65rem;padding:.14rem;gap:.15rem}
 .coverage-modes button{border:0;background:transparent;color:var(--muted);font-weight:600}
 .coverage-modes button[aria-pressed=true]{background:var(--accent);color:var(--panel)}
@@ -995,11 +1000,13 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 .coverage-breakdown{display:grid;gap:.35rem;line-height:1.45;font-size:.75rem;padding:.38rem 0 .6rem;border-top:1px solid var(--line)}
 .coverage-breakdown small,.coverage-patch-list>small{color:var(--muted);font-size:.72rem;line-height:1.45}
 .coverage-member-lines{display:grid;gap:.18rem;padding-bottom:.32rem;border-bottom:1px dashed var(--line)}
-.coverage-mon-section{display:grid;gap:.24rem}
-.coverage-mon-heading{display:block;color:var(--muted);font-size:.72rem}
 .coverage-mon-list{display:grid;gap:.2rem;max-height:13.5rem;overflow-y:auto;overscroll-behavior:contain;padding-right:.12rem}
-.coverage-mon-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.45rem;padding:.24rem .38rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:.76rem}
-.coverage-move-main{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.coverage-mon-row .team-member-identity{grid-template-columns:minmax(0,1fr) 2.4rem}
+.coverage-mon-row .team-member-types{justify-self:start}
+.coverage-mon-row{display:grid;grid-template-columns:minmax(0,1fr) 3.45rem;align-items:center;gap:.45rem;padding:.24rem .38rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);font-size:.76rem}
+.coverage-move-main{display:grid;grid-template-columns:minmax(0,1fr) 3.45rem;align-items:center;gap:.12rem}
+.coverage-move-main>small{text-align:right;font-variant-numeric:tabular-nums}
+.coverage-move-main>.coverage-move-title{grid-column:1/-1;min-width:0}
 .coverage-move-main .warn-text{color:var(--warn)}
 .coverage-patch-list h3{margin:.35rem 0 0;font-size:.88rem}
 .coverage-patch-card{display:block;padding:0 .65rem;border:1px solid var(--line);border-radius:.62rem;background:var(--canvas)}
@@ -1030,7 +1037,7 @@ button .picker-name .dex-name-suffix::after,.teammate-row .dex-name-suffix::afte
 header.app-header nav button{min-width:0;padding-inline:.1rem;font-size:clamp(.68rem,3.7vw,.84rem)}
 .public-search{max-width:72rem;margin:auto}
 .public-filters,.public-info{display:grid;gap:.55rem;padding:.55rem .7rem}
-.public-search button:not(.team-browse-card,.team-showcase-member,.speed-pin,.filter-bar>button){min-height:var(--control-height);padding:0 .62rem;font-size:.82rem;display:inline-flex;align-items:center;justify-content:center}
+.public-search button:not(.team-browse-card,.team-showcase-member,.speed-pin,.filter-bar>button,[data-public-refresh]){min-height:var(--control-height);padding:0 .62rem;font-size:.82rem;display:inline-flex;align-items:center;justify-content:center}
 .public-actions{display:grid;grid-template-columns:1fr 1fr .64fr var(--control-height);gap:.35rem}
 .public-search .public-actions button:not(.speed-pin){height:var(--control-height);min-width:0;white-space:nowrap;padding-inline:.1rem;font-size:clamp(.72rem,3.65vw,.82rem)}
 .public-search .public-actions [data-public-direction]:not(.speed-pin){font-size:1rem;padding:0}
@@ -1072,9 +1079,10 @@ vgc-list-rail:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .public-search .team-browse-list .team-browse-card{min-height:7.65rem;align-content:space-between}
 .public-search .team-browse-rank{min-width:0;display:flex;align-items:flex-start;justify-content:flex-end}
 .public-search .team-browse-rank sup{font-size:.74rem;line-height:1;margin-left:.09rem}
-.public-toolbar{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:center;gap:.45rem;border-bottom:1px solid var(--line);padding-bottom:.55rem}
+.public-toolbar{display:grid;grid-template-columns:minmax(0,3fr) minmax(6.2rem,2fr);align-items:center;gap:.45rem;border-bottom:1px solid var(--line);padding-bottom:.55rem}
 .public-toolbar .filter-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
-.public-toolbar [data-public-refresh]{height:3.15rem;min-width:var(--dialog-action-width)}
+.public-updated{display:flex;justify-content:flex-end;align-items:center;gap:.22rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.public-toolbar [data-public-refresh]{display:grid;place-items:center;padding:0;width:1.8rem;height:1.8rem;min-width:0;min-height:0;background:transparent;border:0;color:var(--accent)}
 .public-rule{display:grid;align-content:center;row-gap:.14rem;height:3.15rem;min-width:0;text-align:right;color:var(--muted);font-size:.74rem;line-height:1.15}
 @media(max-width:640px){.public-filters,.public-info{padding:.45rem}}
 .public-rule .result-name>:first-child{margin-left:auto}

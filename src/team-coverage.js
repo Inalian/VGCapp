@@ -320,7 +320,7 @@ export function analyzeTeamBlindSpots({
       immune,
       isDefenseBlind,
       unresistedTypes: isDefenseBlind ? [type] : [],
-      risk: weak.length * 2 + weak.filter(r => r.mult >= 4).length - resist.length - immune.length * 2,
+      maxTaken: Math.max(0, ...members.map(row => row.mult)),
     });
   }
 
@@ -346,7 +346,6 @@ export function analyzeTeamBlindSpots({
       unresistedTypes,
       isDefenseBlind,
       switches,
-      risk: (isAttackBlind ? 4 : 0) + (switches.length ? 0 : 2) + (isDefenseBlind ? 1 : 0) - bestAttack,
     };
     results.push(record);
     for (const {id} of group.examples) byId.set(id, record);
@@ -361,12 +360,13 @@ export function sortBlindSpotRecords(records, {sortBy = 'usage', order = -1, get
     return {...record, examples, usage: examples[0]?.usage ?? null};
   });
   return list.sort((a, b) => {
-    if (sortBy === 'usage') {
+    if (sortBy !== 'type') {
+      const delta = (a.bestAttack ?? a.maxTaken) - (b.bestAttack ?? b.maxTaken);
+      if (sortBy === 'multiplier' && delta) return delta * order;
       if ((a.usage == null) !== (b.usage == null)) return a.usage == null ? 1 : -1;
-      if (a.usage !== b.usage) return (a.usage - b.usage) * order;
+      if (a.usage !== b.usage) return (a.usage - b.usage) * (sortBy === 'usage' ? order : -1);
+      if (delta) return a.bestAttack == null ? -delta : delta;
     }
-    if (sortBy === 'risk' && a.bestAttack !== b.bestAttack) return (b.bestAttack - a.bestAttack) * order;
-    if (sortBy !== 'type' && a.risk !== b.risk) return (a.risk - b.risk) * (sortBy === 'risk' ? order : -1);
     return a.entry.types.map(typeLabel).join('/').localeCompare(b.entry.types.map(typeLabel).join('/'), 'zh-CN') * (sortBy === 'type' ? order : 1);
   });
 }
