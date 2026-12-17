@@ -2716,7 +2716,7 @@ function speedFormula(row) {
 
 function speedConfigChip(label,{config,factors,stage}) {
   const modifiers=orderedSpeedFactors(factors).map(([kind,key,multiplier])=>
-    kind==='item' && Number.isFinite(multiplier)?`道具x${multiplier}`:speedFactorName(kind,key));
+    kind==='item' && Number.isFinite(multiplier)?`道具×${multiplier}`:speedFactorName(kind,key));
   const text=[label,...modifiers,stage?stageLabel(stage):''].filter(Boolean).join('·');
   return `<span class="speed-chip-slot"><small class="speed-config-chip">${escape(text)}</small>${nonzeroRate(config.rate)?`<small class="speed-usage">${config.estimated?'点数 ':''}${rateLabel(config.rate)}</small>`:''}</span>`;
 }
