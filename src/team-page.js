@@ -188,7 +188,8 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
     const hasMembers=team.members.some(Boolean);
     const actions=search?'':
       `<div class="team-showcase-actions">${back}<div class="team-showcase-tools"><button type="button" data-team-export ${hasMembers?'':'disabled'}>导出</button><button type="button" data-team-delete>删除</button></div></div>`;
-    const pointsNote=local && unfilled.length?`<p class="subtle team-points-note">能力点数分配未满：${escape(unfilled.join('、'))}</p>`:'';
+    const pointsNote=unfilled.length===1?`<p class="subtle team-points-note">能力点数分配未满：${escape(unfilled[0])}</p>`:
+      unfilled.length?`<div class="subtle team-points-note">能力点数分配未满<ul class="detail-rows">${unfilled.map(mon=>`<li>${scrollText(mon)}</li>`).join('')}</ul></div>`:'';
     return `${metadata}<section class="panel team-showcase">${search?'':`<div class="team-card-heading team-showcase-heading"><h2>${scrollText(team.name)}</h2><div class="team-heading-actions">${source(team)}</div></div>`}${pointsNote}
       <div class="team-showcase-roster">${cards.join('') || '<p class="subtle">队伍暂时没有成员。</p>'}</div>${actions}</section>`;
   }
@@ -678,7 +679,7 @@ export function createTeamPage({root, dialog, sortDialog, data, calcEngine, cham
       return escape(term(table.abilities[id] || d.national.abilities[id],id));
     });
     const gridBody=!compiledTeam.length?'<p class="subtle coverage-empty">请至少勾选 1 只我方宝可梦。</p>':
-      `${missing.length?`<div class="coverage-notes"><span class="warn">特性暂按纯属性计算 · ${missing.join('、')}</span></div>`:''}
+      `${missing.length?`<div class="coverage-notes"><span class="warn">以下特性暂按纯属性计算</span><ul class="detail-rows">${missing.map(label=>`<li>${label}</li>`).join('')}</ul></div>`:''}
       ${sorted.map(row=>coverageRow(row,blind)).join('') || '<p class="subtle coverage-empty">当前条件下没有盲点。</p>'}`;
 
     dialog.innerHTML=`<div class="coverage-fixed-top">

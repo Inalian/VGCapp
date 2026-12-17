@@ -15,7 +15,7 @@ import {createTeamSearch} from './team-search.js';
 import {createTeamPage} from './team-page.js';
 import {teamScope,startingTeamMember,teamMember} from './teams.js';
 import {speedConfiguration, speedEffectCatalog, speedGroups, speedModifierOptions, speedModifiers, speedNaturePercent} from './speed.js';
-import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedTierPresets,speedTiers,standardTiers,validSpeedRange,validSpeedRanges} from './speed-config.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedTierPresets,speedTiers,standardTiers,validSpeedRange,restoreSpeedRanges,speedRangeChart} from './speed-config.js';
 import {readSpeedFilters,speedStats} from './speed-stats.js';
 import {normalizeSpeciesName} from './localization.js';
 import {mergeSavedUsage,normalizeUsage,showdownContext} from './usage-cache.js';
@@ -357,7 +357,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('vgc-speed'));
   Object.assign(speedState,readSpeedFilters(saved,state.mode));
   speedState.adaptive=saved?.adaptive===true;
-  if (validSpeedRanges(saved?.ranges)) speedState.ranges=saved.ranges;
+  speedState.ranges=restoreSpeedRanges(saved?.ranges);
   if (Array.isArray(saved?.tiers)) speedState.tiers=new Set(saved.tiers.filter(value=>Object.hasOwn(speedTiers,value)));
   if (Array.isArray(saved?.stages)) {
     speedState.stages=new Set([0,...saved.stages.filter(value=>speedLevels.includes(value))]);
@@ -2327,7 +2327,7 @@ function renderResults(moves) {
   }).join('');
   const results=unsupported.length?'':moves[0].map((move,j)=>resultRow(mons[0],mons[1],j,move)).join('');
   const resultContent=unsupported.length
-    ? `<p class="subtle">当前图鉴或引擎暂不支持 ${escape(unsupported.join('、'))}，请手动切换图鉴范围或更换配置。</p>`
+    ? `<div class="subtle">当前图鉴或引擎暂不支持以下配置，请切换图鉴范围或更换配置。<ul class="detail-rows">${unsupported.map(issue=>`<li>${escape(issue)}</li>`).join('')}</ul></div>`
     : results?`<ul class="results">${results}</ul>`:'<p class="subtle">当前招式均无直接伤害。</p>';
   target.innerHTML = `<div class="results-head"><h2>伤害结果</h2><div class="results-actions"><label class="toggle" title="关闭时按招式和特性自动判定"><input id="critical-switch" type="checkbox" ${state.critical?'checked':''}>击中要害</label><button data-swap>交换双方</button></div></div>${participants}${resultContent}`;
   updateResultNames();
@@ -2342,16 +2342,36 @@ function setResultMechanic(i,key,value) {
 }
 
 const rangeDialog=document.querySelector('#speed-range-dialog');
+const rangeForm=rangeDialog.querySelector('#speed-range-form');
+function readSpeedRanges() {
+  const inputs=rangeForm.elements;
+  return Object.fromEntries(standardTiers.map(key=>{
+    const lower=inputs[key+'-min'],upper=inputs[key+'-max'];
+    return [key,[key==='min'?0:lower.valueAsNumber,upper.value==='' && !upper.validity.badInput?null:upper.valueAsNumber]];
+  }));
+}
+
+function drawSpeedRanges(ranges) {
+  const {ticks,bars}=speedRangeChart(ranges);
+  rangeDialog.querySelector('#speed-range-chart').innerHTML=`
+    <div class="speed-axis">${ticks.map(tick=>`<span>${tick}</span>`).join('')}</div>
+    ${bars.map(({key,start,end,open})=>`
+      <span>${speedTiers[key].label}</span>
+      <div class="speed-track" data-tier="${key}">${start===undefined?'':`
+        <i class="${open?'open-end':''}" style="left:${start}%;width:${end-start}%"></i>`}</div>`).join('')}`;
+}
+
 function fillSpeedRanges(ranges) {
+  drawSpeedRanges(ranges);
   const presets=speedTierPresets(data);
   rangeDialog.querySelector('#speed-ranges').innerHTML=standardTiers.map(key=>{
     const {label,natureLabel,points}=presets[key];
     const [min,max]=ranges[key];
-    return `<div class="speed-range-row">
+    return `<div class="speed-range-row" data-tier="${key}">
       <span><strong>${label}</strong><small>${natureLabel} · ${points} 点</small></span>
-      <input name="${key}-min" aria-label="${label}种族值下限" type="number" inputmode="numeric" min="1" step="1" required value="${min}">
+      <input name="${key}-min" aria-label="${label}种族值下限" type="number" inputmode="numeric" min="0" step="1" ${key==='min'?'readonly':'required'} value="${min}">
       <span>至</span>
-      <input name="${key}-max" aria-label="${label}种族值上限" type="number" inputmode="numeric" min="1" step="1" placeholder="不限" value="${max ?? ''}">
+      <input name="${key}-max" aria-label="${label}种族值上限" type="number" inputmode="numeric" min="0" step="1" placeholder="不限" value="${max ?? ''}">
     </div>`;
   }).join('');
 }
@@ -2364,21 +2384,19 @@ function refreshSpeedControls(selector) {
 
 rangeDialog.addEventListener('input',event=>{
   for (const input of event.target.closest('.speed-range-row').querySelectorAll('input')) input.setCustomValidity('');
+  drawSpeedRanges(readSpeedRanges());
 });
-rangeDialog.querySelector('#speed-range-form').addEventListener('submit',event=>{
+rangeForm.addEventListener('submit',event=>{
   event.preventDefault();
-  const inputs=event.currentTarget.elements;
-  const ranges={};
+  const ranges=readSpeedRanges();
   for (const key of standardTiers) {
-    const lower=inputs[key+'-min'],upper=inputs[key+'-max'];
-    const min=lower.valueAsNumber,max=upper.value===''?null:upper.valueAsNumber;
+    const [min,max]=ranges[key];
     if (!validSpeedRange([min,max])) {
-      const target=Number.isSafeInteger(min)?upper:lower;
+      const target=rangeForm.elements[key+(Number.isSafeInteger(min)?'-max':'-min')];
       target.setCustomValidity('请输入有效的整数，上限不能小于下限。');
       target.reportValidity();
       return;
     }
-    ranges[key]=[min,max];
   }
   speedState.ranges=ranges;
   rangeDialog.close();
@@ -2397,7 +2415,7 @@ function renderSpeedItems() {
   speedItemsDialog.querySelector('#speed-item-options').innerHTML=speedItems.map(({key,label,items})=>
     `<div class="speed-item-group">
       <label class="setting-row"><span>速度 ${escape(label)}</span><input type="checkbox" value="${escape(key)}" ${speedState.modifiers.has(key)?'checked':''}></label>
-      <details><summary>查看道具（${items.length}）</summary>${items.map(([,item])=>escape(item.label)).join('、')}</details>
+      <details><summary>查看道具（${items.length}）</summary><ul class="detail-rows">${items.map(([,item])=>`<li>${escape(item.label)}</li>`).join('')}</ul></details>
     </div>`).join('');
 }
 

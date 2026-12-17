@@ -8,17 +8,44 @@ export const speedTiers={
   usage:{label:'常用'},
 };
 
-export const defaultSpeedRanges={max:[90,null],neutral:[71,89],uninvested:[40,70],min:[1,39]};
+export const defaultSpeedRanges={max:[90,null],neutral:[71,89],uninvested:[40,70],min:[0,39]};
 export const standardTiers=Object.keys(defaultSpeedRanges);
 export const defaultSpeedUsage={showdown:20,champions:40};
 
 export function validSpeedRange(range) {
   if (!Array.isArray(range) || range.length!==2) return false;
   const [min,max]=range;
-  return Number.isSafeInteger(min) && min>=1 && (max===null || Number.isSafeInteger(max) && max>=min);
+  return Number.isSafeInteger(min) && min>=0 && (max===null || Number.isSafeInteger(max) && max>=min);
 }
 
-export const validSpeedRanges=ranges=>standardTiers.every(key=>validSpeedRange(ranges?.[key]));
+export const validSpeedRanges=ranges=>standardTiers.every(key=>validSpeedRange(ranges?.[key])) && ranges.min[0]===0;
+
+export function restoreSpeedRanges(ranges) {
+  if (!validSpeedRange(ranges?.min)) return defaultSpeedRanges;
+  const restored={...ranges,min:[0,ranges.min[1]]};
+  return validSpeedRanges(restored)?restored:defaultSpeedRanges;
+}
+
+// Use half-open drawing intervals so adjacent integer ranges meet without a gap.
+export function speedRangeChart(ranges) {
+  const extent=Math.max(120,...standardTiers.map(key=>{
+    const range=ranges[key];
+    if (!validSpeedRange(range)) return 0;
+    const [lo,hi]=range;
+    return hi===null?lo*1.2:hi+1;
+  }));
+  const scale=10**Math.floor(Math.log10(extent/4));
+  const step=Math.ceil(extent/4/scale)*scale;
+  const limit=4*step;
+  const ticks=Array.from({length:5},(_,i)=>i*step);
+  const bars=standardTiers.map(key=>{
+    const range=ranges[key];
+    if (!validSpeedRange(range)) return {key};
+    const [lo,hi]=range;
+    return {key,start:100*lo/limit,end:hi===null?100:100*(hi+1)/limit,open:hi===null};
+  });
+  return {ticks,bars};
+}
 
 export function speedTierPresets(data) {
   const points=investmentLimits(data,'champions').perStat;

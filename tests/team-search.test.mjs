@@ -165,6 +165,10 @@ test('能力点数未满提示仅在本地队伍一览时间栏最右侧和本�
     page.openTeam('t-partial');
     assert.match(root.innerHTML,/team-showcase-heading[\s\S]*?<p class="subtle team-points-note">能力点数分配未满：皮卡丘<\/p>\s*<div class="team-showcase-roster">/);
 
+    const multiple=page.searchTools.showcase({...partialTeam,members:partialTeam.members.map(member=>({...member,points:{hp:1}}))});
+    const list=multiple.match(/team-points-note">.*?<ul class="detail-rows">(.*?)<\/ul>/)?.[1];
+    assert.equal(list?.match(/<li>/g)?.length,2);
+
     page.openTeam('t-full');
     assert.doesNotMatch(root.innerHTML,/能力点数分配未满/);
 

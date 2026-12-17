@@ -317,7 +317,7 @@ export function createTeamSearch({root,stored,data,escape,name,filterButton,anim
         missing.push(set.species+'（'+set.ability+'）');
         return {...set,ability:''};
       });
-      if (missing.length) detail.warning='无法识别特性，预览和导入将使用图鉴默认特性：'+missing.join('、');
+      if (missing.length) detail.missingAbilities=missing;
       const team=prepareShowdownTeam(snapshot,{...row,sets});
       detail.team={...team,id:'search-'+(++revision),...(isPaste()?{code:row.code,sharer:row.author}:
         {showdown:{id:row.id,author:row.author,format:row.format,uploaded:row.uploaded}})};
@@ -331,12 +331,13 @@ export function createTeamSearch({root,stored,data,escape,name,filterButton,anim
     const saved=findSaved(row);
     const meta=publicTeamMeta(teamOrigin(row,source,mode),scrollText);
     const code=isPaste() && row.code?`<button class="public-code" data-public-copy title="点击复制队伍码" aria-label="复制队伍码 ${escape(row.code)}">${escape(row.code)}</button>`:'';
-    const warnings=[detail.warning,detail.error].filter(Boolean);
+
     return `<section class="panel public-info"><div class="public-detail-actions">${back}${code}
       <button class="public-save" data-public-save ${!team || saved?'disabled':''}>${saved?'已导入':'导入'}</button></div>
       <h2>${scrollText(row.name)}</h2>${meta}
-      ${warnings.map(w=>`<div class="subtle">${scrollText(w)}</div>`).join('')}</section>
-      ${team?showcase(team,true):`<section class="panel">${row.sets.map(s=>scrollText([s.species,s.item,s.ability,...s.moves].filter(Boolean).join(' · '))).join('')}</section>`}`;
+      ${detail.missingAbilities?`<div class="subtle">以下特性无法识别，预览和导入时使用图鉴默认特性<ul class="detail-rows">${detail.missingAbilities.map(label=>`<li>${scrollText(label)}</li>`).join('')}</ul></div>`:''}
+      ${detail.error?`<div class="subtle">${escape(detail.error)}</div>`:''}</section>
+      ${team?showcase(team,true):`<section class="panel">${row.sets.map(s=>`<details><summary>${escape(s.species)}</summary><ul class="detail-rows">${[s.item,s.ability,...s.moves].filter(Boolean).map(value=>`<li>${escape(value)}</li>`).join('')}</ul></details>`).join('')}</section>`}`;
   }
 
   function render() {

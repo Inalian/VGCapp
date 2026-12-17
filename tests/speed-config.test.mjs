@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedEntries,speedTierPresets,standardTiers,validSpeedRanges} from '../src/speed-config.js';
+import {defaultSpeedRanges,defaultSpeedUsage,groupSpeedItemsByMultiplier,speedSignature,speedEntries,speedTierPresets,standardTiers,validSpeedRanges,restoreSpeedRanges,speedRangeChart} from '../src/speed-config.js';
 import {championSpeedSpreads,speedStats} from '../src/speed-stats.js';
 
 const presets=speedTierPresets({});
 const labels=(base,ranges=defaultSpeedRanges)=>speedEntries(presets,new Set(),base,ranges,[],20).map(c=>c.label);
 
 test('自适应区间包含端点，支持重叠、空档与不限上限',()=>{
-  for (const [base,label] of [[1,'零速'],[39,'零速'],[40,'无修'],[70,'无修'],[71,'满速'],[89,'满速'],[90,'极速'],[300,'极速']]) {
+  for (const [base,label] of [[0,'零速'],[1,'零速'],[39,'零速'],[40,'无修'],[70,'无修'],[71,'满速'],[89,'满速'],[90,'极速'],[300,'极速']]) {
     assert.deepEqual(labels(base),[label]);
   }
   const ranges={...defaultSpeedRanges,neutral:[70,110]};
@@ -15,7 +15,7 @@ test('自适应区间包含端点，支持重叠、空档与不限上限',()=>{
   assert.deepEqual(labels(70,ranges),['满速','无修']);
   assert.deepEqual(labels(110,ranges),['极速','满速']);
   assert.deepEqual(labels(89,{...ranges,neutral:[71,88]}),[]);
-  for (const range of [[80,79],[0,1],[1,2.5],[],['90',null]]) {
+  for (const range of [[80,79],[-1,1],[1,2.5],[],['90',null]]) {
     assert.equal(validSpeedRanges({...ranges,max:range}),false);
   }
 });
@@ -91,4 +91,23 @@ test('速度配置按实际道具倍率合并，保留不同倍率和特性',()=
   assert.equal(key('first',0.5),key('second',0.5));
   assert.notEqual(key('first',0.5),key('second',1.5));
   assert.notEqual(key('first',0.5),key('first',0.5,'B'));
+});
+
+test('零速下限固定为 0，旧区间保留上限，区间图独立展示重叠和不限上限',()=>{
+  const saved={...defaultSpeedRanges,min:[5,55],neutral:[0,150]};
+  assert.equal(validSpeedRanges(saved),false);
+  const ranges=restoreSpeedRanges(saved);
+  assert.deepEqual(ranges,{...saved,min:[0,55]});
+  assert.deepEqual(labels(0,ranges),['满速','零速']);
+  const {ticks,bars}=speedRangeChart(ranges);
+  assert.equal(ticks[0],0);
+  assert.ok(ticks.at(-1)>150);
+  assert.equal(bars.length,4);
+  assert.equal(bars[0].open,true);
+  assert.equal(bars[0].end,100);
+  assert.equal(bars[3].start,0);
+  assert.ok(bars[3].end>bars[2].start);
+  const normal=speedRangeChart(defaultSpeedRanges).bars;
+  assert.equal(normal[3].end,normal[2].start);
+  assert.equal(speedRangeChart({...ranges,min:[0,NaN]}).bars[3].start,undefined);
 });
